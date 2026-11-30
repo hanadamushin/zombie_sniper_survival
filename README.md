@@ -44,3 +44,14 @@ npm run doors    # 全国の区域の「外から入れる扉」を歩いて数�
 - Natural Earth（world-atlas）: 取得範囲の決定のみ
 
 建物の形・種類・細かな配置の多くはゲームが生成したもので、実在のものを写したものではありません。
+
+## 公開（Cloudflare）
+
+`wrangler.jsonc` が `dist/` を静的サイトとして配信する設定。Cloudflare の「Workers & Pages」でこのリポジトリをつなぎ、
+
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- 環境変数: `NODE_VERSION` = `22`
+
+にする。`main` に入るたびに自動で公開し直される。
+
