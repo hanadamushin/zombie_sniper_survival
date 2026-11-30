@@ -189,18 +189,20 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .title-card { position: relative; width: min(100%, 400px); display: flex; flex-direction: column; gap: var(--s3); }
 .title-card h1 {
   margin: 0;
-  font-size: clamp(24px, 7.6vw, 34px);
-  letter-spacing: 0.06em;
+  /* 耳の国: brush lettering (行書風). Yuji Syuku from index.html; offline, the 行書 fonts Windows / Office install. */
+  font-family: 'Yuji Syuku', 'HGP行書体', 'HG行書体', 'HGS行書体', 'HG正楷書体-PRO', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+  font-size: clamp(48px, 16vw, 72px);
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
   text-align: center;
-  line-height: 1.15;
-  font-weight: 800;
-  text-transform: uppercase;
+  line-height: 1.1;
+  font-weight: 400;
   color: var(--paper);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
 }
 .title-card h1::after { content: ''; display: block; width: 64px; height: 2px; margin: 10px auto 0; background: var(--blood-2); }
 .title-card .tagline { margin: 0; text-align: center; color: var(--paper-2); font-size: var(--fs-m); letter-spacing: 0.08em; }
-.subtitle { margin: 0 0 var(--s2); text-align: center; color: var(--paper-dim); letter-spacing: 0.24em; font-size: var(--fs-s); }
+.subtitle { margin: 0 0 var(--s2); text-align: center; color: var(--paper-dim); letter-spacing: 0.24em; font-size: var(--fs-xs); text-transform: uppercase; }
 .title-card .version { position: absolute; right: 0; bottom: -28px; color: var(--paper-faint); font-size: var(--fs-xs); letter-spacing: 0.1em; }
 .save-list { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s2); }
 .save-row { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--fs-m); }

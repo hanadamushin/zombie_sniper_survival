@@ -127,8 +127,9 @@ test('the firing range is one click from the title and from the pause menu, and 
   const errors = trackErrors(page);
   await page.goto('/?seed=12&scenario=0&res=fixed');
   await expect(page.getByTestId('title-screen')).toBeVisible();
-  await expect(page).toHaveTitle('Zombie Sniper Survival');
-  await expect(page.locator('.title-card h1')).toHaveText('Zombie Sniper Survival');
+  await expect(page).toHaveTitle('耳の国');
+  await expect(page.locator('.title-card h1')).toHaveText('耳の国');
+  await expect(page.locator('.title-card .subtitle')).toHaveText('Zombie Sniper Survival');
   await page.screenshot({ path: 'test-results/07b-title.png' });
 
   // Title -> range -> title.

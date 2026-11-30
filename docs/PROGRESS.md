@@ -4075,3 +4075,9 @@ R1〜R8 の途中で共通部分に入った修正を全地方に行き渡らせ
 - 関数: `gen/doorsteps.ts` `addDoorSteps` / `setDoorSteps` / `doorStepsDebug`、`sim/colony/economy.ts` `supplyPrice` / `supplyDailyEars` / `supplyLot` / `supplyOpen` / `buySupply`、`addEnterable(..., base?)`
 - 道具: `tools/real/doors.ts`（`npm run doors`）
 - 依存の追加なし
+
+### 取りまとめ: ゲーム名を「耳の国」に — 2026-11-30
+- 発注者の決定: ゲーム名は **耳の国**、下に小さく英語名 **Zombie Sniper Survival** を添える。題字は行書風
+- `ja.ts` の `app.title` = 耳の国、`app.subtitle` = Zombie Sniper Survival（タイトル画面・ブラウザのタブ・README）。07b で「耳の国は使わない」としたのは取り消し
+- 題字のフォント: Google Fonts の **Yuji Syuku**（行書風の毛筆。SIL OFL）を、名前の 3 文字だけ取り寄せる（`index.html` の `text=` 指定。数 KB）。外部アセット禁止の例外として発注者の要望で入れた。取り寄せられないとき（オフライン）は、入っていれば Windows / Office の HG行書体、なければ明朝体で表示される
+

@@ -4,8 +4,8 @@
 export const ja = {
   // Working title (07b). The real name goes here — and only here: the title screen, the browser tab
   // (ui/index.tsx sets document.title from it) and the menus all read this key.
-  'app.title': 'Zombie Sniper Survival',
-  'app.subtitle': '狙撃とサバイバル建国（仮題）',
+  'app.title': '耳の国',
+  'app.subtitle': 'Zombie Sniper Survival',
 
   'title.newGame': '新規ゲーム',
   'title.continue': '続きから',
