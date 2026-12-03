@@ -539,6 +539,11 @@ export interface RaidState {
   /** Absolute game minute it began, and seconds until the next wave. */
   startedAbs: number;
   waveT: number;
+  // --- added by P1 (optional: no save version change) ---
+  /** Absolute game minute since which `BUILD.raid.lastFew` or fewer are left and none was put down. */
+  quietSince?: number;
+  /** Nearest any of those last few has come to the base centre since then (m). */
+  quietNear?: number;
 }
 export interface RaidReport {
   kind: 'night' | 'horde';

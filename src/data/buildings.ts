@@ -276,6 +276,17 @@ export const BUILD = {
     /** Tower: range and accuracy bonus of a defender standing on one. */
     towerRange: 1.5,
     towerHit: 0.12,
+    /**
+     * P1: the last few raiders (the owner could not find the last one and the raid never ended). With
+     * this many or fewer left, the HUD lists each one's bearing and distance and the compass marks them;
+     * if none of them is put down for `scatterMinutes` game minutes, they scatter: they go back to being
+     * the cell's zombies and the raid is over (beaten off, as at dawn). One of them getting `scatterProgress`
+     * m nearer the base centre than any of them has been since also starts the clock again: those still
+     * on their way in (240-300 m at a walk, several game hours at x1) are not "lost".
+     */
+    lastFew: 5,
+    scatterMinutes: 30,
+    scatterProgress: 5,
   },
 
   // --- §8 outposts ---

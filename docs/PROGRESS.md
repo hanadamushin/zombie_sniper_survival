@@ -4308,7 +4308,7 @@ R1〜R8 の途中で共通部分に入った修正を全地方に行き渡らせ
 
 ## P1 テストプレイの指摘への対応（1 回目） — 2026-12-03
 
-新しいシステムは無し。A 家の入口の階段の見えない壁、B 科学 S5 の排他をやめる、C 端島の船着き場への道案内。
+新しいシステムは無し。A 家の入口の階段の見えない壁、B 科学 S5 の排他をやめる、C 端島の船着き場への道案内、D 大群の最後の数体（発注者がテスト中に追加）。
 
 ### A. 家の入口の階段の見えない壁（最優先）
 
@@ -4365,26 +4365,39 @@ P1 の前に足元か 2m 外から入れなかった扉 24,540 枚のうち **24
 - **e2e**（`e2e/hashima_guide.spec.ts`）: 新しいゲーム → 長崎市のセルの中央付近へ → HUD に「端島への船着き場」・方角 SW・距離 800m 超、琥珀色の柱が描かれている → 以後は HUD の矢印のまわりの 12 方向を 2 秒ずつ試して船着き場にいちばん近づく向きへ前進を押す（通った 5m 四方は減点）実際の移動で、隣のマスの船着き場まで歩く → 「E: 船で端島へ渡る」→ E で島へ（「E: 船で長崎の岸へ戻る」）。長崎市 1,590m → 23902 を通って 23901 の船着き場 (720.6, 859.9) まで、約 3 分で通過。スクリーンショット `test-results/hashima-guide-{nagasaki,landing,island}.png`（船着き場から琥珀色の柱の立つ島が見える）
 - 単体テスト（`tests/stash.test.ts`）: 長崎市のセルと端島のセルの隣り合わせ、案内の出るセル、方角と距離、船着き場で消える、島の上で戻りの案内
 
+### D. 大群の最後の数体が見つからず、襲来が終わらない
+
+発注者は大群の最後の 1 体がどこにいるか分からず、襲来が終わらなかった。
+
+- **案内**（`src/ui/components/Tactical.tsx`、計算は sim 側の `raidStragglers`（`src/sim/build/raids.ts`））: 残り（マップ上＋未投入）が `BUILD.raid.lastFew` **5 体以下** になると、右上の案内の列の先頭に「**襲来の残り 3 体 — 南西 220m / 南西 250m / 南西 260m**」（近い順、プレイヤーからの方角と距離、赤い枠と矢印は最も近い 1 体へ）とその下に「あと 29 分で散る」。方位計の下に 1 体ずつ赤い ▼（視線の ±90° の中、外は端に ◀ / ▶。毎フレーム）。画面中央の赤い襲来の矢印も最も近い 1 体を指すようにした
+- **散る**: 残りが 5 体以下のまま **ゲーム内 30 分**（`scatterMinutes`）撃破が無ければ、残りは襲来の印を外してセルのゾンビに戻り（夜明けと同じ扱い）、襲来は **撃退** で終わる（ログ「襲来の残り N 体は散っていった」）。撃退の判定・士気・朝の耳の回収は今までどおり
+  - 30 ゲーム分は ×1 で実時間 30 秒しかない。240〜300m 先から歩いてくる途中の最後の数体まで散ってしまうので、**残りの誰かがそれまでで最も拠点の中心に近づいた所よりさらに 5m（`scatterProgress`）近づくと、撃破と同じく時計を巻き戻す**。引っかかった・建物の中や区域の端で迷った個体（近づかない）だけが時計を進める
+  - 既存の単体テスト「塔の防衛担当が夜の襲来を減らす」は、遠くで `wander` に戻ったはう者（拠点から 118m）と走る者（42m）が 30 分撃たれず散るようになった（13 体中 11 体を倒して撃退）。全滅を前提にしていた数え方を「倒した数＋散った数＝規模、散ったのは 5 体以下」に直した
+- **型**: `RaidState.quietSince?`・`quietNear?`（省略可能、`STATE_VERSION` は据え置き）
+- **単体テスト**（`tests/build.test.ts`）: 8 体のうち 3 体倒すと 5 体それぞれの方角・距離が出る（近い順、`bearingName` と一致、東から来た群れが東〜南東に見える）／歩いてくる間は時計が巻き戻る／止まったままでは 20 分後の撃破で巻き戻り、そこから 30 分ちょうどで散る（襲来は撃退、印が外れてセルのゾンビとして残る、ログ）
+- **e2e**（`e2e/raid_last.spec.ts`）: 新しいゲームで 10 体の大群 → 5 体を超える間は一覧なし → 残り 3 体で一覧（「襲来の残り 3 体 — 南西 230m / …」、距離が実際と ±15m 以内、方位計の印 3）→ HUD の矢印の向きへ歩き、35m 以内で狙って撃つ、を繰り返して 3 体ともプレイヤーが倒す → 襲来は撃退（10 体中 10 体）・一覧が消える。続けて 2 体の大群をその場に止めておくと、30 ゲーム分で散って襲来が終わる（2 体がセルのゾンビに戻る）。44 秒で通過。スクリーンショット `test-results/raid-last-{hud,one}.png`
+
 ### 計測・テスト・確認
 
 - 性能: 長崎市のセルで船着き場の方を向いて 79 ドローコール・24.3 万三角形（光の柱は 2 本とも描かれている）（予算内。光の柱は 1 ドローコール）。踏み段の箱は全国で 1,763,611 → 2,137,458（急な段の踏面を広げて段数が増えた分）、1 区域の最多 5,142 → 6,136。描画は 09b の区画ごとの合成メッシュのまま。地方ごとの最も混んだ区域 8 か所（`e2e/realmap*.spec.ts`）で最大 89 ドローコール・39.7 万三角形・sim 0.33 + 描画発行 2.80 ms（札幌市北区）、建物の e2e は最大 13 ドローコール・28.0 万三角形・2 ms 未満。3 指標とも予算内
-- 単体テスト: `tests/doorsteps.test.ts` +4（段の寸法の不変条件、札幌の中心と開始区域でプレイヤーとゾンビが全部の家に入れる、敷居の先で地面が下がる扉、池の中に段を置かない）、`tests/research.test.ts`（S5 の両取り、セーブの移行、分岐 8 組）、`tests/stash.test.ts` +1（船着き場への案内）
-- e2e: 新設 `e2e/doorsteps.spec.ts`（階段の当たり箱と上り）・`e2e/hashima_guide.spec.ts`（長崎市 → 船着き場 → 島）、`e2e/research.spec.ts` に S5 の 1 件
+- 単体テスト: `tests/doorsteps.test.ts` +4（段の寸法の不変条件、札幌の中心と開始区域でプレイヤーとゾンビが全部の家に入れる、敷居の先で地面が下がる扉、池の中に段を置かない）、`tests/research.test.ts`（S5 の両取り、セーブの移行、分岐 8 組）、`tests/stash.test.ts` +1（船着き場への案内）、`tests/build.test.ts` +1（D の残り数体）
+- e2e: 新設 `e2e/doorsteps.spec.ts`（階段の当たり箱と上り）・`e2e/hashima_guide.spec.ts`（長崎市 → 船着き場 → 島）・`e2e/raid_last.spec.ts`（大群の最後の数体）、`e2e/research.spec.ts` に S5 の 1 件
 - 確認: `npm run check`（41 ファイル・1,381 件、5 件スキップ）・`npm run build` 通過。e2e（`pkill -f "vite preview"` の後）: `e2e/buildings*.spec.ts`・`playtest`・`doorsteps`・`research`・`realmap*.spec.ts` の 49 件（1.3 時間）、`landmarks.spec.ts` 9 件（1.4 時間）、`hashima_guide.spec.ts` 1 件（3 分）すべて通過。`npm run doors`（紙の上の歩き、終了コード 0）と `npm run doors -- --player`（20.5 分、終了コード 0・新規 0）。スクリーンショットを目視: `test-results/p1-steps-{front,top,side}.png`（赤＝最下段の当たり箱が描いた段と重なる）、`p1-research-s5.png`（S5 に ⚔ なし）、`hashima-guide-*.png`
+- D の追加後（main の取り込み後）: `npm run check`（41 ファイル・1,382 件、5 件スキップ）・`npm run build` 通過。e2e `build.spec`（襲来と予算: 101 体の襲来で 78 ドローコール・31.7 万三角形・sim 0.30 + 描画発行 1.70 ms）・`playtest`・`smoke`・`raid_last` の 22 件通過（`playtest` の seed 24 の煙の画素数が 1 回目 60（閾値 60 超）で落ち、単独の再実行で 72 で通過。描画に D の変更はなく、境目の値）
 - 道具: `tools/real/doors.ts --player`（上）。`npm run balance`（135 ゲーム、7.5 分）
 
 ### 仕様からの変更点（更新した docs）
 
-- `02_systems_spec.md` §3.10（段の寸法、半径の内の落差、水の中に段を置かない、`--player`）・§3.12 端島（船着き場への案内）・§9（排他分岐 8 組・移行）
+- `02_systems_spec.md` §3.10（段の寸法、半径の内の落差、水の中に段を置かない、`--player`）・§3.12 端島（船着き場への案内）・§7 襲来（最後の数体の案内と散る規則）・§9（排他分岐 8 組・移行）
 - `03_tech_tree.md`・`01_game_design.md`・`04_architecture.md`（S5 の排他をやめた）
 - `balance_log.md` §10、`README.md`・`CLAUDE.md`（`npm run doors -- --player`）
 
 ### 追加した共有型・コマンド・イベント・データ
 
-- 共有型・コマンド・イベントの追加なし。`STATE_VERSION` 8 → **9**（`MIGRATIONS[8]`: S5 で封鎖された技術を `research.locked` から外す）
-- データ: `DOORSTEPS.rise` 0.22・`last` 0.24・`steepGoing` 0.18（変更）、`DOORSTEPS.reach` 0.4（新設）。`BALANCE.hashima.nagasakiCell` 23735・`guideRing` 1・`shoreHint` [723, 858]。`RENDER.beacons.boatColor`・`hideNearBoat`
+- 共有型: `RaidState.quietSince?` / `quietNear?`（D、省略可能）。コマンド・イベントの追加なし。`STATE_VERSION` 8 → **9**（`MIGRATIONS[8]`: S5 で封鎖された技術を `research.locked` から外す）
+- データ: `DOORSTEPS.rise` 0.22・`last` 0.24・`steepGoing` 0.18（変更）、`DOORSTEPS.reach` 0.4（新設）。`BALANCE.hashima.nagasakiCell` 23735・`guideRing` 1・`shoreHint` [723, 858]。`RENDER.beacons.boatColor`・`hideNearBoat`。`BUILD.raid.lastFew` 5・`scatterMinutes` 30・`scatterProgress` 5（D）
 - 関数: `sim/world/stash.ts` の `hashimaDocks` / `hashimaGuideCell` / `hashimaGuide`、`gen/doorsteps.ts` の `addDoorSteps(b, water?)`（実在の地図の区域だけ水を渡す）
-- 文言: `hud.boatAt` / `hud.boatBackAt` / `world.stashInfo.hashima.nagasaki`（新設）、端島の噂・説明・九州の手がかり 4 枚・ヒントを書き直し
+- 文言: `hud.boatAt` / `hud.boatBackAt` / `world.stashInfo.hashima.nagasaki`（新設）、端島の噂・説明・九州の手がかり 4 枚・ヒントを書き直し。`hud.raidLeft` / `hud.raidLeftAt` / `hud.raidScatterIn` / `log.raidScattered`（D）
 
 ### 未完了・既知の問題
 
@@ -4392,4 +4405,5 @@ P1 の前に足元か 2m 外から入れなかった扉 24,540 枚のうち **24
 - 斜め 45° からだけ入れない扉 7 枚（庇の柱・塀の角。正面からは入れる）
 - 肥大型ゾンビは幅 1m で、多くの扉を通れない（従来どおり。踏み段とは無関係）
 - 端島の e2e は「HUD の矢印のまわりの向きを 2 秒ずつ試して、いちばん近づく向きへ歩く」ボットで歩かせている。矢印の向きへまっすぐ進むだけでは、長崎港の岸で海に突き当たる（陸の道は 23902 の西の端から 23901 の東の帯へ回り込む）。人なら岸に沿って回り込むところで、案内の矢印は船着き場への直線の方角
+- D: 散った個体はセルの普通のゾンビとして残る（倒せば耳は取れる）。散った後は一覧と方位計の印は消える
 - 実機（GPU あり）での見た目の確認はしていない

@@ -22,7 +22,8 @@ import { corpseInReach } from '../../sim/tactical/combat.ts';
 import { observe } from '../../sim/tactical/observe.ts';
 import { headingDeg } from '../../sim/tactical/player.ts';
 import { weaponOf, zeroDistance } from '../../sim/tactical/weapon.ts';
-import { bearingName } from '../../sim/build/raids.ts';
+import { bearingName, raidStragglers, type Straggler } from '../../sim/build/raids.ts';
+import { BUILD } from '../../data/buildings.ts';
 import { cellsWithin } from '../../sim/world/grid.ts';
 import { cacheInReach, nearestSupply, outpostAt } from '../../sim/world/outposts.ts';
 import { tk } from '../command/format.ts';
@@ -100,6 +101,7 @@ function Compass({ state }: { state: GameState }) {
   const point = useRef<HTMLSpanElement>(null);
   const deg = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const marks = useRef<HTMLDivElement>(null);
   const heading0 = Math.round(headingDeg(state.player.yaw)) % 360;
   useLive((s) => {
     const h = Math.round(headingDeg(s.player.yaw)) % 360;
@@ -109,11 +111,35 @@ function Compass({ state }: { state: GameState }) {
       if (point.current) point.current.textContent = t(`compass.${COMPASS[Math.round(h / 45) % 8]!}` as TextKey);
       box.current?.setAttribute('data-heading', String(h));
     }
+    // P1: the last few raiders on the compass — a mark across the view (±90°), an arrow at the edge beyond it.
+    const strip = marks.current;
+    if (!strip) return;
+    const few = s.player.aim.deadT > 0 ? null : raidStragglers(s);
+    const heading = (headingDeg(s.player.yaw) * Math.PI) / 180;
+    strip.setAttribute('data-n', String(few?.length ?? 0));
+    for (let i = 0; i < strip.children.length; i++) {
+      const el = strip.children[i] as HTMLElement;
+      const z = few?.[i];
+      if (!z) {
+        setStyle(el, 'display', 'none');
+        continue;
+      }
+      const rel = Math.atan2(Math.sin(z.bearing - heading), Math.cos(z.bearing - heading));
+      const x = Math.max(-1, Math.min(1, rel / (Math.PI / 2)));
+      const mark = Math.abs(rel) > Math.PI / 2 ? (rel < 0 ? '◀' : '▶') : '▼';
+      setStyle(el, 'display', 'block');
+      setStyle(el, 'left', `${(50 + x * 50).toFixed(1)}%`);
+      if (el.textContent !== mark) el.textContent = mark;
+      el.setAttribute('data-rel', String(Math.round((rel * 180) / Math.PI)));
+    }
   });
   return (
     <div class="compass" ref={box} data-testid="hud-compass" data-heading={heading0}>
       <span class="compass-point" ref={point}>{t(`compass.${COMPASS[Math.round(heading0 / 45) % 8]!}` as TextKey)}</span>
       <span class="compass-deg" ref={deg}>{String(heading0).padStart(3, '0')}°</span>
+      <div class="compass-marks" ref={marks} data-testid="hud-compass-marks" data-n="0">
+        {Array.from({ length: BUILD.raid.lastFew }, (_, i) => <span key={i} class="compass-mark" style={{ display: 'none' }} />)}
+      </div>
     </div>
   );
 }
@@ -145,7 +171,9 @@ function EarsPrompt() {
 
 /** An arrow towards a raid or an approaching horde, around the centre of the view. */
 function RaidArrow({ state }: { state: GameState }) {
-  const dir = state.build.raid ? state.build.raid.dir : state.world.pendingHorde?.warned ? state.world.pendingHorde.dir : null;
+  // P1: once only the last few are left, the arrow points at the nearest of them.
+  const few = raidStragglers(state);
+  const dir = few?.[0] ? few[0].bearing : state.build.raid ? state.build.raid.dir : state.world.pendingHorde?.warned ? state.world.pendingHorde.dir : null;
   const el = useRef<HTMLDivElement>(null);
   useLive((s) => {
     if (dir === null || !el.current) return;
@@ -156,6 +184,25 @@ function RaidArrow({ state }: { state: GameState }) {
   return (
     <div class="raid-arrow" ref={el} data-testid="hud-raid-arrow">
       <span>▲<small>{t(`dir.${bearingName(dir)}` as TextKey)}</small></span>
+    </div>
+  );
+}
+
+/** P1: the last few raiders of an attack: how many, and where each one is. */
+function RaidLeft({ state, few }: { state: GameState; few: Straggler[] }) {
+  const raid = state.build.raid!;
+  const quiet = raid.quietSince === undefined ? null : Math.max(0, Math.ceil(BUILD.raid.scatterMinutes - (toAbsMinutes(state.time) - raid.quietSince)));
+  const near = few[0]!;
+  return (
+    <div class="hud-box supply-hint raid-left" data-testid="hud-raid-left" data-n={few.length + raid.toSpawn} data-list={few.map((f) => `${f.dir}:${Math.round(f.dist)}`).join(',')} data-bearing={Math.round((near.bearing * 180) / Math.PI)}>
+      <span class="arrow" style={{ transform: `rotate(${(near.bearing + state.player.yaw).toFixed(2)}rad)` }}>▲</span>
+      <span>
+        {t('hud.raidLeft', {
+          n: few.length + raid.toSpawn,
+          list: few.map((f) => t('hud.raidLeftAt', { dir: t(`compass.${f.dir}` as TextKey), dist: fmtDist(f.dist) })).join(' / '),
+        })}
+        {quiet !== null && <small class="scatter" data-testid="hud-raid-scatter">{t('hud.raidScatterIn', { min: quiet })}</small>}
+      </span>
     </div>
   );
 }
@@ -200,6 +247,8 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const supplyAt = dead || range || state.world.travel ? null : nearestSupply(state, TACTICAL.size, mapOfCell, grid, nearCells);
   // P1: in Nagasaki's cell and in and around Hashima's, the way to the boat (as the nearest supply is shown).
   const boat = dead ? null : hashimaGuide(state, grid, mapOfCell);
+  // P1: the last few raiders, each with its bearing and distance.
+  const few = dead ? null : raidStragglers(state);
   const cache = dead || playerAtHome(state) ? null : cacheInReach(state, grid, mapOf(state));
   const post = playerAtHome(state) || state.world.travel ? undefined : outpostAt(state, p.cell);
   const supply = playerAtHome(state) ? state.colony.stock.ammo : post ? post.ammo : stashHere ? (stashHere.open ? stashHere.left : 0) : (cache?.left ?? 0);
@@ -259,8 +308,9 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           <span>{t('hud.earsAt', { m: Math.round(ears.dist) })}</span>
         </div>
       )}
-      {(supplyAt || boat) && (
+      {(supplyAt || boat || few) && (
         <div class="supply-stack">
+          {few && <RaidLeft state={state} few={few} />}
           {supplyAt && (
             <div class="hud-box supply-hint" data-testid="hud-supply" data-dir={supplyAt.dir} data-kind={supplyAt.point.kind}>
               <span class="arrow" style={{ transform: `rotate(${(-supplyAt.turn).toFixed(2)}rad)` }}>▲</span>

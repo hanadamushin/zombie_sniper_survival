@@ -146,7 +146,7 @@ function startRaid(state: GameState, ctx: Ctx, kind: 'night' | 'horde', size: nu
   logEntry(c, 'defense', kind === 'horde' ? 'log.hordeArrived' : 'log.nightRaid', { dir: bearingName(dir), size: roughSize(size) });
 }
 
-function endRaid(state: GameState, ctx: Ctx, raid: RaidState, killed: number, repelled: boolean, away: boolean, wallsLost: number, dead: number): void {
+function endRaid(state: GameState, ctx: Ctx, raid: RaidState, killed: number, repelled: boolean, away: boolean, wallsLost: number, dead: number, scattered = 0): void {
   const c = ctxNow(state, ctx.grid, ctx.emit);
   state.build.raid = null;
   setAlarm(state, false);
@@ -154,7 +154,36 @@ function endRaid(state: GameState, ctx: Ctx, raid: RaidState, killed: number, re
   if (repelled && raid.kind === 'horde') for (const s of state.colony.survivors) if (isHome(s)) changeMorale(s, R.repelMorale);
   ctx.emit({ type: 'raidEnded', kind: raid.kind, killed, repelled, away });
   if (state.flags.defeat) return;
-  logEntry(c, 'defense', away ? 'log.raidAway' : repelled ? 'log.raidRepelled' : 'log.raidOver', { size: raid.size, killed, walls: wallsLost, dead });
+  if (scattered > 0) logEntry(c, 'defense', 'log.raidScattered', { size: raid.size, killed, n: scattered, walls: wallsLost, dead });
+  else logEntry(c, 'defense', away ? 'log.raidAway' : repelled ? 'log.raidRepelled' : 'log.raidOver', { size: raid.size, killed, walls: wallsLost, dead });
+}
+
+/** P1: one of the last few raiders, as the HUD shows it (bearing: radians, 0 = north, clockwise). */
+export interface Straggler {
+  id: number;
+  dist: number;
+  bearing: number;
+  dir: string;
+}
+
+/**
+ * P1: with `R.lastFew` or fewer raiders left (on the map or still to come), those on the map, nearest
+ * first, from the player. Null otherwise (no raid, or more left, or the raid is not on this map).
+ */
+export function raidStragglers(state: GameState): Straggler[] | null {
+  const raid = state.build.raid;
+  if (!raid || !playerPresent(state)) return null;
+  const alive = raiders(state);
+  if (alive.length === 0 || alive.length + raid.toSpawn > R.lastFew) return null;
+  const p = state.player.pos;
+  return alive
+    .map((z) => {
+      const dx = z.pos[0] - p[0];
+      const dz = z.pos[2] - p[2];
+      const bearing = (Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2);
+      return { id: z.id, dist: Math.hypot(dx, dz), bearing, dir: bearingName(bearing) };
+    })
+    .sort((a, b) => a.dist - b.dist || a.id - b.id);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -162,7 +191,7 @@ function endRaid(state: GameState, ctx: Ctx, raid: RaidState, killed: number, re
 // ---------------------------------------------------------------------------------------------
 
 /** Structures and people lost since the raid began are counted from these marks. */
-const marks = new WeakMap<RaidState, { ruins: number; dead: number }>();
+const marks = new WeakMap<RaidState, { ruins: number; dead: number; killed?: number }>();
 const ruinCount = (state: GameState): number => state.build.structures.reduce((n, s) => n + (s.ruinUntil !== undefined ? 1 : 0), 0);
 
 export function raidStep(state: GameState, ctx: SimContext, area: TacticalArea): void {
@@ -202,6 +231,28 @@ export function raidStep(state: GameState, ctx: SimContext, area: TacticalArea):
   const lost = (): [number, number] => [Math.max(0, ruinCount(state) - mark.ruins), Math.max(0, state.colony.memorial.length - mark.dead)];
   if (state.flags.defeat) return endRaid(state, ctx, raid, raid.killed, false, false, ...lost());
   if (raid.toSpawn <= 0 && raiders(state).length === 0) return endRaid(state, ctx, raid, raid.killed, true, false, ...lost());
+  // P1: the last few (stuck on something, lost in a building or at the edge of the area) — if none of
+  // them is put down for a while, they scatter and become the cell's zombies again.
+  // Those still on their way in (getting nearer the base) are not lost either.
+  const rest = raiders(state);
+  const left = raid.toSpawn + rest.length;
+  const now = toAbsMinutes(state.time);
+  const [bx, bz] = baseCentre(state);
+  const near = rest.reduce((m, z) => Math.min(m, Math.hypot(z.pos[0] - bx, z.pos[2] - bz)), Infinity);
+  if (left > R.lastFew) {
+    delete raid.quietSince;
+    delete raid.quietNear;
+  } else if (raid.quietSince === undefined || fallen > (mark.killed ?? fallen) || near < (raid.quietNear ?? Infinity) - R.scatterProgress) {
+    raid.quietSince = now;
+    if (Number.isFinite(near)) raid.quietNear = near;
+    else delete raid.quietNear;
+  }
+  mark.killed = fallen;
+  if (raid.quietSince !== undefined && now - raid.quietSince >= R.scatterMinutes) {
+    for (const z of rest) z.raid = false;
+    raid.toSpawn = 0;
+    return endRaid(state, ctx, raid, raid.killed, true, false, ...lost(), rest.length);
+  }
   // Dawn: what is left of a night's visitors loses interest.
   const hour = state.time.minute / 60;
   if (raid.kind === 'night' && hour >= R.dawnHour && hour < R.nightHour) {

@@ -4,12 +4,13 @@ import type { GameEvent } from '../src/core/events.ts';
 import { seedRng, stream } from '../src/core/rng.ts';
 import { deserialize, serialize } from '../src/core/save.ts';
 import { createInitialState, emptyInputFrame, type GameState, type JobId, type StaticGrid, type Structure, type Survivor } from '../src/core/types.ts';
+import { toAbsMinutes } from '../src/core/time.ts';
 import { BALANCE } from '../src/data/balance.ts';
 import { BUILD, BUILDINGS } from '../src/data/buildings.ts';
 import { buildNow, foundBase, placementError } from '../src/sim/build/blueprints.ts';
 import { construct } from '../src/sim/build/construction.ts';
 import { computeField, FIELD_UNREACHED, fieldStats, raidField, tileOf } from '../src/sim/build/flowfield.ts';
-import { breachRoute, hordeThreshold, playerPresent, resolveAway } from '../src/sim/build/raids.ts';
+import { bearingName, breachRoute, hordeThreshold, playerPresent, raidStragglers, resolveAway } from '../src/sim/build/raids.ts';
 import { centreOf, hqOf, isBuilt, isRuin, overlayOf, TILES } from '../src/sim/build/structures.ts';
 import { farmPlots, facilityFactor, housingBeds } from '../src/sim/colony/jobs.ts';
 import { ctxNow } from '../src/sim/colony/stock.ts';
@@ -391,6 +392,83 @@ describe('raids', () => {
     expect(Math.abs(Math.atan2(Math.sin(bearing - ph.dir), Math.cos(bearing - ph.dir)))).toBeLessThan(0.5);
   });
 
+  it('P1: with five or fewer left, each one\'s bearing and distance; none put down for 30 minutes, they scatter', () => {
+    const r = rig();
+    const { state } = r;
+    hide(state);
+    state.time.minute = 9 * 60;
+    startHorde(r, 8, Math.PI / 2);
+    r.run(20, () => state.build.raid !== null && state.build.raid.toSpawn === 0);
+    const raid = state.build.raid!;
+    expect(raid.toSpawn).toBe(0);
+    const raiders = (): NonNullable<GameState['tactical']>['zombies'] => state.tactical!.zombies.filter((z) => z.raid && z.state !== 'down');
+    expect(raiders().length).toBe(8);
+    // Eight left: no list yet, and no clock.
+    expect(raidStragglers(state)).toBeNull();
+    r.run(1);
+    expect(raid.quietSince).toBeUndefined();
+    // Three put down: five left — each listed, nearest first, bearing from the player (0 = north, clockwise).
+    for (const z of raiders().slice(0, 3)) z.state = 'down';
+    r.run(DT);
+    const few = raidStragglers(state)!;
+    expect(few).toHaveLength(BUILD.raid.lastFew);
+    const p = state.player.pos;
+    for (const f of few) {
+      const z = state.tactical!.zombies.find((zz) => zz.id === f.id)!;
+      expect(f.dist).toBeCloseTo(Math.hypot(z.pos[0] - p[0], z.pos[2] - p[2]), 5);
+      const b = Math.atan2(z.pos[0] - p[0], -(z.pos[2] - p[2]));
+      expect(Math.abs(Math.atan2(Math.sin(f.bearing - b), Math.cos(f.bearing - b)))).toBeLessThan(1e-6);
+      expect(f.dir).toBe(bearingName(f.bearing));
+    }
+    expect(few.map((f) => f.dist)).toEqual([...few.map((f) => f.dist)].sort((a, b) => a - b));
+    // They came from the east and the player hides in the north-west corner: mostly east to south-east of the player.
+    expect(few.every((f) => f.bearing > 0 && f.bearing < Math.PI)).toBe(true);
+    expect(raid.quietSince).toBe(toAbsMinutes(state.time));
+    // Still walking in from 240-300 m: getting nearer keeps the clock from running out.
+    const near0 = raid.quietNear!;
+    r.run(45 * BALANCE.time.realSecondsPerGameMinute);
+    expect(state.build.raid).toBe(raid);
+    expect(raid.quietNear!).toBeLessThan(near0 - 20);
+    expect(toAbsMinutes(state.time) - raid.quietSince!).toBeLessThan(5);
+    // From here they are stuck (held where they are, as on a snag or lost in a building).
+    const held = new Map(raiders().map((z) => [z.id, [...z.pos] as [number, number, number]]));
+    const hold = (): boolean => {
+      for (const z of state.tactical!.zombies) {
+        const at = held.get(z.id);
+        if (at) z.pos.splice(0, 3, ...at);
+      }
+      return state.build.raid === null;
+    };
+    r.run(2 * DT, hold);
+    const quiet0 = raid.quietSince!;
+    // A kill after 20 minutes starts the clock again.
+    r.run(20 * BALANCE.time.realSecondsPerGameMinute, hold);
+    expect(state.build.raid).toBe(raid);
+    raiders()[0]!.state = 'down';
+    r.run(DT, hold);
+    expect(raidStragglers(state)).toHaveLength(4);
+    expect(raid.quietSince!).toBeGreaterThan(quiet0 + 19);
+    const quiet1 = raid.quietSince!;
+    r.run(25 * BALANCE.time.realSecondsPerGameMinute, hold);
+    expect(state.build.raid).toBe(raid);
+    // Thirty quiet minutes: the four scatter — the cell's zombies again — and the raid is over, beaten off.
+    const ids = raiders().map((z) => z.id);
+    expect(ids).toHaveLength(4);
+    r.run(10 * BALANCE.time.realSecondsPerGameMinute, hold);
+    expect(state.build.raid).toBeNull();
+    expect(toAbsMinutes(state.time) - quiet1).toBe(BUILD.raid.scatterMinutes);
+    const ended = r.events.filter((e) => e.type === 'raidEnded');
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ kind: 'horde', killed: 4, repelled: true, away: false });
+    expect(state.build.lastRaid).toMatchObject({ killed: 4, repelled: true, away: false });
+    expect(state.flags.colonyAlarm).toBeFalsy();
+    const left = state.tactical!.zombies.filter((z) => ids.includes(z.id));
+    expect(left).toHaveLength(4);
+    expect(left.every((z) => !z.raid && z.state !== 'down')).toBe(true);
+    expect(raidStragglers(state)).toBeNull();
+    expect(state.colony.log.some((e) => e.text === 'log.raidScattered' && e.params?.n === 4)).toBe(true);
+  });
+
   it('with a manned tower the horde is known six hours ahead', () => {
     const r = rig();
     const { state } = r;
@@ -471,23 +549,30 @@ describe('raids', () => {
     expect(state.build.raid).toBeNull();
     const report = state.build.lastRaid!;
     expect(report.repelled).toBe(true);
-    expect(report.killed).toBe(size);
+    // P1: the last few that wander off and are not put down for half an hour scatter (back to the cell's zombies).
+    const killed = report.killed;
+    const scattered = size - killed;
+    expect(scattered).toBeGreaterThanOrEqual(0);
+    expect(scattered).toBeLessThanOrEqual(BUILD.raid.lastFew);
+    expect(killed).toBeGreaterThanOrEqual(8);
+    if (scattered > 0) expect(state.colony.log.some((e) => e.text === 'log.raidScattered' && e.params?.n === scattered)).toBe(true);
+    expect(state.tactical!.zombies.some((z) => z.raid && z.state !== 'down')).toBe(false);
     expect(state.colony.stock.ammo).toBeLessThan(300);
     expect(state.flags.colonyAlarm).toBeUndefined();
     // One rifle puts a walker down every 8 seconds or so: four of them need more than a few seconds for this.
     const shots = r.events.filter((e) => e.type === 'defenderFired').length;
-    expect(shots).toBeGreaterThan(size);
+    expect(shots).toBeGreaterThan(killed);
     // 06:00: seven tenths of the ears lying within 30 m of the walls; the bodies further out are the player's to visit.
     r.run(3); // (the last one is still falling)
     const corpses = state.tactical!.corpses;
-    expect(corpses.length).toBe(size);
+    expect(corpses.length).toBe(killed);
     const [hx, hz] = centreOf(hqOf(state)!);
     corpses.forEach((c, i) => (c.pos = i % 2 === 0 ? [hx + 40, c.pos[1], hz + i] : [hx + 150, c.pos[1], hz + i]));
-    const nearWalls = Math.ceil(size / 2);
+    const nearWalls = Math.ceil(killed / 2);
     state.time.minute = 5 * 60 + 59;
     r.run(2);
     expect(state.colony.stock.ears - ears0).toBe(Math.floor(nearWalls * 2 * 0.7));
-    expect(corpses.filter((c) => c.ears > 0).length).toBe(size - nearWalls);
+    expect(corpses.filter((c) => c.ears > 0).length).toBe(killed - nearWalls);
   });
 
   it('fought in numbers while the player is away, a raid ends about as it would have with the player watching', () => {
