@@ -11,7 +11,7 @@ import { createInitialState, emptyInputFrame, type GameState } from '../src/core
 import { BALANCE } from '../src/data/balance.ts';
 import { ROOM_LOOT } from '../src/data/colony.ts';
 import { addEnterable, createFlatBuilder } from '../src/gen/builder.ts';
-import { BUILDING_DEFS, detailOf, generateBlueprint, type BuildingBlueprint, type BuildingDef, type Rot } from '../src/gen/buildings/index.ts';
+import { BUILDING_DEFS, detailOf, generateBlueprint, openBlueprint, type BuildingBlueprint, type BuildingDef, type Rot } from '../src/gen/buildings/index.ts';
 import { finishMap, type TacticalMap } from '../src/gen/index.ts';
 import { supportAt, type Vec3 } from '../src/sim/tactical/collision.ts';
 import { indoorPath } from '../src/sim/tactical/indoor.ts';
@@ -146,7 +146,7 @@ describe('public buildings (07d-2d)', () => {
     expect(bp('public.univ_city').rooms.some((r) => r.level === 7 && r.use === 'lab')).toBe(true);
   });
 
-  it('locks the armoury most of the time and lets it be searched for guns and ammunition when it was forced', () => {
+  it('locks the armoury most of the time (its key in the duty room) and lets it be searched for guns and ammunition when it was forced', () => {
     let locked = 0;
     let forced = 0;
     for (let seed = 1; seed <= 20; seed++) {
@@ -157,7 +157,13 @@ describe('public buildings (07d-2d)', () => {
       if (arm.locked) {
         locked++;
         expect(reach.has(arm.id)).toBe(false);
-        expect(b.search.some((s) => s.room === arm.id)).toBe(false);
+        // W1: the racks are there behind the locked door, which opens with the duty room's key box.
+        expect(b.search.filter((s) => s.room === arm.id && s.table === 'weapons').length).toBeGreaterThanOrEqual(2);
+        const box = b.search.find((s) => s.table === 'safe')!;
+        expect(b.rooms[box.room]!.use).toBe('command');
+        expect(reach.has(box.room)).toBe(true);
+        expect(b.keyLinks?.length).toBeGreaterThan(0);
+        expect(reachable(openBlueprint(b, true)).has(arm.id)).toBe(true);
       } else {
         forced++;
         expect(reach.has(arm.id)).toBe(true);

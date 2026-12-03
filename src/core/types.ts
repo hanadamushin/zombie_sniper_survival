@@ -73,7 +73,7 @@ export interface WorldState {
   /** 07c: rounds already taken from the ammunition caches of a cell (cell id -> per cache index). Sparse; absent = untouched. */
   cacheTaken?: Record<string, number[]>;
   expeditions: Expedition[];
-  /** W1: shelves that have already given up a weapon (cell id -> "<placement>:<n>" keys). Sparse; absent = none. */
+  /** W1: weapon shelves already searched (cell id -> "<placement>:<find entry>:<spot>" keys; data/weapons.ts WEAPON_FINDS). Sparse; absent = none. */
   weaponsTaken?: Record<string, string[]>;
   /** O1: the hidden stashes (Okinawa, Hashima; BALANCE.okinawa / hashima): what has been taken. Absent = untouched. */
   stashes?: Partial<Record<StashId, StashState>>;

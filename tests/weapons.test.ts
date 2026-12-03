@@ -215,7 +215,7 @@ describe('gunshot noise', () => {
   it('draws zombies within earshot towards the shot; not past the radius, not the silent bow', () => {
     const rig = arena();
     const { state, area } = rig;
-    const near = addZombie(state, area, 'walker', 512 + 90, 512 - 20)!;
+    const near = addZombie(state, area, 'walker', 512 + 55, 512 - 15)!;
     const far = addZombie(state, area, 'walker', 512 + 200, 512)!;
     const shot: [number, number, number] = [512, 1.6, 512];
     expect(hearShot(state, area, shot, WEAPONS.bow!.noise)).toBe(0);
@@ -236,7 +236,7 @@ describe('gunshot noise', () => {
 
   it('walls muffle a shot heard from the outer part of the radius', () => {
     // A long wall between the shot and the listeners east of it.
-    const rig = arena((b) => addBuilding(b, 'office', 530, 440, 540, 590, 4));
+    const rig = arena((b) => addBuilding(b, 'office', 516, 440, 522, 590, 4));
     const { state, area } = rig;
     const shot: [number, number, number] = [512, 1.6, 512];
     const r = WEAPONS.rifle!.noise;
@@ -255,13 +255,15 @@ describe('gunshot noise', () => {
     Object.assign(area.map.params, { isHome: true });
     const c = area.map.size / 2;
     const keep = BALANCE.zombie.homeKeepOut;
+    // A shot inside the ring, 100 m from the centre; a zombie 90 m beyond it, outside the ring.
+    const shot: [number, number, number] = [c + 100, 1.6, c];
     const z = addZombie(state, area, 'walker', c + keep + 40, c)!;
-    hearShot(state, area, [c, 1.6, c], WEAPONS.antimat!.noise);
+    hearShot(state, area, shot, WEAPONS.antimat!.noise);
     expect(z.state).toBe('alert');
     expect(Math.hypot(z.goal[0] - c, z.goal[1] - c)).toBeGreaterThanOrEqual(keep - 1e-6);
     // Ones already inside the ring may come to the shot.
     const inner = addZombie(state, area, 'walker', c + 60, c)!;
-    hearShot(state, area, [c, 1.6, c], WEAPONS.antimat!.noise);
+    hearShot(state, area, shot, WEAPONS.antimat!.noise);
     expect(Math.hypot(inner.goal[0] - c, inner.goal[1] - c)).toBeLessThan(keep);
   });
 
@@ -299,6 +301,18 @@ describe('weapon finds', () => {
     expect(weaponAtSpot(state, map, { id: 0, table: 'weapons' })).toBe('pistol');
     expect(weaponAtSpot(state, map, { id: 1, table: 'weapons' })).toBe('shotgun');
     expect(weaponAtSpot(state, map, { id: 0, table: 'weapons' })).toBeNull();
+  });
+
+  it('hands the sequence out in the order the racks are opened; other shelves do not count', () => {
+    const rig = arena();
+    const { state } = rig;
+    state.flags.range = false;
+    const map = fakeMap('public.police', 4, 'weapons');
+    (map.lootSpots[3] as { table: string }).table = 'office';
+    weaponAtSpot(state, map, { id: 3, table: 'office' }); // a desk first
+    expect(weaponAtSpot(state, map, { id: 2, table: 'weapons' })).toBe('pistol');
+    expect(weaponAtSpot(state, map, { id: 0, table: 'weapons' })).toBe('shotgun');
+    expect(weaponAtSpot(state, map, { id: 1, table: 'weapons' })).toBe('carbine');
   });
 
   it('the JGSDF armory holds the sniper rifle', () => {

@@ -289,7 +289,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       <Vitals state={state} />
       <div class="hud-box weapon-box" data-testid="hud-weapon" data-weapon={w.id}>
         <span class="wname" data-testid="hud-weapon-name">{tk(`weapon.${w.id}`)}</span>
-        <span class="slots" data-testid="hud-slots">
+        <span class="slots" data-testid="hud-slots" title={t('hud.weaponKeys')}>
           {p.loadout.slots.map((it, i) => (
             <span key={i} class={`slot${i === (p.loadout.next ?? p.loadout.active) ? ' on' : ''}${it ? '' : ' none'}`} data-slot={i} data-id={it?.id ?? ''}>
               {i + 4}{it ? ` ${tk(`weapon.short.${it.id}`)}` : ''}
@@ -299,6 +299,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
         <span class="ammo" data-testid="hud-ammo" data-mag={w.mag} data-ammo={carried} data-arrows={p.loadout.arrows} data-low={lowAmmo}>
           <b>{w.mag}</b> / {arrows ? t('hud.arrows', { n: pool }) : pool}
         </span>
+        <span class="meta noise" data-testid="hud-noise" data-noise={def.noise}>{def.noise > 0 ? t('hud.loud', { m: def.noise }) : t('hud.silent')}</span>
         <span class="busy">{busy}</span>
         <span class="meta" data-testid="hud-zero" data-zero={zeroDistance(state)}>{t('hud.zero', { m: zeroDistance(state) })}</span>
         <span class="meta" data-testid="hud-zoom">{t('hud.zoom', { x: w.zoom.toFixed(1) })}</span>

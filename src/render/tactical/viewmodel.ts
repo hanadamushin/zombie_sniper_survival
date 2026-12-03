@@ -209,7 +209,7 @@ function buildModel(id: string): Model {
       b.box(0.05, 0.08, 0.06, [-0.005, -0.03, 0.01], C.skin);
       b.seg([-0.01, -0.06, 0.03], [-0.2, -0.5, 0.7], 0.08, C.sleeve);
       a.box(0.006, 0.006, 0.62, [0, 0, 0], C.wood).box(0.012, 0.012, 0.04, [0, 0, -0.32], C.metal).box(0.002, 0.02, 0.05, [0, 0.008, 0.27], C.fletch);
-      return { body: b.build(), action: a.build(), actionAt: [0.02, 0.0, -0.22], motion: 'arrow', muzzle: [0.02, 0, -0.55], pose: [-0.14, -0.08, -0.95], roll: -0.3 };
+      return { body: b.build(), action: a.build(), actionAt: [0.02, 0.0, -0.22], motion: 'arrow', muzzle: [0.02, 0, -0.55], pose: [-0.22, -0.1, -0.95], roll: -0.3 };
     }
     default: {
       // Hunting bolt rifle: wooden stock, blued barrel and scope.
@@ -356,9 +356,16 @@ export function createViewmodelRenderer(): ViewmodelRenderer {
       const bobY = -Math.abs(Math.cos(phase)) * V.bobAmp * amp;
 
       // shot kick: a damped spring, stiffer for guns that return quickly
+      // (in small steps: a slow frame's dt would make the stiff spring blow up and throw the gun off screen)
       const k = V.kickStiff * def.recoilReturn * def.recoilReturn;
-      kickV += (-k * kick - V.kickDamp * Math.sqrt(k) * kickV) * dt;
-      kick += kickV * dt;
+      const c = V.kickDamp * Math.sqrt(k);
+      kickV = Math.max(-V.kick * 3, Math.min(V.kick * 3, kickV));
+      for (let left = dt; left > 1e-6; left -= V.kickStep) {
+        const h = Math.min(V.kickStep, left);
+        kickV += (-k * kick - c * kickV) * h;
+        kick += kickV * h;
+      }
+      if (!Number.isFinite(kick) || !Number.isFinite(kickV)) kick = kickV = 0;
       const kickNow = kick * (def.recoilStance[p.stance] ?? 1);
       flashT = Math.max(0, flashT - dt);
       slide = Math.max(0, slide - dt * 9);

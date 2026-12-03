@@ -106,6 +106,13 @@ function placeLootSpots(b: Builder): LootSpot[] {
     const j = randInt(rng, 0, i);
     [pool[i], pool[j]] = [pool[j]!, pool[i]!];
   }
+  // W1: police stations and military buildings (the armories with the weapons) come before the rest,
+  // so that their racks are among the area's spots; the shuffled order is kept within each group.
+  const armed = (bd: (typeof pool)[number]): boolean => {
+    const def = bd.enter !== undefined ? b.placements[bd.enter]?.def : undefined;
+    return def !== undefined && (def === 'public.police' || def.startsWith('base.'));
+  };
+  pool.splice(0, pool.length, ...pool.filter(armed), ...pool.filter((bd) => !armed(bd)));
   // O1: a hidden stash's host is always searched first (its safe holds the vault and the key).
   const stash = stashOfCell(b.params.real?.cell);
   if (stash) {
@@ -133,10 +140,14 @@ function placeLootSpots(b: Builder): LootSpot[] {
       const order = keyed ? [...open].sort((p, q) => (q.key ? 1 : 0) - (p.key ? 1 : 0) || (det.bp.rooms[q.room]?.key ? 1 : 0) - (det.bp.rooms[p.room]?.key ? 1 : 0)) : open;
       // 07d-3: a few points a building, spread over its floors (every n-th shelf), so that several buildings are searched.
       const cap = b.params.allShelves ? Infinity : keyed ? BALANCE.world.lootPerKeyBuilding : BALANCE.world.lootPerBuilding;
-      const stride = keyed || b.params.allShelves ? 1 : Math.max(1, Math.floor(order.length / cap));
+      // W1: an open armory's racks (a forced police armory, a villa's gun cabinet) are always among them.
+      const racks = keyed || b.params.allShelves ? [] : order.filter((sp) => sp.table === 'weapons');
+      const rest = racks.length > 0 ? order.filter((sp) => sp.table !== 'weapons') : order;
+      const stride = keyed || b.params.allShelves ? 1 : Math.max(1, Math.floor(rest.length / Math.max(1, cap - racks.length)));
+      const picks = [...racks, ...rest.filter((_, k) => k % stride === 0)];
       let taken = 0;
-      for (let k = 0; k < order.length && taken < cap; k += stride) {
-        const sp = order[k]!;
+      for (let k = 0; k < picks.length && taken < cap; k++) {
+        const sp = picks[k]!;
         if (spots.length >= b.params.lootSpots) break;
         const room = det.bp.rooms[sp.room];
         taken++;

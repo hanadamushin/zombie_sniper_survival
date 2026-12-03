@@ -89,7 +89,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     pierce: 2, pierceFactor: 0.6, damageMul: 1, torsoMul: 1, ammoPerShot: 1, ammo: 'ammo', maxRange: 800,
     recoilMil: 14, recoilSideMil: 3, hipSpreadMil: 35, spreadMil: 0.12,
     sway: DEFAULT_STANCE, recoilStance: DEFAULT_STANCE, recoilReturn: 1,
-    adsTime: 0.25, drawTime: 1.0, moveMul: 1, noise: 140, reticle: 'mildot',
+    adsTime: 0.25, drawTime: 1.0, moveMul: 1, noise: 70, reticle: 'mildot',
   },
   // JGSDF sniper rifle: steadier, finer, more magnification, a little slower to work.
   sniper: {
@@ -100,7 +100,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     pierce: 2, pierceFactor: 0.6, damageMul: 1.1, torsoMul: 1, ammoPerShot: 1, ammo: 'ammo', maxRange: 1100,
     recoilMil: 12, recoilSideMil: 2.4, hipSpreadMil: 42, spreadMil: 0.05,
     sway: { stand: 0.85, crouch: 0.7, prone: 0.55 }, recoilStance: DEFAULT_STANCE, recoilReturn: 1.1,
-    adsTime: 0.3, drawTime: 1.1, moveMul: 0.95, noise: 150, reticle: 'fine',
+    adsTime: 0.3, drawTime: 1.1, moveMul: 0.95, noise: 75, reticle: 'fine',
   },
   // Semi-automatic marksman rifle: ten rounds as fast as the trigger, kicks hard, scatters at range.
   marksman: {
@@ -111,7 +111,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     pierce: 1, pierceFactor: 0.6, damageMul: 0.9, torsoMul: 0.9, ammoPerShot: 1, ammo: 'ammo', maxRange: 700,
     recoilMil: 19, recoilSideMil: 6, hipSpreadMil: 30, spreadMil: 0.55,
     sway: { stand: 1.1, crouch: 1.1, prone: 1.25 }, recoilStance: DEFAULT_STANCE, recoilReturn: 0.85,
-    adsTime: 0.25, drawTime: 1.0, moveMul: 1, noise: 140, reticle: 'chevron',
+    adsTime: 0.25, drawTime: 1.0, moveMul: 1, noise: 70, reticle: 'chevron',
   },
   // Anti-materiel rifle: through three of them, a brute's head in one. Only lying down (bipod).
   antimat: {
@@ -121,8 +121,8 @@ export const WEAPONS: Record<string, WeaponDef> = {
     zoomMin: 4, zoomMax: 16, zoomStep: 1.15, zeroes: [100, 200, 300, 400, 500, 600, 800, 1000],
     pierce: 3, pierceFactor: 0.8, damageMul: 2.3, torsoMul: 2.4, ammoPerShot: 4, ammo: 'ammo', maxRange: 1500,
     recoilMil: 40, recoilSideMil: 9, hipSpreadMil: 70, spreadMil: 0.1,
-    sway: { stand: 3.4, crouch: 2.6, prone: 0.75 }, recoilStance: { stand: 1.8, crouch: 1.4, prone: 0.55 }, recoilReturn: 0.55,
-    adsTime: 0.45, drawTime: 1.5, moveMul: 0.8, noise: 230, reticle: 'heavy',
+    sway: { stand: 3.4, crouch: 3.0, prone: 0.75 }, recoilStance: { stand: 1.8, crouch: 1.4, prone: 0.55 }, recoilReturn: 0.55,
+    adsTime: 0.45, drawTime: 1.5, moveMul: 0.8, noise: 115, reticle: 'heavy',
   },
   // Suppressed carbine: subsonic rounds, a short low-power scope, quiet enough to work a street.
   carbine: {
@@ -133,7 +133,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     pierce: 1, pierceFactor: 0.5, damageMul: 0.75, torsoMul: 0.9, ammoPerShot: 1, ammo: 'ammo', maxRange: 350,
     recoilMil: 6, recoilSideMil: 1.6, hipSpreadMil: 16, spreadMil: 0.6,
     sway: { stand: 0.85, crouch: 0.9, prone: 1 }, recoilStance: DEFAULT_STANCE, recoilReturn: 1.4,
-    adsTime: 0.18, drawTime: 0.8, moveMul: 1, noise: 22, reticle: 'dot',
+    adsTime: 0.18, drawTime: 0.8, moveMul: 1, noise: 12, reticle: 'dot',
   },
   // Pump shotgun: nine pellets that spread, for rooms and corridors; useless past 50 m.
   shotgun: {
@@ -145,7 +145,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     recoilMil: 28, recoilSideMil: 7, hipSpreadMil: 9, spreadMil: 0.5,
     pellets: 9, pelletSpreadMil: 24,
     sway: { stand: 0.8, crouch: 0.9, prone: 1 }, recoilStance: DEFAULT_STANCE, recoilReturn: 0.9,
-    adsTime: 0.18, drawTime: 0.9, moveMul: 1, noise: 130, reticle: 'bead',
+    adsTime: 0.18, drawTime: 0.9, moveMul: 1, noise: 65, reticle: 'bead',
   },
   // Sidearm: comes up in half a second, close range only, half a stock round a shot.
   pistol: {
@@ -156,7 +156,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     pierce: 1, pierceFactor: 0.5, damageMul: 0.6, torsoMul: 1, ammoPerShot: 0.5, ammo: 'ammo', maxRange: 160,
     recoilMil: 14, recoilSideMil: 4, hipSpreadMil: 12, spreadMil: 1.4,
     sway: { stand: 1.2, crouch: 1.1, prone: 1.1 }, recoilStance: DEFAULT_STANCE, recoilReturn: 1.4,
-    adsTime: 0.14, drawTime: 0.5, moveMul: 1, noise: 80, reticle: 'irons',
+    adsTime: 0.14, drawTime: 0.5, moveMul: 1, noise: 40, reticle: 'irons',
   },
   // Bow: silent, arrows can be picked up again, falls like a stone beyond 40 m. Made in the workshop.
   bow: {

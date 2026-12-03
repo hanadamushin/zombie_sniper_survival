@@ -18,6 +18,7 @@ import { createInitialState, emptyInputFrame, type Corpse, type GameState, type 
 import { BALANCE } from '../../src/data/balance.ts';
 import { TACTICAL } from '../../src/data/tactical.ts';
 import { ZOMBIES } from '../../src/data/zombies.ts';
+import { NOISE } from '../../src/data/weapons.ts';
 import { createSim } from '../../src/sim/index.ts';
 import { areaOf } from '../../src/sim/tactical/area.ts';
 import { dropAt, zeroAngle } from '../../src/sim/tactical/ballistics.ts';
@@ -355,6 +356,8 @@ export function describeReport(r: PlayReport): string {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // W1: BALANCE_NOISE=0 plays with silent gunshots (the game before W1), 0.5 with half the radius.
+  if (process.env.BALANCE_NOISE !== undefined) (NOISE as { scale: number }).scale = Number(process.env.BALANCE_NOISE);
   const [seed = '12', start = '0', hours = '30', hand = 'average'] = process.argv.slice(2);
   console.log(describeReport(playthrough(Number(seed), Number(start), Number(hours), hand)));
 }

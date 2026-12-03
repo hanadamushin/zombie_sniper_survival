@@ -335,6 +335,8 @@ export const RENDER = {
     kickDamp: 1.6,
     kickBack: 0.06,
     kickRise: 0.35,
+    /** Integration step (s) of the kick spring: slow frames are cut into steps this long. */
+    kickStep: 1 / 240,
     /** The gun trails the view (rad of gun turn per rad of view turn in a frame, limited). */
     lag: 0.6,
     lagMax: 0.06,
@@ -343,7 +345,7 @@ export const RENDER = {
     knifeSeconds: 0.6,
     /** Muzzle flash: only for guns at least this loud (the suppressed carbine and the bow have none). */
     flash: 0xffc27a,
-    flashNoise: 60,
+    flashNoise: 30,
     flashSeconds: 0.05,
     ambientDay: 2.2,
     ambientNight: 0.6,

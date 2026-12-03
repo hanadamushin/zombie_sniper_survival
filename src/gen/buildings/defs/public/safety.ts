@@ -5,8 +5,8 @@
 //            a tatami room upstairs
 //   police   警察署: a 4 階 block. Ground: the lobby with the counters of the traffic and community
 //            sections, the duty room (door to the car park), the cells (locked). 1F detectives and
-//            interview rooms, 2F the armoury (a steel door — usually locked; in some seeds it was
-//            forced and the racks can be searched: guns and ammunition), 3F the dojo, the meeting
+//            interview rooms, 2F the armoury (a steel door — usually locked, its key in the duty
+//            room's key box (W1); in some seeds it was forced: guns and ammunition), 3F the dojo, the meeting
 //            room and the canteen. Patrol cars in the car park behind, a radio mast on the roof
 //   fire     消防署: a 2 階 block whose ground floor is the engine bay (tall doors, the first open and
 //            empty, the others shuttered with an engine behind), the office and the lobby; dorms
@@ -16,6 +16,7 @@
 import { ARCH } from '../../../../data/architecture.ts';
 import { createKit, type Kit } from '../../kit.ts';
 import type { BuildingDef } from '../../types.ts';
+import { keyDoors } from '../military/parts.ts';
 import { car } from '../shop/common.ts';
 import { kitchen, mesh, office, P, shelves, toilets, wing, zone, type Fit } from './common.ts';
 
@@ -95,12 +96,17 @@ const armory: Fit = (k, level, r, ctx) => {
   k.stain(level, (x0 + x1) / 2 - 0.8, ctx.corr === 'z+' ? r[3] - 1.2 : r[1] + 0.2, (x0 + x1) / 2 + 0.8, ctx.corr === 'z+' ? r[3] - 0.2 : r[1] + 1.2, 'debris');
 };
 
-/** 当直室: the door to the car park and the corridor door line up on the left; desk and lockers on the right. */
-const duty: Fit = (k, level, r) => {
+/**
+ * 当直室: the door to the car park and the corridor door line up on the left; desk and lockers on the
+ * right. W1: while the armoury is locked, the key box on the far wall holds its key (a `safe` spot:
+ * military/parts.ts keyDoors).
+ */
+const duty = (keyBox: boolean): Fit => (k, level, r) => {
   const [x0, z0, x1, z1] = r;
   if (x1 - x0 < 4) return;
   k.furniture(level, x1 - 2.4, (z0 + z1) / 2 - 0.7, x1 - 1.7, (z0 + z1) / 2 + 0.7, 0.72, 'steel', { tint: 0.6, search: { kind: 'desk', face: 'x-', table: 'command' } });
   k.furniture(level, x1 - 0.5, z0 + 0.3, x1, z0 + 2.3, 1.8, 'steel', { tint: 0.3, search: { kind: 'locker', face: 'x-', table: 'command' } });
+  if (keyBox && z1 - z0 >= 4) k.furniture(level, x1 - 0.3, z1 - 1.1, x1, z1 - 0.5, 1.4, 'steel', { tint: 0.9, search: { kind: 'cabinet', face: 'x-', table: 'safe' } });
   void x0;
 };
 
@@ -140,7 +146,7 @@ export const PUBLIC_POLICE: BuildingDef = {
         if (level === 0) {
           return side === 'z+'
             ? [{ use: 'office', len: 8, fit: office }, { use: 'lobby', len: 6, open: true, outer: { width: ARCH.door.wide } }, { use: 'office', len: 8, fit: office }]
-            : [{ use: 'storage', len: 7, locked: true }, { use: 'command', len: 6, outer: { width: 0.9, at: 1.2 }, doorAt: [1.2], fit: duty }, { use: 'toilet', len: 3, fit: toilets }];
+            : [{ use: 'storage', len: 7, locked: true }, { use: 'command', len: 6, outer: { width: 0.9, at: 1.2 }, doorAt: [1.2], fit: duty(!forced) }, { use: 'toilet', len: 3, fit: toilets }];
         }
         if (level === 1) return side === 'z+' ? [{ use: 'office', len: 11, fit: office }, { use: 'office', len: 9, fit: office }] : [{ use: 'office', len: 3.5 }, { use: 'office', len: 3.5 }, { use: 'storage', len: 5, fit: shelves('office', 'cabinet', 'steel') }, { use: 'office', len: 8, fit: office }];
         if (level === 2) return side === 'z+' ? [{ use: 'office', len: 9, fit: office }, { use: 'armory', len: 5, locked: !forced, fit: armory }, { use: 'office', len: 8, fit: office }] : [{ use: 'barracks', len: 8, fit: shelves('barracks', 'locker', 'steel') }, { use: 'office', len: 10, fit: office }];
@@ -166,7 +172,11 @@ export const PUBLIC_POLICE: BuildingDef = {
     mesh(k, 0.3, 0.3, 0.3, z0, [[2, 7]]);
     mesh(k, w - 0.3, 0.3, w - 0.3, z0, [[z0 - 6, z0 - 1]]);
     if (forced) k.stain(2, ix1 - 6, (res.corrBand[0] + res.corrBand[1]) / 2 - 0.5, ix1 - 4.5, (res.corrBand[0] + res.corrBand[1]) / 2 + 0.6);
-    return k.finish();
+    // W1: a locked armoury has its racks too, and opens with the key from the duty room.
+    const vault = res.rooms.find((r) => r.level === 2 && r.bay.use === 'armory');
+    if (vault && !forced) armory(k, 2, vault.rect, { corr: vault.side === 'z-' ? 'z+' : 'z-', doors: [(vault.rect[0] + vault.rect[2]) / 2], level: 2 });
+    const bp = k.finish();
+    return forced || !vault || !bp.search.some((s) => s.table === 'safe') ? bp : keyDoors(bp, [[2, vault.rect]]);
   },
 };
 

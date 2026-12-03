@@ -236,7 +236,13 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
 
 /** Every step: set up hideouts for a new area and react to E. */
 export function updateEncounters(state: GameState, ctx: SimContext): void {
-  if (!state.tactical || state.flags.range) return;
+  if (!state.tactical) return;
+  if (state.flags.range) {
+    // W1: on the firing range E only takes a weapon from the table (nobody to talk to, nothing to search).
+    const reach = ctx.input.interact && state.mode === 'tactical' ? pickupInReach(state) : null;
+    if (reach) takePickup(state, ctx.emit, reach.index);
+    return;
+  }
   ensureHideouts(state);
   eliteHideouts(state);
   if (ctx.input.interact && state.mode === 'tactical' && state.player.aim.deadT <= 0) interact(ctxNow(state, ctx.grid, ctx.emit), ctx.grid);

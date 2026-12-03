@@ -21,6 +21,7 @@
     "data:region": "node tools/real/region.ts",
     "balance": "node tests/balance/run.ts",
     "balance:play": "node tests/balance/playthrough.ts",
+    "weapons:table": "node tools/weapon-table.ts",
     "doors": "node tools/real/doors.ts"
   },
   "dependencies": {

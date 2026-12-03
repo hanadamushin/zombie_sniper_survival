@@ -181,13 +181,15 @@ export interface PlayerState {
   stance: 'stand' | 'crouch' | 'prone';
   hp: number; stamina: number; winded: boolean; breath: number;   // winded: スタミナ切れ（03 が追加）
   infectedUntil: { day: number; minute: number } | null;
-  weapon: { id: string; mag: number; zeroIdx: number; zoom: number; boltT: number; reloadT: number };
+  weapon: { id: string; mag: number; zeroIdx: number; zoom: number; boltT: number; reloadT: number };   // 手の中の 1 丁（W1: loadout の active の枠と同じ武器）
+  loadout: Loadout;   // W1（STATE_VERSION 8）: slots [長物, 長物, 拳銃]（WeaponItem {id, mag, zeroIdx, zoom} | null）、active、持ち替えの残り switchT と next、矢 arrows
   scoped: boolean;
   inv: Partial<Record<ResourceId, number>>;   // 所持（耳・弾・医薬品など）
   stats: { kills: number; headshots: number; shots: number; earsCollected: number };
   aim: AimState;   // 04 が追加（STATE_VERSION 3）: scopeT, 揺れ, 反動, off（視界のずれ [yaw, pitch]）, 息, ナイフ・耳回収・落下・死亡のタイマ
 }
 
+// W1: TacticalState.pickups?（地面の武器）/ arrows?（拾える矢）、ColonyState.rack?（武器棚）、WorldState.weaponsTaken?（武器の棚を調べた記録）。どれも省略可
 export interface TacticalState {
   cell: CellId; mapSeed: number;
   zombies: Zombie[];                  // 上限 150
@@ -348,7 +350,7 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 
 ### 描画・UI・入力の入口
 
-- `render/index.ts`: 組み込みは `camera` → `sky` → `tactical-world` の順（M0 の仮地面は撤去済み）。追加は `renderer.register(subRenderer)`。`SubRenderer { id, init(ctx), update(state, frame), reset?(state), resize?, dispose? }`。登録順に毎フレーム `update` され、最後に1回だけ描画。新規ゲーム・ロードで state が差し替わると `reset` が呼ばれる。FOV は `renderer.view.setFov()`
+- `render/index.ts`: 組み込みは `camera` → `sky` → `tactical-world` の順（M0 の仮地面は撤去済み）。追加は `renderer.register(subRenderer)`。`SubRenderer { id, init(ctx), update(state, frame), reset?(state), resize?, afterDraw?(renderer), dispose? }`。登録順に毎フレーム `update` され、最後に1回だけ描画。W1: その後に `afterDraw` を登録順に呼ぶ（手に持った武器 `render/tactical/viewmodel.ts` は自分のシーンとカメラで深度を消してから重ね描きする。視野角の設定に左右されない）。描画回数を合算するため `renderer.info.autoReset = false` にして `draw()` の頭で 1 回だけ `info.reset()` する（`debug.renderInfo()` のドローコール・三角形数は武器の分を含む）。新規ゲーム・ロードで state が差し替わると `reset` が呼ばれる。FOV は `renderer.view.setFov()`
 - `ui/`: `ui.sync(state)` で 10Hz 再描画（モード・速度変更時は即時）。モードごとの枠は `ui/components/modes.tsx`。UI からの操作は `UiActions`（`dispatch` ほか）経由
 - `input/`: `poll()` が `InputFrame` を返し、最初のステップが消費したら `consume()`。キー割り当ては `input/bindings.ts`。ポインタロックは tactical のみ。矢印キーの照準は `poll()` の中で経過時間から `lookDX / lookDY`（マウスと同じピクセル相当）に変換する（07b、速さは `data/input.ts`）。`InputFrame` の形は変えていない
 - セーブ: `core/save.ts`。`packState` が保存対象を絞る（戦術の zombies/corpses/bullets は捨てる、menu モードは command として保存）。形を変えたら `STATE_VERSION` を上げ `MIGRATIONS` に追加

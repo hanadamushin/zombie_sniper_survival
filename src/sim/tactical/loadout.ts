@@ -236,31 +236,32 @@ function pickWeighted(r: number, weights: Readonly<Record<string, number>>): str
 
 /**
  * What weapon (if any) a search of this point turns up (data/weapons.ts WEAPON_FINDS). The first
- * matching entry decides; `seq` hands out by the shelf's place among the building's matching shelves,
- * so the same shelf always holds the same weapon. A shelf gives a weapon once per game.
+ * matching entry decides; `seq` hands out in the order the building's matching shelves are searched
+ * (the first rack opened in a JGSDF armory holds the sniper rifle, whichever it is). A shelf gives a
+ * weapon once per game (world.weaponsTaken; not recorded on the firing range / in the yards).
  */
 export function weaponAtSpot(state: GameState, map: TacticalMap, spot: { id: number; table?: string }): string | null {
   const t = state.tactical;
   if (!t) return null;
   const where = buildingOfSpot(map, spot.id);
   if (!where) return null;
-  const entry = WEAPON_FINDS.find((f) => where.def.startsWith(f.where) && (f.cell === undefined || f.cell === t.cell) && (!f.tables || f.tables.includes(spot.table ?? '')));
+  const e = WEAPON_FINDS.findIndex((f) => where.def.startsWith(f.where) && (f.cell === undefined || f.cell === t.cell) && (!f.tables || f.tables.includes(spot.table ?? '')));
+  const entry = WEAPON_FINDS[e];
   if (!entry) return null;
-  const same = map.lootSpots
-    .filter((s) => buildingOfSpot(map, s.id)?.placement === where.placement && (!entry.tables || entry.tables.includes(s.table ?? '')))
-    .map((s) => s.id)
-    .sort((a, b) => a - b);
-  const n = Math.max(0, same.indexOf(spot.id));
-  const key = `${where.placement}:${n}`;
-  const taken = state.world.weaponsTaken?.[String(t.cell)];
-  if (taken?.includes(key)) return null;
+  const taken = state.world.weaponsTaken?.[String(t.cell)] ?? [];
+  // "placement:entry:spot" — the sequence counts only the shelves of this entry in this building.
+  const prefix = `${where.placement}:${e}:`;
+  const key = `${prefix}${spot.id}`;
+  if (taken.includes(key)) return null;
+  const n = taken.filter((k) => k.startsWith(prefix)).length;
   let id: string | null = null;
   if (entry.seq && n < entry.seq.length) id = entry.seq[n]!;
   else {
     const rng = stream(state, 'tactical.weaponFind');
     if (rand(rng) < entry.chance) id = pickWeighted(rand(rng), entry.weights);
   }
-  if (id && !state.flags.range) ((state.world.weaponsTaken ??= {})[String(t.cell)] ??= []).push(key);
+  // A shelf of a sequence counts once searched (so the next one holds the next weapon); others when they gave one.
+  if (!state.flags.range && (entry.seq || id)) ((state.world.weaponsTaken ??= {})[String(t.cell)] ??= []).push(key);
   return id;
 }
 
