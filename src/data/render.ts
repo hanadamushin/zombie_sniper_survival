@@ -310,6 +310,57 @@ export const RENDER = {
     dots: 8,
     postFrom: 10,
     postMil: 0.3,
+    /** W1: the suppressed carbine's red dot and the shotgun's brass bead. */
+    dotColor: 0xff3a2a,
+    beadColor: 0xd8b25a,
+  },
+
+  // --- W1: the weapon in the hands (render/tactical/viewmodel.ts) ---
+  viewmodel: {
+    /** Its own camera: the gun looks the same at any field-of-view setting. */
+    fov: 60,
+    /** Hidden once the scope has come this far up (aim.scopeT); it rises towards the eye before that. */
+    hideAt: 0.55,
+    adsY: -0.06,
+    /** Walking bob: metres at full walking speed, phase per metre walked (upright / prone). */
+    bobAmp: 0.012,
+    bobFreq: 2.2,
+    bobFreqProne: 1.4,
+    /** Stance offsets of the grip [x, y, z] (prone: low and central, resting on the bipod or the forearm). */
+    crouch: [0, -0.01, 0] as const,
+    prone: [-0.06, -0.025, 0.02] as const,
+    /** Shot kick: impulse per 12 mil of recoil, spring stiffness (× recoilReturn²) and damping, how far it moves the gun. */
+    kick: 9,
+    kickStiff: 260,
+    kickDamp: 1.6,
+    kickBack: 0.06,
+    kickRise: 0.35,
+    /** The gun trails the view (rad of gun turn per rad of view turn in a frame, limited). */
+    lag: 0.6,
+    lagMax: 0.06,
+    /** Sway and recoil offsets of the sim (aim.off, rad) shown on the gun. */
+    swayGain: 4,
+    knifeSeconds: 0.6,
+    /** Muzzle flash: only for guns at least this loud (the suppressed carbine and the bow have none). */
+    flash: 0xffc27a,
+    flashNoise: 60,
+    flashSeconds: 0.05,
+    ambientDay: 2.2,
+    ambientNight: 0.6,
+    sunDay: 1.4,
+    sunNight: 0.15,
+    colors: {
+      wood: 0x6e4a2c,
+      metal: 0x3a3d40,
+      dark: 0x36383a,
+      black: 0x2a2b2c,
+      olive: 0x4d5434,
+      brass: 0xc79a3e,
+      skin: 0xb98f70,
+      sleeve: 0x4f5040,
+      string: 0xd8d2bc,
+      fletch: 0xa8302a,
+    },
   },
 
   // --- zombies (04): muted clothes, pale heads; colours picked per zombie by id ---
@@ -345,6 +396,8 @@ export const RENDER = {
     },
     /** People in hiding who have not been met yet. */
     hidden: { top: 0xf0e060, prop: 0xffffff },
+    /** W1: the wooden stock of a defender's rifle. */
+    stock: 0x6e4a2c,
     blobOpacity: 0.3,
     max: 80,
   },

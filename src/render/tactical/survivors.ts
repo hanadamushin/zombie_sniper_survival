@@ -15,7 +15,7 @@ import { heightAt, supportAt } from '../../sim/tactical/collision.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
 
 const R = RENDER.survivors;
-const PARTS = 7;
+const PARTS = 8; // body (6) + up to two props (W1: a defender's rifle is barrel + stock)
 const root = new THREE.Matrix4();
 const upper = new THREE.Matrix4();
 const a = new THREE.Matrix4();
@@ -116,8 +116,14 @@ export function createSurvivorRenderer(): SubRenderer {
     switch (job) {
       case 'farming': part(upper, 0, torso + 0.27, 0, 0, 0, 0, 0.5, 0.05, 0.5, pal.prop); break; // straw hat
       case 'construction': part(upper, 0, torso + 0.27, 0, 0, 0, 0, 0.26, 0.1, 0.27, pal.prop); break; // helmet
-      case 'defense': part(upper, 0.2, torso - 0.25, -0.2, -0.5, 0, 0, 0.06, 0.06, 1.0, pal.prop); break; // long gun
-      case 'scavenging': part(upper, 0, torso * 0.55, 0.2, 0, 0, 0, 0.34, 0.44, 0.18, pal.prop); break; // backpack
+      case 'defense': // W1: a rifle held at the ready — dark barrel, wooden stock against the shoulder
+        part(upper, 0.16, torso - 0.12, -0.15, -0.35, 0, -0.35, 0.045, 0.045, 0.75, pal.prop);
+        part(upper, 0.16, torso - 0.12, -0.15, -0.35, -0.03, 0.08, 0.06, 0.1, 0.32, R.stock);
+        break;
+      case 'scavenging': // backpack and a pistol on the hip
+        part(upper, 0, torso * 0.55, 0.2, 0, 0, 0, 0.34, 0.44, 0.18, pal.prop);
+        part(root, W / 2 + 0.03, hipY - 0.05, 0, 0, 0, 0, 0.05, 0.16, 0.1, R.job.defense.prop);
+        break;
       case 'medical': part(upper, 0, torso * 0.62, -0.125, 0, 0, 0, 0.16, 0.16, 0.02, pal.prop); break; // red cross
       case 'research': part(upper, 0, torso * 0.3, -0.16, 0, 0, 0, 0.26, 0.3, 0.04, pal.prop); break; // clipboard
       case 'crafting': part(upper, 0, torso * 0.3, -0.125, 0, 0, 0, 0.36, 0.5, 0.02, pal.prop); break; // apron

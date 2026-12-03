@@ -13,6 +13,7 @@ import { updateBullets } from './ballistics.ts';
 import { updateCombat } from './combat.ts';
 import { checkInfection, isDead } from './health.ts';
 import { updatePlayer } from './player.ts';
+import { collectArrows, updateLoadout, weaponDef } from './loadout.ts';
 import { lookScale, updateWeapon } from './weapon.ts';
 import { expireCorpses, updateZombies } from './zombies.ts';
 
@@ -26,11 +27,14 @@ export const tacticalSystem: System = {
     if (!area) return;
     // 1. player. Controls only arrive in the tactical mode; elsewhere the player stands still.
     const dead = isDead(state);
-    updatePlayer(state.player, area.map, dead ? NO_CONTROLS : ctx.input, ctx.dt, lookScale(state.player));
+    updatePlayer(state.player, area.map, dead ? NO_CONTROLS : ctx.input, ctx.dt, lookScale(state.player), weaponDef(state.player.weapon.id).moveMul);
     // 07c: stepped over the edge into the next cell -> that cell's area from here on.
     area = walkAcross(state, ctx.grid, ctx.emit) ?? area;
-    // 2. rifle: scope, sway, trigger -> new bullets
-    updateWeapon(state, dead ? { ...ctx, input: NO_CONTROLS } : ctx);
+    // 2. weapons: switching (W1), then scope, sway, trigger -> new bullets (and the noise of the shot)
+    const live = dead ? { ...ctx, input: NO_CONTROLS } : ctx;
+    updateLoadout(state, live);
+    updateWeapon(state, live, area);
+    if (!dead) collectArrows(state, ctx.emit);
     // 3. bullets  4. zombies  5. knife, ears, falls, death
     updateBullets(state, area, ctx);
     updateZombies(state, area, ctx);

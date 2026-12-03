@@ -11,6 +11,8 @@ import { craftingByHand, foodDays, foodNeedPerDay, supplyDailyEars, supplyLot, s
 import { expeditionAmmo, expeditionBonus, expeditionDanger, expeditionRadius, expeditionTargets, returnChance, weaponAvailable } from '../../sim/colony/expeditions.ts';
 import { farmPlots, housingBeds, jobMul, outputPerHour, seasonOf } from '../../sim/colony/jobs.ts';
 import { JOB_TECH } from '../../sim/colony/index.ts';
+import { craftBlocked } from '../../sim/colony/armory.ts';
+import { LOADOUT } from '../../data/weapons.ts';
 import { techUnlocked } from '../../sim/build/structures.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
 import { playerAtHome } from '../../sim/colony/morale.ts';
@@ -392,6 +394,48 @@ function Expeditions({ state, actions, grid }: Props) {
   );
 }
 
+/** W1: the weapon rack (home only) and the workshop's bow and arrows. */
+function Armory({ state, actions }: Props) {
+  const home = playerAtHome(state);
+  const lo = state.player.loadout;
+  const rack = state.colony.rack ?? [];
+  const carried = lo.slots.filter(Boolean).length;
+  const why = (item: string): string => {
+    const r = craftBlocked(state, item);
+    return r ? t(`reject.${r}` as TextKey) : '';
+  };
+  return (
+    <div class="armory" data-testid="armory">
+      <span class="label">{t('cmd.armory.title')}</span>
+      <p class="note">{t('cmd.armory.lead')}</p>
+      {!home && <p class="empty">{t('cmd.armory.notHome')}</p>}
+      <span class="label">{t('cmd.armory.carried')}</span>
+      <ul class="rack-list">
+        {lo.slots.map((it, i) => it && (
+          <li key={i} data-testid={`carried-${i}`}>
+            <span>{i + 4}: {tk(`weapon.${it.id}`)}</span>
+            <button data-testid={`rack-store-${i}`} disabled={!home || carried <= 1 || rack.length >= LOADOUT.rackSize} onClick={() => actions.dispatch({ type: 'rackStore', slot: i })}>{t('cmd.armory.store')}</button>
+          </li>
+        ))}
+      </ul>
+      <span class="label">{t('cmd.armory.rack')}（{rack.length}/{LOADOUT.rackSize}）</span>
+      <ul class="rack-list">
+        {rack.length === 0 && <li class="empty">{t('cmd.armory.empty')}</li>}
+        {rack.map((it, i) => (
+          <li key={i} data-testid={`rack-${i}`}>
+            <span>{tk(`weapon.${it.id}`)}</span>
+            <button data-testid={`rack-take-${i}`} disabled={!home} onClick={() => actions.dispatch({ type: 'rackTake', index: i, slot: lo.active })}>{t('cmd.armory.take')}</button>
+          </li>
+        ))}
+      </ul>
+      <div class="row">
+        <button data-testid="craft-bow" disabled={why('bow') !== ''} title={why('bow')} onClick={() => actions.dispatch({ type: 'craft', item: 'bow' })}>{t('cmd.armory.craftBow')}</button>
+        <button data-testid="craft-arrows" disabled={why('arrows') !== ''} title={why('arrows')} onClick={() => actions.dispatch({ type: 'craft', item: 'arrows' })}>{t('cmd.armory.craftArrows')}</button>
+      </div>
+    </div>
+  );
+}
+
 export function LogList({ state, grid, limit }: { state: GameState; grid: StaticGrid | null; limit: number }) {
   const log = state.colony.log;
   if (log.length === 0) return <p class="empty">{t('log.empty')}</p>;
@@ -452,7 +496,7 @@ export function CommandPanel(props: PanelProps) {
           {tab === 'research' && <ResearchTab state={state} actions={props.actions} grid={props.grid} />}
           {tab === 'hire' && <Hire {...props} />}
           {tab === 'economy' && <Economy {...props} />}
-          {tab === 'expedition' && <Expeditions {...props} />}
+          {tab === 'expedition' && <><Expeditions {...props} /><Armory {...props} /></>}
           {tab === 'log' && <LogList state={state} grid={props.grid} limit={80} />}
         </div>
       </div>

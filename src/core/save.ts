@@ -3,7 +3,7 @@
 // the (de)serialisation half is pure and unit-tested against an in-memory store.
 
 import { BALANCE } from '../data/balance.ts';
-import { createInitialState, defaultAim, initialColony, STATE_VERSION, type GameState } from './types.ts';
+import { createInitialState, defaultAim, defaultLoadout, initialColony, STATE_VERSION, type GameState } from './types.ts';
 
 export const AUTO_SLOT = 'auto';
 export type SlotId = string; // 'auto' | 'slot1' | 'slot2' | 'slot3'
@@ -155,7 +155,7 @@ export function validate(state: GameState): GameState {
   if (w.homeCell !== null && !(num(w.homeCell, 'world.homeCell') >= 0 && w.homeCell < Math.max(1, size))) bad('world.homeCell');
   num(w.hordeMeter, 'world.hordeMeter');
   const p = state.player;
-  if (!Array.isArray(p.pos) || p.pos.length !== 3 || !isObj(p.inv) || !isObj(p.weapon) || !isObj(p.stats) || !isObj(p.aim)) bad('player');
+  if (!Array.isArray(p.pos) || p.pos.length !== 3 || !isObj(p.inv) || !isObj(p.weapon) || !isObj(p.stats) || !isObj(p.aim) || !isObj(p.loadout) || !Array.isArray((p.loadout as { slots?: unknown }).slots)) bad('player');
   for (const v of p.pos) num(v, 'player.pos');
   num(p.hp, 'player.hp');
   const c = state.colony;
@@ -186,6 +186,19 @@ export function validate(state: GameState): GameState {
 
 // 6 -> 7 (09b): ears spent on supplies today.
 MIGRATIONS[6] = (old) => ({ ...old, colony: { supplyBought: 0, ...(old.colony as Record<string, unknown>) } });
+
+// 7 -> 8 (W1): the loadout — the weapon in the hands becomes the first long slot (a pistol: the side slot).
+MIGRATIONS[7] = (old) => {
+  const player = { ...(old.player as Record<string, unknown>) };
+  if (!player.loadout) {
+    const w = (player.weapon ?? {}) as { id?: string; mag?: number; zeroIdx?: number; zoom?: number };
+    const item = { id: typeof w.id === 'string' ? w.id : BALANCE.player.startWeapon, mag: w.mag ?? 0, zeroIdx: w.zeroIdx ?? 0, zoom: w.zoom ?? BALANCE.player.startZoom };
+    const loadout = defaultLoadout(item.id, item.mag, item.zoom);
+    loadout.slots[0] = item;
+    player.loadout = loadout;
+  }
+  return { ...old, player };
+};
 
 export function migrate(raw: Record<string, unknown>): GameState {
   let data = raw;

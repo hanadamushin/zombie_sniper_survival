@@ -5,6 +5,7 @@ import { AUTO_SLOT, type SaveMeta } from '../../core/save.ts';
 import type { GameState, JobId, ZombieKind } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
+import { WEAPON_ORDER } from '../../data/weapons.ts';
 import { resetSettings, settings, SETTINGS_LIMITS, updateSettings, type Settings } from '../../settings.ts';
 import { tk } from '../command/format.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
@@ -13,7 +14,7 @@ import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
-export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.interact', 'help.resupply', 'help.layers', 'help.layers2', 'help.time', 'help.menu'];
+export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.layers', 'help.layers2', 'help.time', 'help.menu'];
 
 type MenuTab = 'game' | 'settings' | 'help' | 'credits';
 
@@ -179,7 +180,7 @@ export function SettingsPanel({ actions }: { actions?: UiActions }) {
 // Help
 // ---------------------------------------------------------------------------------------------
 
-type HelpTab = 'controls' | 'jobs' | 'zombies' | 'ballistics' | 'goal';
+type HelpTab = 'controls' | 'weapons' | 'jobs' | 'zombies' | 'ballistics' | 'goal';
 const JOB_ROWS: readonly JobId[] = ['farming', 'defense', 'scavenging', 'construction', 'research', 'crafting', 'medical'];
 const KINDS: readonly ZombieKind[] = ['walker', 'runner', 'brute', 'crawler'];
 
@@ -188,7 +189,7 @@ export function HelpPanel() {
   return (
     <div data-testid="help">
       <div class="row" role="tablist" style={{ marginBottom: '8px' }}>
-        {(['controls', 'jobs', 'zombies', 'ballistics', 'goal'] as const).map((x) => (
+        {(['controls', 'weapons', 'jobs', 'zombies', 'ballistics', 'goal'] as const).map((x) => (
           <button key={x} class={x === tab ? 'chip active' : 'chip'} data-testid={`help-tab-${x}`} onClick={() => setTab(x)}>{t(`help.tab.${x}` as TextKey)}</button>
         ))}
       </div>
@@ -196,6 +197,19 @@ export function HelpPanel() {
         <ul class="help keys">
           {HELP_KEYS.map((k) => <li key={k}>{t(k)}</li>)}
         </ul>
+      )}
+      {tab === 'weapons' && (
+        <>
+          <p class="help">{t('help.weapons.lead')}</p>
+          <table class="help-table" data-testid="help-weapons">
+            <thead><tr><th>{t('help.weapons.col.name')}</th><th>{t('help.weapons.col.where')}</th><th>{t('help.weapons.col.note')}</th></tr></thead>
+            <tbody>
+              {WEAPON_ORDER.map((id) => (
+                <tr key={id}><td>{tk(`weapon.${id}`)}</td><td>{tk(`weapon.where.${id}`)}</td><td>{tk(`weapon.desc.${id}`)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
       {tab === 'jobs' && (
         <>

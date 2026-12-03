@@ -8,7 +8,7 @@ import type { EventBus } from '../core/events.ts';
 import { emptyInputFrame, type GameState, type InputFrame, type Mode, type Speed } from '../core/types.ts';
 import { INPUT } from '../data/input.ts';
 import { TACTICAL } from '../data/tactical.ts';
-import { actionForCode, SPEED_KEYS, type Action } from './bindings.ts';
+import { actionForCode, SPEED_KEYS, WEAPON_KEYS, type Action } from './bindings.ts';
 import { settings } from '../settings.ts';
 
 export interface InputDeps {
@@ -150,6 +150,10 @@ export function createInput(deps: InputDeps): Input {
       case 'prone': frame.stance = state.player.stance === 'prone' ? 'stand' : 'prone'; break;
       case 'zeroUp': frame.zeroDelta += 1; break;
       case 'zeroDown': frame.zeroDelta -= 1; break;
+      case 'weapon1':
+      case 'weapon2':
+      case 'weapon3':
+      case 'weaponNext': frame.weaponSlot = WEAPON_KEYS[action]; break;
       default: break;
     }
   };
@@ -266,6 +270,7 @@ export function createInput(deps: InputDeps): Input {
       frame.zeroDelta = 0;
       frame.knife = false;
       frame.interact = false;
+      frame.weaponSlot = null;
     },
     toggleMode,
     togglePause,

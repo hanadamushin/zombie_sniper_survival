@@ -39,7 +39,8 @@ const grad: [number, number] = [0, 0];
 const xz: [number, number] = [0, 0];
 
 /** Advance the player by dt seconds. `lookScale` scales mouse sensitivity (04: scope zoom). */
-export function updatePlayer(player: PlayerState, map: TacticalMap, input: InputFrame, dt: number, lookScale = 1): void {
+/** `moveMul` (W1): the weapon in the hands slows the walk (the anti-materiel rifle). */
+export function updatePlayer(player: PlayerState, map: TacticalMap, input: InputFrame, dt: number, lookScale = 1, moveMul = 1): void {
   // --- look ---
   const sens = P.lookSensitivity * lookScale;
   player.yaw -= input.lookDX * sens;
@@ -75,7 +76,7 @@ export function updatePlayer(player: PlayerState, map: TacticalMap, input: Input
   if (player.stamina <= 0) player.winded = true;
   else if (player.stamina >= P.sprintMinStamina) player.winded = false;
   const sprinting = input.sprint && player.stance === 'stand' && mz > 0 && grounded && !onLadder && !player.winded;
-  let speed = moveSpeed(player.stance, sprinting);
+  let speed = moveSpeed(player.stance, sprinting) * moveMul;
   if (map.water && waterDepthAt(map, pos[0], pos[2], supportBefore) > 0.25) speed *= P.wadeFactor; // R0: wading
   if (onLadder) {
     speed = Math.min(speed, P.walk) * 0.5;

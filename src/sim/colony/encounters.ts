@@ -13,6 +13,7 @@ import { ctxNow, itemsParam, logEntry, moveEars, moveStock, type ColonyCtx } fro
 import { addCandidates, hideoutGroup } from './survivors.ts';
 import { applyKeys, mapOf } from '../tactical/area.ts';
 import { heightAt, isWalkable } from '../tactical/collision.ts';
+import { foundWeapon, pickupInReach, takePickup, weaponAtSpot } from '../tactical/loadout.ts';
 import { GROUND, type TacticalMap } from '../../gen/index.ts';
 import { clueInReach, dockInReach, eliteHideouts, eliteReachable, meetElite, openVault, readClue, stashInReach, takeBoat, takeFromStash } from '../world/stash.ts';
 
@@ -88,13 +89,15 @@ export function ensureHideouts(state: GameState): void {
 }
 
 export interface Interaction {
-  /** O1: `read` a clue at a landmark, `boat` across to Hashima and back. */
-  kind: 'talk' | 'search' | 'read' | 'boat';
+  /** O1: `read` a clue at a landmark, `boat` across to Hashima and back. W1: `weapon` pick up a weapon from the ground. */
+  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon';
   /** Search point id; -1 when talking to someone camping in the open. */
   spot: number;
   dist: number;
   /** Index into tactical.hideouts for 'talk'. */
   hide?: number;
+  /** Index into tactical.pickups for 'weapon'. */
+  pick?: number;
 }
 
 /** What E would do where the player stands: talk to someone hiding, or search a building. */
@@ -122,6 +125,9 @@ export function interactionAt(state: GameState): Interaction | null {
     // An elite within reach is talked to before the shelves of their room are searched.
     if (dist <= N.reach && (!best || dist < best.dist || (h.elite !== undefined && best.kind === 'search'))) best = { kind: 'talk', spot: -1, dist, hide };
   });
+  // W1: a weapon on the ground goes before a shelf at the same distance.
+  const gun = pickupInReach(state);
+  if (gun && (!best || gun.dist <= (best as Interaction).dist + 0.5)) best = { kind: 'weapon', spot: -1, dist: gun.dist, pick: gun.index };
   // O1: a clue board, or the boat at a landing, when nothing nearer.
   const found = best as Interaction | null;
   if (!found) {
@@ -168,6 +174,12 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
     if (clue) readClue(c, clue);
     return;
   }
+  if (at.kind === 'weapon') {
+    const before = state.tactical?.pickups?.[at.pick!]?.item.id;
+    takePickup(state, c.emit, at.pick!);
+    if (before) logEntry(c, 'search', 'log.weaponTaken', { gun: before });
+    return;
+  }
   if (at.kind === 'boat') {
     const why = takeBoat(c);
     if (why) c.emit({ type: 'commandRejected', command: 'interact', reason: why });
@@ -206,6 +218,13 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
   const text = itemsParam(items);
   logEntry(c, 'search', text ? 'log.searched' : 'log.searchedNothing', { items: text });
   c.emit({ type: 'spotSearched', spot: spot.id, items: text });
+  // W1: armories, police lockers, farmhouse cupboards may hold a weapon (data/weapons.ts WEAPON_FINDS).
+  const searchMap = mapOf(state);
+  const gun = searchMap ? weaponAtSpot(state, searchMap, spot) : null;
+  if (gun) {
+    const slot = foundWeapon(state, c.emit, searchMap, gun, spot);
+    logEntry(c, 'search', slot === null ? 'log.weaponLeft' : 'log.weaponFound', { gun });
+  }
   if (spot.key) {
     // 07d-2f: the commander's safe held the key: the armories and depots of this base open.
     const map = mapOf(state);

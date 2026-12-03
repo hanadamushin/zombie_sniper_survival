@@ -35,6 +35,13 @@ export type Command =
   /** `fast` (06): fast travel — both ends must be the base or an outpost. */
   | { type: 'travel'; to: CellId; fast?: boolean }
   | { type: 'resupply' }
+  // --- weapons (W1) ---
+  /** Put the weapon of a loadout slot on the rack at home. */
+  | { type: 'rackStore'; slot: number }
+  /** Take the rack's index-th weapon into a free slot of its kind (or swap with the one in `slot`). */
+  | { type: 'rackTake'; index: number; slot?: number }
+  /** Make something in the workshop at home (data/weapons.ts CRAFT). */
+  | { type: 'craft'; item: string }
   // --- presentation (08) ---
   /** The player has seen a tutorial hint / notice: sets `state.flags['seen.<key>']` so that it is not shown again. */
   | { type: 'markSeen'; key: string };

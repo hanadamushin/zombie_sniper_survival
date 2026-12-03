@@ -18,6 +18,8 @@ import { jobMul, outputPerHour } from './jobs.ts';
 import { killSurvivor } from './morale.ts';
 import { itemsParam, logEntry, moveEars, moveStock, type ColonyCtx } from './stock.ts';
 import { addCandidates, isFit } from './survivors.ts';
+import { rackHas } from './armory.ts';
+import { WEAPONS } from '../../data/weapons.ts';
 
 const X = COLONY.expedition;
 
@@ -27,8 +29,15 @@ export function returnChance(s: Pick<Survivor, 'ath' | 'spd' | 'trait'>, weapon:
   return Math.min(X.max, Math.max(X.min, p));
 }
 
+/** W1: a weapon on the rack at home equips a party before its technology (pistol, bow, any rifle). */
+const RACK_GEAR: Record<string, (id: string) => boolean> = {
+  pistol: (id) => WEAPONS[id]?.cls === 'pistol',
+  bow: (id) => WEAPONS[id]?.cls === 'bow',
+  rifleArmor: (id) => WEAPONS[id]?.cls === 'rifle' || WEAPONS[id]?.cls === 'shotgun',
+};
 export function weaponAvailable(state: GameState, w: ExpeditionWeapon): boolean {
-  return techUnlocked(state, w.tech);
+  const rack = RACK_GEAR[w.id];
+  return techUnlocked(state, w.tech) || (rack !== undefined && rackHas(state, rack));
 }
 
 /** How far a party may go (cells): field rations (A6a) and a tier-2 outpost extend it. */

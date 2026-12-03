@@ -11,7 +11,7 @@
 import type { CellId, GameState, StaticGrid, TacticalState } from '../../core/types.ts';
 import { generateTacticalMap, mapSeedFor, type GenParams, type LootSpot, type TacticalMap, type WorldContext } from '../../gen/index.ts';
 import { cellTactical } from '../world/derive.ts';
-import { createSpatialHash, type SpatialHash } from './collision.ts';
+import { createSpatialHash, heightAt, type SpatialHash } from './collision.ts';
 import { placePlayer } from './player.ts';
 import type { GameEvent } from '../../core/events.ts';
 import { reveal } from '../world/travel.ts';
@@ -19,6 +19,8 @@ import { TACTICAL } from '../../data/tactical.ts';
 import { rangeMap } from './range.ts';
 import { yardMap } from './yard.ts';
 import { BALANCE } from '../../data/balance.ts';
+import { LOADOUT, WEAPON_ORDER } from '../../data/weapons.ts';
+import { freshItem } from './loadout.ts';
 import { hasRealData, realAreaOf, realPending, requestRealArea } from '../world/realAreas.ts';
 
 export interface TacticalArea {
@@ -153,6 +155,17 @@ function ensureRange(state: GameState): TacticalArea {
   if (fresh) {
     placePlayer(state.player, map, map.spawn.edge[0], map.spawn.edge[1], map.spawn.edgeYaw);
     state.player.inv.ammo = BALANCE.range.ammo;
+    if (!state.flags.yard) {
+      // W1: every other weapon on a table beside the firing line (E swaps it for the one in the hands), a full quiver.
+      const [fx, fz] = BALANCE.range.firingLine;
+      const others = WEAPON_ORDER.filter((id) => id !== state.player.weapon.id);
+      others.forEach((id, i) => {
+        const x = fx + BALANCE.range.table[0] + i * BALANCE.range.table[2];
+        const z = fz + BALANCE.range.table[1];
+        (state.tactical!.pickups ??= []).push({ id: state.nextId++, pos: [x, heightAt(map, x, z), z], item: freshItem(id) });
+      });
+      state.player.loadout.arrows = LOADOUT.maxArrows;
+    }
   }
   return area;
 }

@@ -11,6 +11,7 @@ import { commandView } from '../core/view.ts';
 import type { GameState, StaticGrid } from '../core/types.ts';
 import { AUDIO } from '../data/audio.ts';
 import { TACTICAL } from '../data/tactical.ts';
+import { WEAPONS } from '../data/weapons.ts';
 import { settings, onSettings } from '../settings.ts';
 import { heightAt } from '../sim/tactical/collision.ts';
 import { mapOf } from '../sim/tactical/area.ts';
@@ -107,6 +108,46 @@ export function createAudio(deps: Deps): Audio {
       const g = 0.12 / (k + 1);
       synth.tone(out, { at: t + dt, freq: 4200 + rand(-200, 200), decay: 0.09, gain: g });
       synth.tone(out, { at: t + dt, freq: 6900 + rand(-300, 300), decay: 0.05, gain: g * 0.6 });
+    }
+  };
+  /** W1: each weapon sounds its own: the bow twangs, the carbine coughs, the shotgun booms and pumps. */
+  const weaponShot = (id: string, scoped: boolean): void => {
+    const def = WEAPONS[id];
+    if (!synth || !def) return;
+    if (def.cls === 'rifle' && def.bolt) {
+      shot(scoped);
+      bolt();
+      return;
+    }
+    const out = synth.out('sfx', S.shot.level);
+    if (!out) return;
+    const t = synth.now;
+    switch (id) {
+      case 'bow':
+        synth.tone(out, { at: t, freq: 210, to: 140, decay: 0.22, gain: 0.35 });
+        synth.noise(out, { at: t, decay: 0.12, gain: 0.25, filter: 'bandpass', freq: 900, q: 1.5 });
+        break;
+      case 'carbine':
+        synth.noise(out, { at: t, decay: 0.05, gain: 0.35, filter: 'bandpass', freq: 900, q: 1 });
+        synth.noise(out, { at: t + 0.01, decay: 0.12, gain: 0.1, filter: 'highpass', freq: 3000 });
+        synth.noise(out, { at: t + 0.06, decay: 0.03, gain: 0.25, filter: 'bandpass', freq: 3200, q: 3 });
+        break;
+      case 'pistol':
+        synth.noise(out, { at: t, decay: 0.05, gain: 0.7, filter: 'bandpass', freq: 2200, to: 900, q: 0.8 });
+        synth.tone(out, { at: t, freq: 140, to: 70, decay: 0.07, gain: 0.3 });
+        break;
+      case 'shotgun':
+        synth.noise(out, { at: t, decay: 0.12, gain: 1, filter: 'lowpass', freq: 1200, to: 200 });
+        synth.tone(out, { at: t, freq: 75, to: 40, decay: 0.2, gain: 0.7 });
+        for (const dt of [0.35, 0.6]) synth.noise(out, { at: t + dt, decay: 0.05, gain: 0.5, filter: 'bandpass', freq: 1100, q: 2 });
+        break;
+      case 'antimat':
+        synth.noise(out, { at: t, decay: 0.3, gain: 1, filter: 'lowpass', freq: 900, to: 90 });
+        synth.tone(out, { at: t, freq: 60, to: 30, decay: 0.4, gain: 0.9 });
+        synth.noise(out, { at: t, decay: 0.08, gain: 0.7, filter: 'bandpass', freq: 1800, q: 0.6 });
+        break;
+      default: // marksman: the rifle's report, no bolt to work
+        shot(scoped);
     }
   };
   const click = (gain = 0.4, freq = 2800): void => {
@@ -274,9 +315,11 @@ export function createAudio(deps: Deps): Audio {
     const tactical = st?.mode === 'tactical';
     switch (e.type) {
       case 'shotFired':
-        shot(e.scoped === true);
-        bolt();
+        weaponShot(e.weapon, e.scoped === true);
         break;
+      case 'weaponSwitch': click(0.25, 1600); break;
+      case 'weaponReady': click(0.3, 2200); break;
+      case 'arrowsPicked': click(0.2, 900); break;
       case 'dryFire': click(0.5, 2400); break;
       case 'reloadStarted': reload(e.seconds); break;
       case 'bulletHit':

@@ -18,6 +18,7 @@ import type { SimContext, System } from '../system.ts';
 import { updateSurvivorMotion } from './ai.ts';
 import { buyFromVillage, buySupply, craftMinute, marketHour, payWages, serveMeal } from './economy.ts';
 import { depositCarried, resupply, updateEncounters } from './encounters.ts';
+import { craft, rackStore, rackTake } from './armory.ts';
 import { expeditionsMinute, sendExpedition } from './expeditions.ts';
 import { construct } from '../build/construction.ts';
 import { gardenHour, workMinute } from './jobs.ts';
@@ -111,6 +112,19 @@ export const colonySystem: System = {
     },
     setPolicy(state, cmd) {
       state.colony.policy.autoBuyFood = cmd.autoBuyFood;
+    },
+    // W1: the weapon rack and the workshop.
+    rackStore(state, cmd, ctx) {
+      const reason = rackStore(ctxNow(state, ctx.grid, ctx.emit), cmd.slot);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    rackTake(state, cmd, ctx) {
+      const reason = rackTake(ctxNow(state, ctx.grid, ctx.emit), cmd.index, cmd.slot);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    craft(state, cmd, ctx) {
+      const reason = craft(ctxNow(state, ctx.grid, ctx.emit), cmd.item);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
     resupply(state, _cmd, ctx) {
       const c = ctxNow(state, ctx.grid, ctx.emit);

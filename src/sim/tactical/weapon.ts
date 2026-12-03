@@ -1,18 +1,24 @@
-// The rifle in the player's hands: scope transition, zoom, zeroing, sway, breath, recoil, bolt,
+// The weapon in the player's hands: scope transition, zoom, zeroing, sway, breath, recoil, bolt,
 // magazine and reload. Shots leave from the eye along the view direction + the view offset
 // (sway and recoil) + the zero elevation, so what the reticle shows is exactly where the barrel points.
+// W1: eight weapons (data/weapons.ts) with their own handling — sway and recoil by stance, mechanical
+// dispersion, shotgun pellets, arrows — and a noise radius that draws zombies (zombies.ts hearShot).
+// Switching weapons is loadout.ts; nothing fires or comes up while a switch is under way.
 
 import { gauss, stream } from '../../core/rng.ts';
 import type { GameState, PlayerState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { RENDER } from '../../data/render.ts';
-import { RESEARCH } from '../../data/techs.ts';
+import { MOD_KEYS, RESEARCH, type ModKey } from '../../data/techs.ts';
 import { WEAPONS, type WeaponDef } from '../../data/weapons.ts';
 import { daylight } from '../../core/time.ts';
 import { getMod, hasFlag, modTable, type ModTable } from '../research/modifiers.ts';
 import type { SimContext } from '../system.ts';
+import type { TacticalArea } from './area.ts';
 import { spawnBullet, zeroAngle } from './ballistics.ts';
+import { switching } from './loadout.ts';
 import { viewDir } from './player.ts';
+import { hearShot } from './zombies.ts';
 
 const C = BALANCE.combat;
 const MIL = 0.001;
@@ -21,35 +27,67 @@ const TAU = Math.PI * 2;
 
 const variants = new WeakMap<ModTable, Map<string, WeaponDef>>();
 
+/** Modifier scopes that reach a weapon (data/techs.ts MOD_KEYS): every firearm, the rifles, the W5 bolt rifles. */
+function scopesOf(def: WeaponDef): string[] {
+  const out: string[] = [];
+  if (def.ammo === 'ammo') out.push('weapon');
+  if (def.cls === 'rifle') out.push('rifle');
+  if (def.bolt) out.push('bolt');
+  return out;
+}
+/** A number of a weapon with every modifier that reaches it, scope after scope. */
+export function weaponMod(state: GameState, def: WeaponDef, field: string, base: number): number {
+  let v = base;
+  for (const s of scopesOf(def)) {
+    const key = `${s}.${field}`;
+    if (key in MOD_KEYS) v = getMod(state, key as ModKey, v);
+  }
+  return v;
+}
+
 /**
- * The weapon the player is holding right now: the base definition with the `weapon.*` modifiers
- * of the researched technologies applied. Cached per modifier table, so it costs a lookup.
+ * A weapon's definition with the researched technologies applied (cached per modifier table): the
+ * weapon in the hands by default, or any other by id.
  */
-export function weaponOf(state: GameState): WeaponDef {
-  const base = WEAPONS[state.player.weapon.id] ?? WEAPONS.rifle!;
+export function weaponOf(state: GameState, id: string = state.player.weapon.id): WeaponDef {
+  const base = WEAPONS[id] ?? WEAPONS.rifle!;
   const table = modTable(state);
   let byId = variants.get(table);
   if (!byId) variants.set(table, (byId = new Map()));
   let def = byId.get(base.id);
   if (!def) {
+    const m = (field: string, v: number): number => weaponMod(state, base, field, v);
     def = {
       ...base,
-      damageMul: getMod(state, 'weapon.damage', base.damageMul),
-      torsoMul: getMod(state, 'weapon.torso', base.torsoMul),
-      pierce: Math.max(1, Math.round(getMod(state, 'weapon.pierce', base.pierce))),
-      muzzleVelocity: getMod(state, 'weapon.velocity', base.muzzleVelocity),
-      dragPerKm: getMod(state, 'weapon.drag', base.dragPerKm),
-      boltTime: getMod(state, 'weapon.bolt', base.boltTime),
-      magSize: Math.max(1, Math.round(getMod(state, 'weapon.mag', base.magSize))),
-      zoomMax: getMod(state, 'weapon.zoomMax', base.zoomMax),
-      maxRange: getMod(state, 'weapon.range', base.maxRange),
-      recoilMil: getMod(state, 'weapon.recoil', base.recoilMil),
-      recoilSideMil: getMod(state, 'weapon.recoil', base.recoilSideMil),
-      ammoPerShot: Math.max(1, Math.round(getMod(state, 'weapon.ammoPerShot', base.ammoPerShot))),
+      damageMul: m('damage', base.damageMul),
+      torsoMul: m('torso', base.torsoMul),
+      pierce: Math.max(1, Math.round(m('pierce', base.pierce))),
+      muzzleVelocity: m('velocity', base.muzzleVelocity),
+      dragPerKm: m('drag', base.dragPerKm),
+      boltTime: m('bolt', base.boltTime),
+      magSize: Math.max(1, Math.round(m('mag', base.magSize))),
+      zoomMax: m('zoomMax', base.zoomMax),
+      maxRange: m('range', base.maxRange),
+      recoilMil: m('recoil', base.recoilMil),
+      recoilSideMil: m('recoil', base.recoilSideMil),
+      ammoPerShot: Math.max(0.25, m('ammoPerShot', base.ammoPerShot)),
     };
     byId.set(base.id, def);
   }
   return def;
+}
+
+/** Rounds (or arrows) available to the weapon: the carried stock it draws on. */
+export function ammoFor(p: PlayerState, def: WeaponDef): number {
+  return def.ammo === 'arrows' ? p.loadout.arrows : (p.inv.ammo ?? 0);
+}
+function spendAmmo(p: PlayerState, def: WeaponDef, n: number): void {
+  if (def.ammo === 'arrows') p.loadout.arrows = Math.max(0, p.loadout.arrows - n);
+  else p.inv.ammo = Math.max(0, Math.round(((p.inv.ammo ?? 0) - n) * 1000) / 1000);
+}
+/** Whole cartridges the stock can fill (a pistol cartridge is half a stock round). */
+export function cartridgesFor(p: PlayerState, def: WeaponDef): number {
+  return Math.floor(ammoFor(p, def) / def.ammoPerShot + 1e-9);
 }
 
 /** Vertical field of view (degrees) at a magnification: tan(fov / 2) = tan(reference / 2) / zoom. */
@@ -85,8 +123,11 @@ export function swayTarget(state: GameState): number {
   const p = state.player;
   if (state.flags.noSway === true) return 0; // firing-range option: check the ballistics without the wobble
   const fatigue = 1 - p.stamina / BALANCE.player.stamina;
-  // Difficulty and calibre come in through the `weapon.sway` modifier.
-  let sway = getMod(state, 'weapon.sway', C.swayBase[p.stance] * (1 + C.swayMove * p.aim.moved) * (1 + C.swayFatigue * fatigue));
+  // Difficulty comes in through the `weapon.sway` modifier, the large calibre (W5a) through `bolt.sway`;
+  // the weapon's own handling by stance (W1) on top.
+  const def = WEAPONS[p.weapon.id] ?? WEAPONS.rifle!;
+  let sway = getMod(state, 'weapon.sway', C.swayBase[p.stance] * def.sway[p.stance] * (1 + C.swayMove * p.aim.moved) * (1 + C.swayFatigue * fatigue));
+  if (def.bolt) sway = getMod(state, 'bolt.sway', sway);
   // In the dark the target swims — unless the scope sees in the dark (W7).
   if (!state.flags.range && daylight(state.time.minute / 60) < RESEARCH.nightBelow && !hasFlag(state, 'scope.nightVision')) sway *= RESEARCH.nightSway;
   if (p.aim.holding) sway *= C.breathFactor;
@@ -117,7 +158,7 @@ export function aimDir(player: PlayerState, elevation = 0): [number, number, num
 const pattern: [number, number] = [0, 0];
 
 /** Advance scope / sway / breath / recoil and handle trigger, bolt, reload, zoom and zero input. */
-export function updateWeapon(state: GameState, ctx: SimContext): void {
+export function updateWeapon(state: GameState, ctx: SimContext, area?: TacticalArea): void {
   const p = state.player;
   const aim = p.aim;
   const w = p.weapon;
@@ -136,17 +177,18 @@ export function updateWeapon(state: GameState, ctx: SimContext): void {
   if (w.reloadT > 0) {
     w.reloadT = Math.max(0, w.reloadT - dt);
     if (w.reloadT === 0) {
-      // A large-calibre cartridge is worth several ordinary rounds of the stock.
-      const n = Math.min(def.magSize - w.mag, Math.floor((p.inv.ammo ?? 0) / def.ammoPerShot));
+      // A large-calibre cartridge is worth several ordinary rounds of the stock, a pistol's half of one.
+      const n = Math.max(0, Math.min(def.magSize - w.mag, cartridgesFor(p, def)));
       w.mag += n;
-      p.inv.ammo = (p.inv.ammo ?? 0) - n * def.ammoPerShot;
+      spendAmmo(p, def, n * def.ammoPerShot);
       ctx.emit({ type: 'reloadDone', mag: w.mag });
     }
   }
 
   // --- scope ---
-  p.scoped = alive && input.scope && w.reloadT <= 0;
-  const rate = dt / C.scope.transition;
+  const busy = switching(p);
+  p.scoped = alive && input.scope && w.reloadT <= 0 && !busy;
+  const rate = dt / def.adsTime;
   aim.scopeT = p.scoped ? Math.min(1, aim.scopeT + rate) : Math.max(0, aim.scopeT - rate);
 
   // --- breath ---
@@ -170,7 +212,7 @@ export function updateWeapon(state: GameState, ctx: SimContext): void {
 
   // --- recoil spring (critically damped) ---
   // Exact step of x'' = -w² x - 2 w x' (frame-rate independent).
-  const k = C.recoilStiffness;
+  const k = C.recoilStiffness * def.recoilReturn * def.recoilReturn;
   const om = Math.sqrt(k);
   const decay = Math.exp(-om * dt);
   for (let i = 0; i < 2; i++) {
@@ -188,34 +230,50 @@ export function updateWeapon(state: GameState, ctx: SimContext): void {
   aim.off[1] = pattern[1] * s + aim.recoil[1];
 
   // --- reload ---
-  const ammo = p.inv.ammo ?? 0;
+  const canLoad = cartridgesFor(p, def) >= 1;
   const startReload = (): void => {
     w.reloadT = def.reloadTime;
     ctx.emit({ type: 'reloadStarted', seconds: def.reloadTime });
   };
-  if (alive && input.reload && w.reloadT <= 0 && w.mag < def.magSize && ammo >= def.ammoPerShot) startReload();
+  if (alive && !busy && input.reload && w.reloadT <= 0 && w.mag < def.magSize && canLoad) startReload();
+  // The bow nocks the next arrow by itself.
+  if (alive && !busy && def.autoReload && w.mag <= 0 && w.reloadT <= 0 && w.boltT <= 0 && canLoad) startReload();
 
   // --- trigger (fires on the press) ---
   const pressed = alive && input.fire && !aim.trigger;
   aim.trigger = input.fire;
-  if (!pressed || w.boltT > 0 || w.reloadT > 0 || !state.tactical) return;
+  if (!pressed || busy || w.boltT > 0 || w.reloadT > 0 || !state.tactical) return;
   if (w.mag <= 0) {
-    if (ammo >= def.ammoPerShot) startReload();
+    if (canLoad) startReload();
     else ctx.emit({ type: 'dryFire' });
     return;
   }
   const rng = stream(state, 'tactical.shot');
   const hip = (1 - aim.scopeT) * def.hipSpreadMil * MIL;
+  // The firing range's "no sway" option checks pure ballistics: no dispersion either.
+  const spread = state.flags.noSway === true ? 0 : def.spreadMil * MIL;
   const elevation = zeroAngle(def, zeroDistance(state));
-  const dir = viewDir(p.yaw + aim.off[0] + (hip > 0 ? gauss(rng) * hip : 0), p.pitch + aim.off[1] + elevation + (hip > 0 ? gauss(rng) * hip : 0));
+  // Where the barrel points this time: sway and recoil (the view), hip-fire scatter, and the gun's own dispersion.
+  const yaw0 = p.yaw + aim.off[0] + (hip > 0 ? gauss(rng) * hip : 0) + (spread > 0 ? gauss(rng) * spread : 0);
+  const pitch0 = p.pitch + aim.off[1] + elevation + (hip > 0 ? gauss(rng) * hip : 0) + (spread > 0 ? gauss(rng) * spread : 0);
   const origin: [number, number, number] = [p.pos[0], p.pos[1] + p.eye, p.pos[2]];
-  spawnBullet(state, def, origin, dir);
+  const pellets = def.pellets ?? 1;
+  const cone = (def.pelletSpreadMil ?? 0) * MIL;
+  const dir = viewDir(yaw0, pitch0);
+  if (pellets <= 1) spawnBullet(state, def, origin, dir);
+  else for (let i = 0; i < pellets; i++) spawnBullet(state, def, origin, viewDir(yaw0 + gauss(rng) * cone, pitch0 + gauss(rng) * cone));
   w.mag -= 1;
   w.boltT = def.boltTime;
   p.stats.shots += 1;
   ctx.emit({ type: 'shotFired', pos: origin, dir, weapon: def.id, scoped: aim.scopeT > 0.5 });
+  // W1: the shot is heard (a silent weapon has noise 0). Not on the firing range: its targets do not walk.
+  if (area && def.noise > 0 && !state.flags.range) {
+    const heard = hearShot(state, area, origin, def.noise);
+    ctx.emit({ type: 'gunshotHeard', pos: origin, radius: def.noise, heard });
+  }
+  if (def.autoReload && w.mag <= 0 && cartridgesFor(p, def) >= 1) startReload();
   // Kick: an impulse that peaks at recoilMil (peak of a critically damped spring = v0 / (e * omega)).
-  const kick = def.recoilMil * MIL * C.recoilStance[p.stance] * Math.E * Math.sqrt(k);
+  const kick = def.recoilMil * MIL * C.recoilStance[p.stance] * def.recoilStance[p.stance] * Math.E * Math.sqrt(k);
   aim.recoilV[1] = aim.recoilV[1]! + kick;
   aim.recoilV[0] = aim.recoilV[0]! + kick * (def.recoilSideMil / def.recoilMil) * gauss(rng) * 0.6;
 }

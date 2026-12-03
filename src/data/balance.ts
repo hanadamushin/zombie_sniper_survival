@@ -350,6 +350,8 @@ export const BALANCE = {
     walkerLane: [40, 70],
     respawnSeconds: 4,
     ammo: 999,
+    /** W1: the weapon table to the right of the firing line: first weapon at (dx, dz) from it, then every `step` m along x. */
+    table: [3, 1.5, 1.6],
   },
 
   // --- research (placeholder; owner: 07 tech) ---

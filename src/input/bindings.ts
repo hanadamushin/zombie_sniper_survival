@@ -22,6 +22,11 @@ export const KEYS = {
   zeroUp: ['PageUp'],
   zeroDown: ['PageDown'],
   knife: ['KeyV'],
+  // W1: weapons — 4 / 5 the long guns, 6 the sidearm, X the next one (1 / 2 / 3 stay the speeds).
+  weapon1: ['Digit4', 'Numpad4'],
+  weapon2: ['Digit5', 'Numpad5'],
+  weapon3: ['Digit6', 'Numpad6'],
+  weaponNext: ['KeyX'],
   interact: ['KeyE'],
   resupply: ['KeyB'],
   toggleCommand: ['Tab'],
@@ -41,6 +46,9 @@ for (const action of Object.keys(KEYS) as Action[]) for (const code of KEYS[acti
 export function actionForCode(code: string): Action | undefined {
   return lookup.get(code);
 }
+
+/** W1: loadout slots selected by the 4 / 5 / 6 keys (X: the next one, -1). */
+export const WEAPON_KEYS = { weapon1: 0, weapon2: 1, weapon3: 2, weaponNext: -1 } as const;
 
 /** Speeds selected by the 1 / 2 / 3 keys. */
 export const SPEED_KEYS = { speed1: 1, speed2: 3, speed3: 10 } as const;

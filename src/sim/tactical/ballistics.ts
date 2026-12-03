@@ -15,6 +15,8 @@ import type { TacticalArea } from './area.ts';
 import { raycastWorld, type Vec3 } from './collision.ts';
 import type { SimContext } from '../system.ts';
 import { damageZombie, hitZombie, zombieById } from './zombies.ts';
+import { dropArrow } from './loadout.ts';
+import { WEAPONS } from '../../data/weapons.ts';
 
 export const SUBSTEPS = 4;
 
@@ -144,6 +146,8 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
   for (let bi = bullets.length - 1; bi >= 0; bi--) {
     const b = bullets[bi]!;
     let done = false;
+    /** W1: where an arrow comes to rest (null: flew off / lost). */
+    let rest: Vec3 | null = null;
     for (let s = 0; s < SUBSTEPS && !done; s++) {
       p0[0] = b.pos[0];
       p0[1] = b.pos[1];
@@ -185,11 +189,15 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
         b.lastHit = best;
         b.pierceLeft -= 1;
         b.dmgMul *= b.pierceFactor;
-        if (b.pierceLeft <= 0) done = true;
+        if (b.pierceLeft <= 0) {
+          done = true;
+          rest = [z.pos[0], z.pos[1] + 0.05, z.pos[2]];
+        }
       }
       if (!done && wall) {
         ctx.emit({ type: 'bulletHit', zombie: null, part: null, pos: wall.pos, surface: wall.kind as HitSurface, dir: [d[0], d[1], d[2]], range: b.dist + wall.dist });
         done = true;
+        rest = [wall.pos[0] - d[0] * 0.3, wall.pos[1], wall.pos[2] - d[2] * 0.3];
       }
       b.dist += len;
       b.life += h;
@@ -198,6 +206,7 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
       if (b.dist > b.maxRange || b.life > BALANCE.combat.bulletLife || x < 0 || zz < 0 || x > map.size || zz > map.size) done = true;
     }
     if (done) {
+      if (rest && WEAPONS[b.weapon]?.ammo === 'arrows') dropArrow(state, rest);
       bullets[bi] = bullets[bullets.length - 1]!;
       bullets.pop();
     }

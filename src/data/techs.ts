@@ -14,19 +14,23 @@ import type { TechCategory } from '../core/types.ts';
 
 /** Every modifier key and where it is read. */
 export const MOD_KEYS = {
-  // --- the player's rifle (sim/tactical/weapon.ts `weaponOf`) ---
-  'weapon.damage': 'damage table factor',
-  'weapon.torso': 'extra factor on torso hits',
-  'weapon.pierce': 'bodies one bullet passes through',
-  'weapon.velocity': 'muzzle velocity',
-  'weapon.drag': 'air drag per km',
-  'weapon.bolt': 'seconds between shots',
-  'weapon.mag': 'magazine size',
-  'weapon.zoomMax': 'highest magnification',
-  'weapon.range': 'distance a bullet flies (m)',
-  'weapon.recoil': 'recoil kick',
-  'weapon.ammoPerShot': 'stock rounds one cartridge costs',
-  'weapon.sway': 'sway amplitude (difficulty, calibre) — weapon.ts swayTarget',
+  // --- the player's weapons (sim/tactical/weapon.ts `weaponOf`). W1: `weapon.*` reaches every firearm,
+  // `rifle.*` the rifles (data/weapons.ts cls 'rifle'), `bolt.*` the bolt-action rifles (hunting, sniper, anti-materiel). ---
+  'weapon.velocity': 'muzzle velocity of every firearm',
+  'weapon.drag': 'air drag per km of every firearm',
+  'weapon.sway': 'sway amplitude of every weapon (difficulty) — weapon.ts swayTarget',
+  'rifle.zoomMax': 'highest magnification of every rifle scope',
+  'rifle.pierce': 'bodies one rifle bullet passes through',
+  'bolt.damage': 'damage table factor of the bolt-action rifles',
+  'bolt.torso': 'extra factor on torso hits of the bolt-action rifles',
+  'bolt.pierce': 'bodies one bolt-action bullet passes through',
+  'bolt.velocity': 'muzzle velocity of the bolt-action rifles',
+  'bolt.bolt': 'seconds between shots of the bolt-action rifles',
+  'bolt.mag': 'magazine size of the bolt-action rifles',
+  'bolt.range': 'distance a bolt-action bullet flies (m)',
+  'bolt.recoil': 'recoil kick of the bolt-action rifles',
+  'bolt.ammoPerShot': 'stock rounds one bolt-action cartridge costs',
+  'bolt.sway': 'sway amplitude of the bolt-action rifles — weapon.ts swayTarget',
   'knife.damage': 'knife damage — tactical/combat.ts',
   // --- structures (sim/build) ---
   'moat.work': 'work to dig a moat tile — construction.ts',
@@ -163,14 +167,15 @@ const DEFS: TechDef[] = [
     ['W2', 0, 280, ['W1'], [B('workshop')]],
     ['W3', 1, 1200, ['W1'], [gear('bow')]],
     ['W4', 1, 1600, ['W2'], [gear('pistol'), gear('rifleArmor')]],
+    // W1: W5 works on the bolt-action rifles (data/weapons.ts `bolt`), W6a on every rifle scope, W6b on every firearm.
     // One shot, one kill — even through a row of them. Slow, loud on the shoulder, and hungry.
     // 09: 3 -> 2 rounds a shot. Ammunition is what the whole economy is short of; at 3 the large calibre cost
     // twice the rounds per kill of the plain rifle (4.6 against 2.2 for an average shot), at 2 it costs 1.4 times.
-    ['W5a', 1, 2000, ['W4'], [mul('weapon.damage', 2), add('weapon.pierce', 2), mul('weapon.velocity', 1.1), mul('weapon.bolt', 1.5), mul('weapon.sway', 1.2), mul('weapon.recoil', 1.5), mul('weapon.ammoPerShot', 2)], { excludes: 'W5b' }],
+    ['W5a', 1, 2000, ['W4'], [mul('bolt.damage', 2), add('bolt.pierce', 2), mul('bolt.velocity', 1.1), mul('bolt.bolt', 1.5), mul('bolt.sway', 1.2), mul('bolt.recoil', 1.5), mul('bolt.ammoPerShot', 2)], { excludes: 'W5b' }],
     // Ten rounds as fast as the trigger goes. Each one does a little less and stops in the first body.
-    ['W5b', 1, 2000, ['W4'], [add('weapon.mag', 5), mul('weapon.bolt', 0.35 / 1.2), mul('weapon.torso', 0.85), add('weapon.pierce', -1), add('weapon.range', -100), mul('weapon.recoil', 0.7)], { excludes: 'W5a' }],
-    ['W6a', 2, 3600, ['W4'], [mul('weapon.zoomMax', 2), flag('scope.rangefinder')], { excludes: 'W6b' }],
-    ['W6b', 2, 3600, ['W4'], [add('weapon.pierce', 2), mul('weapon.velocity', 1.1), mul('weapon.drag', 0.8), mul('craft.cost', 0.6)], { excludes: 'W6a' }],
+    ['W5b', 1, 2000, ['W4'], [add('bolt.mag', 5), mul('bolt.bolt', 0.35 / 1.2), mul('bolt.torso', 0.85), add('bolt.pierce', -1), add('bolt.range', -100), mul('bolt.recoil', 0.7)], { excludes: 'W5a' }],
+    ['W6a', 2, 3600, ['W4'], [mul('rifle.zoomMax', 2), flag('scope.rangefinder')], { excludes: 'W6b' }],
+    ['W6b', 2, 3600, ['W4'], [add('rifle.pierce', 2), mul('weapon.velocity', 1.1), mul('weapon.drag', 0.8), mul('craft.cost', 0.6)], { excludes: 'W6a' }],
     ['W7', 2, 4200, [], [flag('scope.nightVision')], { any: ['W6a', 'W6b'] }],
     ['W8', 3, 6000, ['W7'], [mul('ammo.issue', 0.5), add('expedition.bonus', 0.05)]],
     ['W9', 3, 7000, ['W8'], [flag('snipers')]],

@@ -5,7 +5,8 @@
 //
 // Rules worth knowing:
 //  - The cell's Z is NOT reduced here: killing emits `zombieKilled`, the world system subtracts.
-//  - Gunshots are silent. Zombies react to what they see: the player, or a fellow going down.
+//  - Zombies react to what they see (the player, a fellow going down) and, since W1, to gunshots:
+//    `hearShot` puts those within the weapon's noise radius on alert towards the sound (walls muffle).
 //  - Outside stairs are climbed (same step-up rules as the player); ladders and towers are not —
 //    chasers gather underneath.
 
@@ -19,6 +20,7 @@ import { getMod } from '../research/modifiers.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import type { SimContext } from '../system.ts';
 import { BUILD } from '../../data/buildings.ts';
+import { NOISE } from '../../data/weapons.ts';
 import { chaseField, raidField, tileOf, type FlowField } from '../build/flowfield.ts';
 import { bodyDistance, damageStructure, defOf, GATE_THICK, moatFilled, overlayOf, structureAtTile, TILE, TILES, type Overlay } from '../build/structures.ts';
 import { cellTactical } from '../world/derive.ts';
@@ -253,6 +255,63 @@ export function damageZombie(state: GameState, area: TacticalArea, ctx: SimConte
   // Hurt but standing: it does not know where the shot came from, it only starts looking around.
   if (z.state === 'wander') alert(z, z.pos[0], z.pos[2], Z.alertSeconds);
   return false;
+}
+
+const heard: number[] = [];
+const ear: Vec3 = [0, 0, 0];
+
+/**
+ * W1: a shot rings out at `pos` with a noise radius (m, data/weapons.ts `noise`). Wandering and alert
+ * zombies within it that hear it — the radius shrinks by NOISE.muffled when solid things stand in
+ * between — turn and walk towards where it came from, roughly. Raiders and range targets do not care.
+ * In the home cell the goal stays outside the keep-out ring of the base (07d-3: nothing wanders into
+ * the middle of the base; chasers and raiders come in regardless). Returns how many heard it.
+ */
+export function hearShot(state: GameState, area: TacticalArea, pos: Readonly<Vec3>, radius: number): number {
+  const t = state.tactical;
+  if (!t || radius <= 0) return 0;
+  const r = radius * NOISE.scale;
+  const map = area.map;
+  const rng = stream(state, 'tactical.noise');
+  heard.length = 0;
+  area.dynamic.query(pos[0], pos[2], r, heard);
+  const rt = runtimeOf(t);
+  // Nearest first, so that a crowd costs at most NOISE.maxHeard line tests.
+  const list: { z: Zombie; d: number }[] = [];
+  for (const id of heard) {
+    const z = rt.byId.get(id);
+    if (!z || (z.state !== 'wander' && z.state !== 'alert') || z.dummy || z.raid) continue;
+    const d = Math.hypot(z.pos[0] - pos[0], z.pos[2] - pos[2]);
+    if (d <= r) list.push({ z, d });
+  }
+  list.sort((a, b) => a.d - b.d || a.z.id - b.z.id);
+  let n = 0;
+  const home = map.params.isHome;
+  const cx = map.size / 2;
+  for (const { z, d } of list.slice(0, NOISE.maxHeard)) {
+    ear[0] = z.pos[0];
+    ear[1] = z.pos[1] + 1.5;
+    ear[2] = z.pos[2];
+    if (d > r * NOISE.muffled && segmentHitsStatic(map, ear, pos)) continue;
+    // It knows roughly where: off by up to NOISE.error of the distance.
+    const a = rand(rng) * Math.PI * 2;
+    const off = rand(rng) * NOISE.error * d;
+    let gx = pos[0] + Math.cos(a) * off;
+    let gz = pos[2] + Math.sin(a) * off;
+    if (home) {
+      const dc = Math.hypot(gx - cx, gz - cx);
+      const zc = Math.hypot(z.pos[0] - cx, z.pos[2] - cx);
+      if (dc < Z.homeKeepOut && zc >= Z.homeKeepOut) {
+        const k = Z.homeKeepOut / Math.max(1e-6, dc);
+        gx = cx + (gx - cx) * k;
+        gz = cx + (gz - cx) * k;
+      }
+    }
+    alert(z, gx, gz, NOISE.alertSeconds);
+    z.yaw = Math.atan2(-(gx - z.pos[0]), -(gz - z.pos[2]));
+    n++;
+  }
+  return n;
 }
 
 /** Knife: kills outright from behind an unaware zombie, otherwise fixed damage. */

@@ -8,6 +8,7 @@ import type { GameState, StaticGrid } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
+import { WEAPONS } from '../../data/weapons.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { interactionAt, nearestHideout } from '../../sim/colony/encounters.ts';
 import { clueInReach, clueIsRead, dockInReach, stashInReach, stashOpen, stashTotalLeft } from '../../sim/world/stash.ts';
@@ -205,8 +206,19 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const rangefinder = scoped && !dead && hasFlag(state, 'scope.rangefinder');
   const records = scoped && !dead && hasFlag(state, 'intel.zombies');
   const seen = rangefinder || records ? observe(state) : null;
-  const busy = w.reloadT > 0 ? t('hud.reloading') : w.boltT > 0 ? t('hud.bolt') : w.mag === 0 ? t(carried > 0 ? 'hud.empty' : 'hud.noAmmo') : '';
-  const lowAmmo = w.mag + carried <= 20;
+  // W1: arrows for the bow, rounds for the rest (a pistol shot is half a round: shown rounded down).
+  const arrows = def.ammo === 'arrows';
+  const pool = arrows ? p.loadout.arrows : Math.floor(carried);
+  const busy = p.loadout.switchT > 0 ? t('hud.switching') : w.reloadT > 0 ? t('hud.reloading') : w.boltT > 0 ? t('hud.bolt') : w.mag === 0 ? t(pool > 0 ? 'hud.empty' : 'hud.noAmmo') : '';
+  const lowAmmo = arrows ? w.mag + pool <= 3 : w.mag + carried <= 20;
+  const pick = act?.kind === 'weapon' ? state.tactical?.pickups?.[act.pick ?? -1] : undefined;
+  const pickSwap = pick ? (() => {
+    const def2 = WEAPONS[pick.item.id];
+    const kinds = def2?.slot === 'side' ? [2] : [0, 1];
+    if (kinds.some((k) => !p.loadout.slots[k])) return null;
+    const slot = kinds.includes(p.loadout.active) ? p.loadout.active : kinds[0]!;
+    return p.loadout.slots[slot]?.id ?? null;
+  })() : null;
   return (
     <div class={`mode-layer tactical${scoped ? ' scoped' : ''}`} data-testid="mode-tactical">
       <ScreenFx />
@@ -216,7 +228,9 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       {reach && !dead && <EarsPrompt />}
       {act && !reach && (
         <div class="prompt" data-testid="hud-act" data-kind={act.kind}>
-          <span>{t(act.kind === 'talk' ? 'hud.talk' : act.kind === 'read' ? (clue && clueIsRead(state, clue) ? 'hud.readAgain' : 'hud.read') : act.kind === 'boat' ? (dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver') : 'hud.search')}</span>
+          <span>{act.kind === 'weapon' && pick ? (pickSwap
+            ? t('hud.swapWeapon', { name: tk(`weapon.${pick.item.id}`), old: tk(`weapon.${pickSwap}`) })
+            : t('hud.takeWeapon', { name: tk(`weapon.${pick.item.id}`) })) : t(act.kind === 'talk' ? 'hud.talk' : act.kind === 'read' ? (clue && clueIsRead(state, clue) ? 'hud.readAgain' : 'hud.read') : act.kind === 'boat' ? (dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver') : 'hud.search')}</span>
         </div>
       )}
       {clue && clueIsRead(state, clue) && (
@@ -273,9 +287,17 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       <Toasts />
       <Banner />
       <Vitals state={state} />
-      <div class="hud-box weapon-box" data-testid="hud-weapon">
-        <span class="ammo" data-testid="hud-ammo" data-mag={w.mag} data-ammo={carried} data-low={lowAmmo}>
-          <b>{w.mag}</b> / {carried}
+      <div class="hud-box weapon-box" data-testid="hud-weapon" data-weapon={w.id}>
+        <span class="wname" data-testid="hud-weapon-name">{tk(`weapon.${w.id}`)}</span>
+        <span class="slots" data-testid="hud-slots">
+          {p.loadout.slots.map((it, i) => (
+            <span key={i} class={`slot${i === (p.loadout.next ?? p.loadout.active) ? ' on' : ''}${it ? '' : ' none'}`} data-slot={i} data-id={it?.id ?? ''}>
+              {i + 4}{it ? ` ${tk(`weapon.short.${it.id}`)}` : ''}
+            </span>
+          ))}
+        </span>
+        <span class="ammo" data-testid="hud-ammo" data-mag={w.mag} data-ammo={carried} data-arrows={p.loadout.arrows} data-low={lowAmmo}>
+          <b>{w.mag}</b> / {arrows ? t('hud.arrows', { n: pool }) : pool}
         </span>
         <span class="busy">{busy}</span>
         <span class="meta" data-testid="hud-zero" data-zero={zeroDistance(state)}>{t('hud.zero', { m: zeroDistance(state) })}</span>
@@ -297,6 +319,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       {range && (
         <div class="hint">
           <p>{t('tactical.rangeHint')}</p>
+          <p>{t('range.table')}</p>
           <p>{t('tactical.clickToAim')}</p>
           <p>{t('tactical.keysOnly')}</p>
         </div>

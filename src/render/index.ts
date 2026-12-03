@@ -24,6 +24,8 @@ import { createStashRenderer } from './tactical/stash.ts';
 import { createStructureRenderer } from './tactical/structures.ts';
 import { createSurvivorRenderer } from './tactical/survivors.ts';
 import { createZombieRenderer } from './tactical/zombies.ts';
+import { createViewmodelRenderer } from './tactical/viewmodel.ts';
+import { createPickupRenderer } from './tactical/pickups.ts';
 
 export interface RenderContext {
   readonly renderer: THREE.WebGLRenderer;
@@ -52,6 +54,8 @@ export interface SubRenderer {
   /** A different GameState object is now active (new game / load): drop caches derived from the old one. */
   reset?(state: GameState): void;
   resize?(width: number, height: number): void;
+  /** W1: called after the scene has been drawn, for overlay passes of its own (the weapon in the hands). */
+  afterDraw?(renderer: THREE.WebGLRenderer): void;
   dispose?(): void;
 }
 
@@ -76,6 +80,7 @@ export interface Renderer {
 
 export function createRenderer(canvas: HTMLCanvasElement, events: EventBus): Renderer {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.info.autoReset = false; // reset once per frame in draw()
   const scene = new THREE.Scene();
   const C = RENDER.camera;
   const camera = new THREE.PerspectiveCamera(C.fov, 1, C.near, C.far);
@@ -159,7 +164,10 @@ export function createRenderer(canvas: HTMLCanvasElement, events: EventBus): Ren
       resize(); // cheap when unchanged; also covers container-driven size changes
       const frame: FrameInfo = { alpha, realDt, width, height };
       for (const s of subs) s.update(state, frame);
+      // W1: several passes per frame (the scene, then the weapon in the hands): count them all.
+      renderer.info.reset();
       renderer.render(scene, camera);
+      for (const s of subs) s.afterDraw?.(renderer);
     },
     reset(state) {
       for (const s of subs) s.reset?.(state);
@@ -194,6 +202,8 @@ export function createRenderer(canvas: HTMLCanvasElement, events: EventBus): Ren
   api.register(createStashRenderer()); // O1: clue boards, Hashima's boats, the stash's heap
   api.register(createEffectsRenderer());
   api.register(createShotRenderer()); // 08: the streak behind the player's own round
+  api.register(createPickupRenderer());
+  api.register(createViewmodelRenderer()); // W1: its own pass after the scene (afterDraw)
   api.register(createScopeRenderer()); // last: drawn over everything
   return api;
 }

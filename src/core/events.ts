@@ -78,7 +78,19 @@ export type GameEvent =
   | { type: 'travelArrived'; cell: CellId }
   /** Placeholder: rolled when entering a cell on the road; no effect yet (later sessions). */
   | { type: 'travelEncounter'; cell: CellId; danger: number }
-  | { type: 'infectionStepped'; day: number; homeInflow: number };
+  | { type: 'infectionStepped'; day: number; homeInflow: number }
+  // --- weapons (W1) ---
+  /** A switch has started (`to` comes up after `seconds`) / the weapon is in the hands. */
+  | { type: 'weaponSwitch'; from: string; to: string; seconds: number }
+  | { type: 'weaponReady'; weapon: string }
+  /** A search turned up a weapon: it went into a slot (`slot`) or was left on the ground (`slot` null: no room). */
+  | { type: 'weaponFound'; weapon: string; slot: number | null }
+  /** Picked up from the ground or the rack; `dropped` is what was put down in its place. */
+  | { type: 'weaponTaken'; weapon: string; slot: number; dropped: string | null }
+  /** A shot was heard: `heard` zombies turned towards it (0 for a silent weapon). */
+  | { type: 'gunshotHeard'; pos: Vec3; radius: number; heard: number }
+  | { type: 'arrowsPicked'; n: number }
+  | { type: 'crafted'; item: string; n: number };
 
 export type GameEventType = GameEvent['type'];
 export type EventOf<K extends GameEventType> = Extract<GameEvent, { type: K }>;

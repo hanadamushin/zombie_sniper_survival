@@ -13,7 +13,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 8;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -73,6 +73,8 @@ export interface WorldState {
   /** 07c: rounds already taken from the ammunition caches of a cell (cell id -> per cache index). Sparse; absent = untouched. */
   cacheTaken?: Record<string, number[]>;
   expeditions: Expedition[];
+  /** W1: shelves that have already given up a weapon (cell id -> "<placement>:<n>" keys). Sparse; absent = none. */
+  weaponsTaken?: Record<string, string[]>;
   /** O1: the hidden stashes (Okinawa, Hashima; BALANCE.okinawa / hashima): what has been taken. Absent = untouched. */
   stashes?: Partial<Record<StashId, StashState>>;
   /** `fast` (06): between the base and outposts, one cell per game hour. */
@@ -191,12 +193,40 @@ export interface PlayerState {
   winded: boolean;
   breath: number;
   infectedUntil: { day: number; minute: number } | null;
+  /** The weapon in the hands right now (live state). W1: the loadout's active slot holds the same weapon. */
   weapon: { id: string; mag: number; zeroIdx: number; zoom: number; boltT: number; reloadT: number };
+  /** W1 (save version 8): what the player carries — two long guns, a sidearm — and the switch in progress. */
+  loadout: Loadout;
   scoped: boolean;
   inv: Partial<Record<ResourceId, number>>; // carried (ears, ammo, medicine, ...)
   stats: { kills: number; headshots: number; shots: number; earsCollected: number };
   /** Aiming / close-combat working state (added by 04, save version 3). */
   aim: AimState;
+}
+
+/** W1: a weapon that is carried (or lies on the rack / the ground) with its own magazine and sight settings. */
+export interface WeaponItem {
+  id: string; // data/weapons.ts
+  mag: number;
+  zeroIdx: number;
+  zoom: number;
+}
+/**
+ * W1: slots 0 and 1 hold long guns, slot 2 the sidearm (data/weapons.ts LOADOUT). The active slot's
+ * entry names the weapon in the hands; its live magazine / zero / zoom are in PlayerState.weapon and
+ * are written back to the slot when it is put away.
+ */
+export interface Loadout {
+  slots: (WeaponItem | null)[];
+  active: number;
+  /** Seconds left of a switch (nothing can be fired or raised meanwhile), and the slot coming up. */
+  switchT: number;
+  next: number | null;
+  /** Arrows in the quiver (the bow's ammunition; not a colony resource). */
+  arrows: number;
+}
+export function defaultLoadout(id: string, mag: number, zoom: number): Loadout {
+  return { slots: [{ id, mag, zeroIdx: 0, zoom }, null, null], active: 0, switchT: 0, next: null, arrows: 0 };
 }
 
 /** Scope, sway, recoil, knife, ear collection and death timers of the player (04). */
@@ -258,6 +288,10 @@ export interface TacticalState {
   step?: number;
   /** Firing range only: seconds each target lane has been empty (04). */
   rangeT?: number[];
+  /** W1: weapons lying on the ground (found in a search with no free slot, or put down for another). */
+  pickups?: { id: number; pos: [number, number, number]; item: WeaponItem }[];
+  /** W1: spent arrows lying about (walk over them to pick them up). */
+  arrows?: { id: number; pos: [number, number, number] }[];
   /** People hiding at search points of this area (05). `met` once the player has talked to them. */
   /** 07b: `spot` is -1 for a camp away from any building; `sure` = someone is there even if the cell's H says nobody is left (the first contact of a new game). */
   /** O1: `elite` the index of a hidden stash's elite (BALANCE.<stash>.elites), `y` the floor they stand on. */
@@ -366,6 +400,8 @@ export interface ColonyState {
   villageBought: number;
   /** 09b: ears spent on supplies today (economy.supply). */
   supplyBought: number;
+  /** W1: weapons on the rack at home (put there or taken by the player; data/weapons.ts LOADOUT.rackSize). Absent = empty. */
+  rack?: WeaponItem[];
   /** Absolute game minute the colony has been simulated up to (-1: not started). */
   lastMinute: number;
   /** The dead. */
@@ -539,13 +575,15 @@ export interface InputFrame {
   interact: boolean; // one-shot
   /** E is held down (ear collection needs a long press; added by 04). */
   interactHeld: boolean;
+  /** W1: one-shot weapon switch: a slot 0..2, or -1 for the next one (keys 4 / 5 / 6, X). */
+  weaponSlot: number | null;
 }
 
 export function emptyInputFrame(): InputFrame {
   return {
     moveX: 0, moveZ: 0, lookDX: 0, lookDY: 0,
     fire: false, scope: false, holdBreath: false, sprint: false, reload: false,
-    stance: null, zoomDelta: 0, zeroDelta: 0, knife: false, interact: false, interactHeld: false,
+    stance: null, zoomDelta: 0, zeroDelta: 0, knife: false, interact: false, interactHeld: false, weaponSlot: null,
   };
 }
 
@@ -554,7 +592,7 @@ export function emptyInputFrame(): InputFrame {
  * parts (deltas / presses); later steps get this copy with held controls only.
  */
 export function continuationFrame(f: InputFrame): InputFrame {
-  return { ...f, lookDX: 0, lookDY: 0, reload: false, stance: null, zoomDelta: 0, zeroDelta: 0, knife: false, interact: false };
+  return { ...f, lookDX: 0, lookDY: 0, reload: false, stance: null, zoomDelta: 0, zeroDelta: 0, knife: false, interact: false, weaponSlot: null };
 }
 
 function zeroResources(): Record<ResourceId, number> {
@@ -630,6 +668,7 @@ export function createInitialState(seed: number, difficulty: Difficulty): GameSt
       breath: p.breath,
       infectedUntil: null,
       weapon: { id: p.startWeapon, mag: p.startMag, zeroIdx: 0, zoom: p.startZoom, boltT: 0, reloadT: 0 },
+      loadout: defaultLoadout(p.startWeapon, p.startMag, p.startZoom),
       scoped: false,
       inv: { ammo: p.startAmmo, ears: 0 },
       stats: { kills: 0, headshots: 0, shots: 0, earsCollected: 0 },

@@ -448,6 +448,12 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .weapon-box .ears { position: relative; font-weight: 700; color: var(--khaki); font-family: var(--font-ui); }
 .weapon-box .resupply { color: var(--supply); font-family: var(--font-ui); font-size: var(--fs-s); flex-basis: 100%; text-align: right; }
 .weapon-box .meta { color: var(--paper-2); }
+/* W1: weapon name and the three carry slots (4 / 5 / 6). */
+.weapon-box .wname { flex-basis: 100%; text-align: right; font-family: var(--font-ui); font-size: var(--fs-s); color: var(--paper); }
+.weapon-box .slots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; font-family: var(--font-ui); font-size: var(--fs-s); }
+.weapon-box .slot { padding: 0 4px; border: 1px solid rgba(255, 255, 255, 0.18); color: var(--paper-2); white-space: nowrap; }
+.weapon-box .slot.on { border-color: var(--khaki); color: var(--paper); }
+.weapon-box .slot.none { opacity: 0.4; }
 
 /* Floating "+2" next to a number that changed. */
 .delta-host { position: relative; display: inline-block; }
@@ -933,3 +939,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .credit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .credit-list li { display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--line); padding-left: var(--s2); overflow-wrap: anywhere; }
 .credit-list small { color: var(--paper-2); }
+
+/* W1: weapon rack and workshop (expedition tab). */
+.armory { margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.12); padding-top: 8px; }
+.armory .rack-list { list-style: none; margin: 4px 0 8px; padding: 0; }
+.armory .rack-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; flex-wrap: wrap; }
+.armory .row { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -253,7 +253,7 @@ sim.events.on('speedChanged', () => ui.sync(state));
 
 /** Debug / e2e: controls merged over the real input (headless browsers have no pointer lock). */
 let debugInput: Partial<InputFrame> | null = null;
-const ONE_SHOT = ['lookDX', 'lookDY', 'reload', 'stance', 'zoomDelta', 'zeroDelta', 'knife', 'interact'] as const;
+const ONE_SHOT = ['lookDX', 'lookDY', 'reload', 'stance', 'zoomDelta', 'zeroDelta', 'knife', 'interact', 'weaponSlot'] as const;
 let last = performance.now();
 let uiTimer = 0;
 let fps = 60;
