@@ -159,10 +159,6 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         rev++;
         onChange();
         break;
-      case 'mateDown':
-      case 'mateBack':
-        if (e.pid !== undefined) push(e.type === 'mateDown' ? 'danger' : 'info', t(e.type === 'mateDown' ? 'mp.mateDown' : 'mp.mateBack', { name: e.name }));
-        break;
       case 'zombieKilled':
         if (e.by === 'player' && e.pid === undefined) {
           const p = s.player.pos;

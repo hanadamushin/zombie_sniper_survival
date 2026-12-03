@@ -1188,8 +1188,6 @@ export const ja = {
   'mp.end.notFound': '部屋が見つかりません',
   'mp.end.network': '部屋との接続が切れました',
   // --- MP2: players in the field ---
-  'mp.mateDown': '{name} が倒れた（所持品はその場に残っている）',
-  'mp.mateBack': '{name} が本拠から戻った',
   'mp.dead': '力尽きた… 所持品はこの場に残る。あと {m} 分で本拠から復帰する',
   'mp.deadAll': '全員が倒れた… 本拠で目を覚ますまで時間が進む',
   'mp.remains': 'E: {name} の所持品を拾う',

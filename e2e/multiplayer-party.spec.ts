@@ -248,7 +248,10 @@ test('four players: one area, each their own fight, a fall and a return, a pack 
   await guests[0]!.evaluate(() => window.__game!.debug.setInput({ interact: true }));
   await expect.poll(async () => (await bodies())[ids[0]!]!.inv.ears ?? 0, { timeout: 15_000 }).toBe(takerEars + 7);
   await expect.poll(() => guests[0]!.evaluate(() => window.__game!.state!.player.inv.ears ?? 0), { timeout: 15_000 }).toBe(takerEars + 7);
-  expect(await host.evaluate((id) => Object.keys(window.__game!.state!.tactical!.remains!.find((r) => r.pid === id)?.inv ?? {}).length, fallen)).toBe(0);
+  // the ears and the medicine went with them (rounds beyond what the taker can carry stay in the pack)
+  const rest = await host.evaluate((id) => window.__game!.state!.tactical!.remains!.find((r) => r.pid === id)?.inv ?? {}, fallen);
+  expect(rest.ears ?? 0).toBe(0);
+  expect(rest.medicine ?? 0).toBe(0);
   // the return (BALANCE.multiplayer.reviveMinutes, shortened here) at the base
   const warp0 = (await bodies())[fallen]!.warp;
   await host.evaluate((id) => {
@@ -266,8 +269,8 @@ test('four players: one area, each their own fight, a fall and a return, a pack 
     return Math.hypot(own[0] - b[0], own[2] - b[2]);
   }, { timeout: 15_000 }).toBeLessThan(1);
   expect(await guests[1]!.evaluate(() => window.__game!.state!.player.hp)).toBe(100);
-  // the empty pack is gone once its owner is up again
-  expect(await host.evaluate((id) => (window.__game!.state!.tactical!.remains ?? []).filter((r) => r.pid === id).length, fallen)).toBe(0);
+  // an empty pack is gone once its owner is up again (one with rounds left stays for the others)
+  if (Object.keys(rest).length === 0) expect(await host.evaluate((id) => (window.__game!.state!.tactical!.remains ?? []).filter((r) => r.pid === id).length, fallen)).toBe(0);
 
   // --- pictures: the host sees three figures with their weapons and names; the pins ---
   await host.evaluate(() => {

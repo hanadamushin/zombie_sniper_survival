@@ -251,7 +251,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           <span>{t('hud.someone', { dir: t(`compass.${someone.dir}` as TextKey), m: Math.round(someone.dist) })}</span>
         </div>
       )}
-      {ears && !reach && !dead && (
+      {ears && !reach && !dead && act?.kind !== 'remains' && (
         <div class="prompt" data-testid="hud-earhint">
           <span class="arrow" style={{ transform: `rotate(${(-ears.turn).toFixed(2)}rad)` }}>▲</span>
           <span>{t('hud.earsAt', { m: Math.round(ears.dist) })}</span>
