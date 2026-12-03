@@ -35,6 +35,8 @@ function stashInfo(state: GameState, cell: CellId): string | null {
   for (const id of STASH_IDS) {
     const k = stashKnown(state, id);
     const D = BALANCE[id];
+    // P1: in Nagasaki's cell (where the name is), where Hashima is from there.
+    if (id === 'hashima' && k !== 'none' && cell === BALANCE.hashima.nagasakiCell) return t('world.stashInfo.hashima.nagasaki');
     if (k === 'rumour' && (cell === D.rumourCell || cell === D.cell)) return id === 'okinawa' ? t('world.stashInfo.okinawa.rumour', { n: cluesRead(state, id) }) : t('world.stashInfo.hashima.rumour');
     if (k !== 'exact' || cell !== D.cell) continue;
     const left = stashLeft(state, id);

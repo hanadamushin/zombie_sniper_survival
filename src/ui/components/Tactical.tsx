@@ -12,7 +12,7 @@ import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPONS } from '../../data/weapons.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { interactionAt, nearestHideout } from '../../sim/colony/encounters.ts';
-import { clueInReach, clueIsRead, dockInReach, stashInReach, stashOpen, stashTotalLeft } from '../../sim/world/stash.ts';
+import { clueInReach, clueIsRead, dockInReach, hashimaGuide, stashInReach, stashOpen, stashTotalLeft } from '../../sim/world/stash.ts';
 
 import { playerAtHome } from '../../sim/colony/morale.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
@@ -198,6 +198,8 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   })() : null);
   const nearCells = grid ? cellsWithin(grid, p.cell, 1) : [];
   const supplyAt = dead || range || state.world.travel ? null : nearestSupply(state, TACTICAL.size, mapOfCell, grid, nearCells);
+  // P1: in Nagasaki's cell and in and around Hashima's, the way to the boat (as the nearest supply is shown).
+  const boat = dead ? null : hashimaGuide(state, grid, mapOfCell);
   const cache = dead || playerAtHome(state) ? null : cacheInReach(state, grid, mapOf(state));
   const post = playerAtHome(state) || state.world.travel ? undefined : outpostAt(state, p.cell);
   const supply = playerAtHome(state) ? state.colony.stock.ammo : post ? post.ammo : stashHere ? (stashHere.open ? stashHere.left : 0) : (cache?.left ?? 0);
@@ -257,22 +259,32 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           <span>{t('hud.earsAt', { m: Math.round(ears.dist) })}</span>
         </div>
       )}
-      {supplyAt && (
-        <div class="hud-box supply-hint" data-testid="hud-supply" data-dir={supplyAt.dir} data-kind={supplyAt.point.kind}>
-          <span class="arrow" style={{ transform: `rotate(${(-supplyAt.turn).toFixed(2)}rad)` }}>▲</span>
-          <span>{supplyAt.point.kind === 'stash' ? t('hud.supplyStash', {
-            dir: t(`compass.${supplyAt.dir}` as TextKey),
-            dist: fmtDist(supplyAt.dist),
-            n: supplyAt.point.ammo,
-          }) : supplyAt.point.kind === 'cache' ? t('hud.supplyCache', {
-            dir: t(`compass.${supplyAt.dir}` as TextKey),
-            dist: fmtDist(supplyAt.dist),
-            n: supplyAt.point.ammo,
-          }) : t(supplyAt.point.ammo > 0 ? 'hud.supply' : 'hud.supplyNone', {
-            name: supplyAt.point.kind === 'home' ? t('world.home') : t(`world.outpost.tier.${outpostAt(state, supplyAt.point.cell)?.tier ?? 1}` as TextKey),
-            dir: t(`compass.${supplyAt.dir}` as TextKey),
-            dist: fmtDist(supplyAt.dist),
-          })}</span>
+      {(supplyAt || boat) && (
+        <div class="supply-stack">
+          {supplyAt && (
+            <div class="hud-box supply-hint" data-testid="hud-supply" data-dir={supplyAt.dir} data-kind={supplyAt.point.kind}>
+              <span class="arrow" style={{ transform: `rotate(${(-supplyAt.turn).toFixed(2)}rad)` }}>▲</span>
+              <span>{supplyAt.point.kind === 'stash' ? t('hud.supplyStash', {
+                dir: t(`compass.${supplyAt.dir}` as TextKey),
+                dist: fmtDist(supplyAt.dist),
+                n: supplyAt.point.ammo,
+              }) : supplyAt.point.kind === 'cache' ? t('hud.supplyCache', {
+                dir: t(`compass.${supplyAt.dir}` as TextKey),
+                dist: fmtDist(supplyAt.dist),
+                n: supplyAt.point.ammo,
+              }) : t(supplyAt.point.ammo > 0 ? 'hud.supply' : 'hud.supplyNone', {
+                name: supplyAt.point.kind === 'home' ? t('world.home') : t(`world.outpost.tier.${outpostAt(state, supplyAt.point.cell)?.tier ?? 1}` as TextKey),
+                dir: t(`compass.${supplyAt.dir}` as TextKey),
+                dist: fmtDist(supplyAt.dist),
+              })}</span>
+            </div>
+          )}
+          {boat && (
+            <div class="hud-box supply-hint boat-hint" data-testid="hud-boat" data-dir={boat.dir} data-to={boat.to} data-dist={Math.round(boat.dist)}>
+              <span class="arrow" style={{ transform: `rotate(${(-boat.turn).toFixed(2)}rad)` }}>▲</span>
+              <span>{t(boat.to === 'island' ? 'hud.boatBackAt' : 'hud.boatAt', { dir: t(`compass.${boat.dir}` as TextKey), dist: fmtDist(boat.dist) })}</span>
+            </div>
+          )}
         </div>
       )}
       {hireHint && <div class="guide" data-testid="hud-hire-hint">{t('hud.hireHint', { n: state.colony.candidates.length })}</div>}

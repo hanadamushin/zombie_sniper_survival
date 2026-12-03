@@ -199,8 +199,9 @@ const DEFS: TechDef[] = [
     ['S2', 0, 280, ['S1'], [flag('intel.zombies')]],
     ['S3', 1, 1200, [], [B('lab')]],
     ['S4', 1, 1600, ['S1'], [B('clinic'), { kind: 'unlock', what: 'job', id: 'medical' }]],
-    ['S5a', 1, 2000, ['S3', 'S4'], [mul('infection.chance', 0.4), mul('cure.medicine', 0.5)], { excludes: 'S5b' }],
-    ['S5b', 1, 2000, ['S3', 'S4'], [B('generator'), mul('job.crafting', 1.3), mul('job.all', 1.1)], { excludes: 'S5a' }],
+    // P1: S5a and S5b are no longer one or the other (the owner: no reason to choose between the serum and the power grid).
+    ['S5a', 1, 2000, ['S3', 'S4'], [mul('infection.chance', 0.4), mul('cure.medicine', 0.5)]],
+    ['S5b', 1, 2000, ['S3', 'S4'], [B('generator'), mul('job.crafting', 1.3), mul('job.all', 1.1)]],
     ['S6a', 2, 3600, ['S5a'], [B('hospital'), mul('infection.hours', 3.5)]],
     ['S6b', 2, 3600, ['S5b'], [B('powerPlant')]],
     ['S7a', 2, 4200, ['S6a'], [flag('map.forecast')]],

@@ -140,7 +140,7 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
     for (const skill of ['careful', 'average', 'sloppy'] as const) for (const seed of seeds) jobs.push({ suite: 'ammo', name: `${skill}_s${seed}`, bot: 'solid', skill, seed, difficulty: 1, days: Math.min(days, 30) });
   }
   if (want('branches')) {
-    for (const flip of [undefined, 'F4', 'F7', 'W5', 'W6', 'A4', 'A6', 'S5', 'C4', 'C6'] as const) {
+    for (const flip of [undefined, 'F4', 'F7', 'W5', 'W6', 'A4', 'A6', 'C4', 'C6'] as const) {
       for (const seed of seeds.slice(0, 3)) jobs.push({ suite: 'branches', name: `${flip ?? 'base'}_s${seed}`, bot: 'solid', flip, seed, difficulty: 1, days: Math.max(days, 180) });
     }
   }

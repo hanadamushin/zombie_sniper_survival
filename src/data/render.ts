@@ -243,7 +243,7 @@ export const RENDER = {
     hull: 0x3d4a52, cabin: 0xd8d4c8, pier: 0x5b4a3a, boatDrop: 1.1,
     ammo: 0x4f5a34, ammoDark: 0x3a4226, timber: 0x9a7a52, steel: 0x6a7078, sacks: 0xb8b0a0,
   },
-  beacons: { color: 0x4f8fff, opacity: 0.32, radius: 2.4, height: 110, cacheHeight: 28, crate: 0x4b5233, hideNear: 80, hideNearCache: 30 },
+  beacons: { color: 0x4f8fff, opacity: 0.32, radius: 2.4, height: 110, cacheHeight: 28, crate: 0x4b5233, hideNear: 80, hideNearCache: 30, boatColor: 0xffa63a, hideNearBoat: 25 },
 
   // --- signs of people (07b): smoke over a hideout by day, a small fire light at night ---
   signals: {

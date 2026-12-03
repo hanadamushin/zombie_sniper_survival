@@ -13,7 +13,7 @@
 
 import { DOORSTEPS } from '../data/architecture.ts';
 import { TACTICAL } from '../data/tactical.ts';
-import { DOOR_RING, hAt, heightRange, type Builder } from './builder.ts';
+import { DOOR_RING, hAt, heightRange, N, TILE, type Builder } from './builder.ts';
 import { blueprintOf, buildingDef, localColliders, openBlueprint, toWorld, type BuildingPlacement, type DoorSteps } from './buildings/index.ts';
 import type { LocalCollider } from './buildings/colliders.ts';
 import { trunkRadius, type Solid } from './types.ts';
@@ -252,8 +252,29 @@ export function setDoorSteps(on: boolean): void {
  * Add the door steps of every enterable building of the area. Call when everything else is placed
  * (the flights keep clear of the other solids, the trees and the rocks).
  */
-export function addDoorSteps(b: Builder): number {
+export function addDoorSteps(b: Builder, water?: Float32Array): number {
   if (!enabled || b.placements.length === 0) return 0;
+  // P1: the deepest water over a local rectangle whose top is `top` above the base (0: dry). Walkers wade
+  // up to TACTICAL.player.wadeMax but do not step into water deeper than that and deeper than where they
+  // stand (sim/tactical/player.ts): a flight through a pond on a slope (the water higher over a step
+  // than at its foot) was a wall half way up. The water is per height sample, the nearest one counts.
+  const depth = (p: BuildingPlacement, r: readonly [number, number, number, number], top: number): number => {
+    if (!water) return 0;
+    const a = toWorld(p, r[0], r[1]);
+    const c = toWorld(p, r[2], r[3]);
+    const ix0 = Math.max(0, Math.round(Math.min(a[0], c[0]) / TILE));
+    const ix1 = Math.min(N - 1, Math.round(Math.max(a[0], c[0]) / TILE));
+    const iz0 = Math.max(0, Math.round(Math.min(a[1], c[1]) / TILE));
+    const iz1 = Math.min(N - 1, Math.round(Math.max(a[1], c[1]) / TILE));
+    let d = 0;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const level = water[iz * N + ix]!;
+        if (Number.isFinite(level)) d = Math.max(d, level - (p.base + top));
+      }
+    }
+    return d;
+  };
   const ix = indexOf(b);
   let made = 0;
   // First every building: seated on the ground as it is now, the ground in front of its doors noted
@@ -350,16 +371,29 @@ export function addDoorSteps(b: Builder): number {
       // Walk out from the room: the outermost drop over the limit.
       const dt = 0.05;
       const n = Math.ceil(out / dt);
-      let prev = surface(b, p, cols, q[0], q[2], floor + 0.05);
+      const sf: number[] = [surface(b, p, cols, q[0], q[2], floor + 0.05)];
+      for (let k = 1; k <= n; k++) sf.push(surface(b, p, cols, q[0] + nx * k * dt, q[2] + nz * k * dt, sf[k - 1]! + 0.05));
       let edge = -1;
       let up = 0;
       for (let k = 1; k <= n; k++) {
-        const s = surface(b, p, cols, q[0] + nx * k * dt, q[2] + nz * k * dt, prev + 0.05);
-        if (prev - s > D.over) {
+        if (sf[k - 1]! - sf[k]! > D.over) {
           edge = k - 1;
-          up = prev;
+          up = sf[k - 1]!;
         }
-        prev = s;
+      }
+      // P1: no single drop over the limit, but more than the step-up within a walker's radius (a 0.44 m
+      // threshold with the ground falling away behind it: the owner's invisible wall at a doorway with no
+      // steps). The flight starts where the walker first meets it, coming out of the door.
+      if (edge < 0) {
+        const span = Math.ceil(D.reach / dt);
+        for (let k = 0; k < n && edge < 0; k++) {
+          let lo = Infinity;
+          for (let j = k + 1; j <= Math.min(n, k + span); j++) lo = Math.min(lo, sf[j]!);
+          if (sf[k]! - lo > D.over) {
+            edge = k;
+            up = sf[k]!;
+          }
+        }
       }
       if (edge < 0) return;
       const ex = q[0] + nx * edge * dt;
@@ -399,6 +433,13 @@ export function addDoorSteps(b: Builder): number {
           if (f.boxes.some((q) => hits([q.x0, q.z0, q.x1, q.z1], q.top)) || hits(f.footRect, f.footY)) {
             say('its own boxes');
             continue;
+          }
+          if (water) {
+            const wade = Math.max(TACTICAL.player.wadeMax - 0.1, depth(p, f.footRect, f.footY));
+            if (f.boxes.some((q) => depth(p, [q.x0, q.z0, q.x1, q.z1], q.top) > wade)) {
+              say('deep water');
+              continue;
+            }
           }
           // ...and of everything else.
           const a = toWorld(p, rx0, rz0);

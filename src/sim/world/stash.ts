@@ -21,6 +21,7 @@ import { GROUND, type TacticalMap } from '../../gen/types.ts';
 import { logEntry, moveStock, type ColonyCtx } from '../colony/stock.ts';
 import { generateSurvivor } from '../colony/survivors.ts';
 import { areaOf } from '../tactical/area.ts';
+import { cellsWithin } from './grid.ts';
 import { heightAt, isWalkable } from '../tactical/collision.ts';
 import { addZombie } from '../tactical/zombies.ts';
 
@@ -519,4 +520,50 @@ export function stashSupply(state: GameState, grid: StaticGrid | null | undefine
     out.push({ cell: BALANCE[id].cell, ammo: Math.floor(ammo), pos: site ? [site.supply[0], site.supply[2]] : [512, 512] });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// P1: the way to Hashima's boat
+// ---------------------------------------------------------------------------------------------
+
+const GUIDE_DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+/** Hashima's two landings in its area (feet), when its map is made; the mainland's from the hint otherwise. */
+export function hashimaDocks(mapOfCell?: (cell: CellId) => TacticalMap | null): { cell: CellId; shore: V3 | null; dock: V3 | null; map: TacticalMap | null } {
+  const D = BALANCE.hashima;
+  const map = mapOfCell?.(D.cell) ?? null;
+  const site = map ? stashSite(map) : null;
+  return { cell: D.cell, shore: site?.shore ?? null, dock: site?.dock ?? null, map };
+}
+
+/** Is the player where the HUD shows the way to Hashima's boat (Nagasaki's cell, Hashima's and the cells round it)? */
+export function hashimaGuideCell(grid: StaticGrid | null | undefined, cell: CellId): boolean {
+  const D = BALANCE.hashima;
+  if (cell === D.nagasakiCell || cell === D.cell) return true;
+  return grid ? cellsWithin(grid, D.cell, D.guideRing).includes(cell) : false;
+}
+
+/**
+ * P1: the HUD's "landing for Hashima, direction, distance" (the same as the nearest supply's): to the
+ * mainland's landing, or on the island to the island's (the way back). Null outside those cells, at
+ * the landing itself (the E prompt shows there), and while travelling or in the firing range.
+ */
+export function hashimaGuide(
+  state: GameState, grid: StaticGrid | null | undefined, mapOfCell?: (cell: CellId) => TacticalMap | null, size = 1024,
+): { to: 'shore' | 'island'; cell: CellId; pos: [number, number]; dist: number; dir: (typeof GUIDE_DIRS)[number]; turn: number } | null {
+  const w = state.world.gridW;
+  const here = state.player.cell;
+  if (!w || state.world.travel || state.flags.range || !hashimaGuideCell(grid, here)) return null;
+  const D = BALANCE.hashima;
+  const docks = hashimaDocks(mapOfCell);
+  const island = here === D.cell && docks.dock !== null && onIsland(state);
+  const to = island ? 'island' : 'shore';
+  const target = island ? docks.dock! : docks.shore;
+  const pos: [number, number] = target ? [target[0], target[2]] : [D.shoreHint[0], D.shoreHint[1]];
+  const dx = (D.cell % w) * size + pos[0] - ((here % w) * size + state.player.pos[0]);
+  const dz = Math.floor(D.cell / w) * size + pos[1] - (Math.floor(here / w) * size + state.player.pos[2]);
+  const dist = Math.hypot(dx, dz);
+  if (dist <= D.dockReach) return null;
+  const bearing = (Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2);
+  return { to, cell: D.cell, pos, dist, dir: GUIDE_DIRS[Math.round(bearing / (Math.PI / 4)) % 8]!, turn: Math.atan2(-dx, -dz) - state.player.yaw };
 }

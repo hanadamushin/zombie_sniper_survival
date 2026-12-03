@@ -17,7 +17,7 @@ import { createSim, type Sim } from '../src/sim/index.ts';
 import { supportAt } from '../src/sim/tactical/collision.ts';
 import { placePlayer } from '../src/sim/tactical/player.ts';
 import { beginAt } from '../src/sim/world/start.ts';
-import { cluesFor, cluesOf, expeditionHaul, onIsland, stashKnown, stashLeft, stashSite, stashTargets } from '../src/sim/world/stash.ts';
+import { cluesFor, cluesOf, expeditionHaul, hashimaGuide, hashimaGuideCell, onIsland, stashKnown, stashLeft, stashSite, stashTargets } from '../src/sim/world/stash.ts';
 import { currentHint } from '../src/ui/guide.ts';
 import { ja } from '../src/ui/i18n/ja.ts';
 import { LANDMARKS } from '../src/data/landmarks/index.ts';
@@ -257,3 +257,55 @@ describe('Hashima (O1)', () => {
     expect(haul.metal).toBe(Math.min(2 * BALANCE.hashima.carryPerMember, back.colony.capacity.metal - (state.colony.stock.metal ?? 0)));
   });
 });
+
+// P1: the owner looked for the landing in the cell named 長崎市 (23735) and did not find it: Hashima's is
+// its south-west neighbour. The HUD points the way there, as it points to the nearest supply.
+describe('the way to Hashima\'s boat (P1)', () => {
+  it('is shown in Nagasaki\'s cell and around Hashima\'s, south-west to the mainland landing, then back on the island', () => {
+    const NAGASAKI = BALANCE.hashima.nagasakiCell;
+    expect(grid.cells[NAGASAKI]!.real?.muni).toBe('長崎市');
+    expect(NAGASAKI + grid.gridW - 1).toBe(HASHIMA); // the south-west neighbour
+    expect(grid.places.find((p) => p.name.startsWith('長崎'))?.cell).toBe(NAGASAKI);
+    expect(hashimaGuideCell(grid, NAGASAKI)).toBe(true);
+    expect(hashimaGuideCell(grid, HASHIMA + 1)).toBe(true);
+    expect(hashimaGuideCell(grid, HOME)).toBe(false);
+    const { state, sim } = start();
+    expect(hashimaGuide(state, grid)).toBeNull(); // Kagoshima
+    // The map of Hashima's area is made: the HUD uses its landing.
+    provideAround(grid, HASHIMA);
+    const params = areaParams(state, grid, HASHIMA)!;
+    const hmap = generateTacticalMap(params);
+    const site = stashSite(hmap)!;
+    // The hint for when it is not made yet is the same place.
+    expect(Math.hypot(site.shore![0] - BALANCE.hashima.shoreHint[0], site.shore![2] - BALANCE.hashima.shoreHint[1])).toBeLessThan(3);
+    const mapOfCell = (c: number): TacticalMap | null => (c === HASHIMA ? hmap : null);
+    const map = goTo(state, sim, NAGASAKI);
+    standAt(state, map, 512, map.height[0]!, 512);
+    const g = hashimaGuide(state, grid, mapOfCell)!;
+    expect(g.to).toBe('shore');
+    expect(g.dir).toBe('SW');
+    const expect0 = Math.hypot(-1024 + site.shore![0] - 512, 1024 + site.shore![2] - 512);
+    expect(g.dist).toBeCloseTo(expect0, 3);
+    expect(ja['hud.boatAt']).toContain('端島への船着き場');
+    // In Hashima's cell at the landing: nothing (the E takes over); on the island: the way back.
+    const hm = goTo(state, sim, HASHIMA);
+    const site2 = stashSite(hm)!;
+    standAt(state, hm, site2.shore![0], site2.shore![1], site2.shore![2]);
+    expect(hashimaGuide(state, grid, () => hm)).toBeNull();
+    standAt(state, hm, site2.shore![0], site2.shore![1], site2.shore![2] - 40);
+    expect(hashimaGuide(state, grid, () => hm)!.to).toBe('shore');
+    standAt(state, hm, site2.shore![0], site2.shore![1], site2.shore![2]);
+    press(state, sim);
+    sim.tick(state, DT, emptyInputFrame());
+    expect(onIsland(state)).toBe(true);
+    state.tactical!.zombies.length = 0;
+    const lot = hm.placements[site2.host]!;
+    standAt(state, hm, (lot.x0 + lot.x1) / 2, site2.dock![1], (lot.z0 + lot.z1) / 2);
+    if (onIsland(state)) {
+      const back = hashimaGuide(state, grid, () => hm)!;
+      expect(back.to).toBe('island');
+      expect(back.dist).toBeCloseTo(Math.hypot(site2.dock![0] - state.player.pos[0], site2.dock![2] - state.player.pos[2]), 3);
+    }
+  });
+});
+

@@ -28,6 +28,7 @@
   --moss-bg: rgba(142, 167, 100, 0.16);
   --steel: #7f9bb0;
   --supply: #6fa8ff;
+  --boat: #ffb347;
   --line: rgba(222, 205, 160, 0.16);
   --line-2: rgba(222, 205, 160, 0.32);
   --line-3: rgba(222, 205, 160, 0.55);
@@ -530,6 +531,10 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 
 .supply-hint { right: 12px; top: 46px; display: flex; gap: 6px; align-items: center; font-size: var(--fs-s); max-width: min(46%, 360px); }
 .supply-hint .arrow { display: inline-block; color: var(--supply); }
+/* P1: the supply hint and the way to Hashima's boat, one under the other at the top right. */
+.supply-stack { position: absolute; right: 12px; top: 46px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: min(46%, 360px); pointer-events: none; }
+.supply-stack > .hud-box { position: static; max-width: 100%; }
+.boat-hint .arrow { color: var(--boat); }
 
 .guide { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); max-width: min(92%, 560px); padding: 5px 12px; border-radius: var(--r2); background: rgba(24, 22, 15, 0.86); border: 1px solid var(--khaki); font-size: var(--fs-m); text-align: center; }
 
@@ -585,6 +590,7 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .mode-layer.tactical.scoped .compass,
 .mode-layer.tactical.scoped .vitals,
 .mode-layer.tactical.scoped .supply-hint,
+.mode-layer.tactical.scoped .supply-stack,
 .mode-layer.tactical.scoped .prompt,
 .mode-layer.tactical.scoped .guide,
 .mode-layer.tactical.scoped .hint,
@@ -911,6 +917,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .hint { display: none; }
   .hint-line { bottom: 84px; font-size: var(--fs-s); }
   .supply-hint { top: calc(var(--hud-h) + 34px); font-size: var(--fs-xs); }
+  .supply-stack { top: calc(var(--hud-h) + 34px); }
   .compass { top: calc(var(--hud-h) + 4px); }
   .objectives { top: calc(var(--hud-h) + 34px); width: min(220px, calc(100% - 20px)); font-size: var(--fs-s); }
   .objectives .nation { display: none; }

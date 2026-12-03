@@ -13,7 +13,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 8;
+export const STATE_VERSION = 9;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)

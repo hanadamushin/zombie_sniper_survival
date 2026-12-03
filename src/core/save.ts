@@ -3,6 +3,7 @@
 // the (de)serialisation half is pure and unit-tested against an in-memory store.
 
 import { BALANCE } from '../data/balance.ts';
+import { locksOf } from '../data/techs.ts';
 import { createInitialState, defaultAim, defaultLoadout, initialColony, STATE_VERSION, type GameState } from './types.ts';
 
 export const AUTO_SLOT = 'auto';
@@ -198,6 +199,16 @@ MIGRATIONS[7] = (old) => {
     player.loadout = loadout;
   }
   return { ...old, player };
+};
+
+// 8 -> 9 (P1): infectious diseases and engineering (S5a / S5b) are no longer one or the other. A save
+// that took one side had the other and its route (the vaccine behind engineering) locked for good: only
+// what the techs taken still lock stays locked.
+MIGRATIONS[8] = (old) => {
+  const research = { ...(old.research as Record<string, unknown>) };
+  const done = Array.isArray(research.done) ? (research.done as string[]) : [];
+  if (Array.isArray(research.locked)) research.locked = (research.locked as string[]).filter((id) => done.some((d) => locksOf(d, done).includes(id)));
+  return { ...old, research };
 };
 
 export function migrate(raw: Record<string, unknown>): GameState {

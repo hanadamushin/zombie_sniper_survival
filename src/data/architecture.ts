@@ -58,10 +58,16 @@ export const ARCH = {
 export const DOORSTEPS = {
   /** A drop on the way in higher than this gets steps (m; a little under the step-up). */
   over: 0.45,
-  /** Rise and going of a step, and the most the last step down to the ground may be (m). */
-  rise: 0.25,
+  /**
+   * Rise and going of a step, and the most the last step down to the ground may be (m).
+   * P1: a walker (the player 0.35 m, a zombie 0.32 m in radius) is wider than a step is deep, so on the
+   * ground in front of the bottom step it already touches the second one, and pushOut blocks whatever is
+   * more than the step-up (0.5 m) above its feet: `last` + `rise` and two rises stay under it, with a
+   * few centimetres to spare (they were 0.3 + 0.25 m: an invisible wall at the foot of the steps).
+   */
+  rise: 0.22,
   going: 0.3,
-  last: 0.3,
+  last: 0.24,
   /** Going of the top step of a flight straight out of a door; the flight is at least `minWidth` wide, `widen` wider than the door (m). */
   topGoing: 0.6,
   minWidth: 1.4,
@@ -76,8 +82,18 @@ export const DOORSTEPS = {
   tightGoing: 0.2,
   tightFoot: 0.45,
   tightSide: 0.72,
-  /** The last resort where even that does not fit: steps as steep as a ship's ladder (m; a walker moves less than this per step of the simulation). */
-  steepGoing: 0.12,
+  /**
+   * The last resort where even that does not fit: steps as steep as a ship's ladder (m). P1: 0.12 -> 0.18,
+   * more than half a walker's radius, so it never touches more than the next two steps (0.12 made it
+   * touch three, 0.75 m above its feet: a flight nobody could climb).
+   */
+  steepGoing: 0.18,
+  /**
+   * P1: the drop on the way out is measured over this distance (m; the widest walker's radius, the player's
+   * 0.35, and a little): what a walker standing below touches. Measured between neighbouring points only,
+   * a threshold of 0.44 m with the ground falling away behind it got no steps and blocked the player.
+   */
+  reach: 0.4,
   /** Steps per flight at most (a drop of maxSteps × rise). */
   maxSteps: 64,
   /** How far past the footprint the way out is looked at, and how far inside it from the door (a porch, a small yard) (m). */

@@ -253,7 +253,7 @@ export interface Structure {
 export interface ResearchState {
   era: 0 | 1 | 2 | 3;
   done: string[];                     // 取得済みノードID
-  locked: string[];                   // 排他分岐で取得不可になったID
+  locked: string[];                   // 排他分岐で取得不可になったID（P1・STATE_VERSION 9: S5 が排他でなくなり、8 → 9 で S5a〜S9 の封鎖を外す）
   active: Partial<Record<TechCategory, { id: string; rp: number }>>;
   allocation: Record<TechCategory, number>;   // 合計 100
 }

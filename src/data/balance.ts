@@ -388,6 +388,14 @@ export const BALANCE = {
   hashima: {
     cell: 23901,
     rumourCell: 23901,
+    /**
+     * P1: the cell named 長崎市 on the map (its centre); Hashima's is its south-west neighbour. In this
+     * cell and in and around Hashima's (guideRing cells) the HUD points the way to the boat.
+     */
+    nagasakiCell: 23735,
+    guideRing: 1,
+    /** Where the mainland's landing is in Hashima's area (m), until that area's map is made (it is the same in every game). */
+    shoreHint: [723, 858] as readonly [number, number],
     host: ['landmark.hashima'],
     stock: { wood: 10_000, metal: 10_000, cement: 10_000, parts: 10_000, fuel: 10_000, medicine: 1_000 } as Partial<Record<'ammo' | 'wood' | 'metal' | 'cement' | 'parts' | 'medicine' | 'fuel' | 'food', number>>,
     vault: 0,

@@ -427,7 +427,7 @@ function generateRealMap(params: GenParams, real: RealArea): TacticalMap {
       if (slope > 0.85 && (b.ground[t] === GROUND.grass || b.ground[t] === GROUND.forest)) b.ground[t] = GROUND.rock;
     }
   }
-  addDoorSteps(b);
+  addDoorSteps(b, water);
   const map = finishMap(b, terrain);
   map.water = water;
   map.pois = pois;

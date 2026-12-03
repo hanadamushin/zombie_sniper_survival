@@ -120,7 +120,7 @@ describe('tech data', () => {
     }
     expect(TECH_LIST.filter((t) => !placed.has(t.id)).map((t) => t.id)).toEqual([]);
     expect([...GOAL_TECHS].sort()).toEqual(['C9', 'F9', 'S9']);
-    expect(TECH_LIST.filter((t) => t.excludes).length).toBe(18); // nine branches
+    expect(TECH_LIST.filter((t) => t.excludes).length).toBe(16); // eight branches (P1: science is no longer one)
   });
 
   it('uses only modifier keys and flags that something reads, and every one of them is used', () => {
@@ -186,7 +186,7 @@ describe('tech data', () => {
 
   it('never dead-ends: whichever side of every branch is taken, all eras open and a goal technology is reached', () => {
     const branches = TECH_LIST.filter((t) => t.excludes && t.id < t.excludes).map((t) => [t.id, t.excludes!] as const);
-    expect(branches.length).toBe(9);
+    expect(branches.length).toBe(8);
     const reached = new Set<string>();
     const goalsSeen = new Set<string>();
     for (let mask = 0; mask < 1 << branches.length; mask++) {
@@ -216,8 +216,9 @@ describe('tech data', () => {
   it('locks the other side of a branch and everything behind it', () => {
     expect(locksOf('W5a')).toEqual(['W5b']);
     expect(locksOf('F4a').sort()).toEqual(['F4b', 'F6b']);
-    expect(locksOf('S5b').sort()).toEqual(['S5a', 'S6a', 'S7a', 'S9']); // engineering gives up the vaccine
-    expect(locksOf('S5a').sort()).toEqual(['S5b', 'S6b', 'S7b']);
+    // P1: infectious diseases and engineering are both taken (engineering no longer gives up the vaccine).
+    expect(locksOf('S5b')).toEqual([]);
+    expect(locksOf('S5a')).toEqual([]);
     expect(locksOf('F1')).toEqual([]);
   });
 });
@@ -498,13 +499,35 @@ describe('research progress', () => {
     expect(startResearch(state, 'W5b')).toBe('techLocked');
     grantTech(state, ['W5b']);
     expect(state.research.done).not.toContain('W5b');
-    // The science branch takes its whole route with it.
-    grantTech(state, ['S5b']);
-    expect([...state.research.locked].sort()).toEqual(['S5a', 'S6a', 'S7a', 'S9', 'W5b']);
+    // The defence branch takes what needs its lost side with it.
+    grantTech(state, ['F4a']);
+    expect([...state.research.locked].sort()).toEqual(['F4b', 'F6b', 'W5b']);
     // ... and survives a save.
     const back = deserialize(serialize(state));
     expect(back.research.locked).toEqual(state.research.locked);
-    expect(startResearch(back, 'S5a')).toBe('techLocked');
+    expect(startResearch(back, 'F4b')).toBe('techLocked');
+  });
+
+  it('P1: takes both infectious diseases and engineering, and the vaccine after engineering', () => {
+    const state = bare();
+    grantTech(state, ['S1', 'S3', 'S4', 'S5b']);
+    expect(state.research.locked).toEqual([]);
+    expect(techStatus(state, 'S5a')).not.toBe('locked');
+    grantTech(state, ['S5a', 'S6a', 'S6b', 'S7a', 'S7b', 'S8', 'S9']);
+    expect(['S5a', 'S5b', 'S6a', 'S6b', 'S7a', 'S7b', 'S8', 'S9'].every((id) => state.research.done.includes(id))).toBe(true);
+    expect(TECHS.S9!.req).toContain('S7a'); // the way to the vaccine is still through infectious diseases
+  });
+
+  it('P1: a save from before (engineering taken, the vaccine locked) gets the science route back', () => {
+    const state = bare();
+    grantTech(state, ['S1', 'S3', 'S4', 'S5b', 'W4', 'W5a']);
+    state.research.era = 1;
+    const raw = JSON.parse(serialize(state)) as { version: number; research: { locked: string[] } };
+    raw.version = 8;
+    raw.research.locked = ['S5a', 'S6a', 'S7a', 'S9', 'W5b'];
+    const back = deserialize(JSON.stringify(raw));
+    expect(back.research.locked).toEqual(['W5b']);
+    expect(startResearch(back, 'S5a')).toBeNull();
   });
 });
 

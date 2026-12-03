@@ -65,7 +65,7 @@ export const SKILLS = {
 } as const satisfies Record<string, Skill>;
 
 export type Branch = 'a' | 'b';
-export type BranchId = 'F4' | 'F7' | 'W5' | 'W6' | 'A4' | 'A6' | 'S5' | 'C4' | 'C6';
+export type BranchId = 'F4' | 'F7' | 'W5' | 'W6' | 'A4' | 'A6' | 'C4' | 'C6';
 
 export interface Policy {
   id: string;
@@ -93,16 +93,19 @@ export interface Policy {
   idle?: boolean;
 }
 
-export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', S5: 'a', C4: 'a', C6: 'a' };
+export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
 
 const B = (p: Policy, id: BranchId): string => `${id}${p.branch[id]}`;
-/** Research order: within an era the list is worked through per category, the goal is C9 (the only one every branch can reach). */
+/**
+ * Research order: within an era the list is worked through per category, the goal is C9 (the only one every branch can reach).
+ * P1: science is no longer a branch: both sides are taken (infectious diseases, then engineering, at each step), the strongest case.
+ */
 function techOrder(p: Policy): string[] {
   return [
     'A1', 'F1', 'C1', 'W1', 'S1', 'F2', 'A2', 'W2', 'C2', 'S2',
-    'S3', 'C3', 'F3', 'A3', 'W4', 'S4', 'W3', B(p, 'C4'), B(p, 'A4'), B(p, 'S5'), B(p, 'F4'), B(p, 'W5'),
-    'C5', 'F5', 'A5', 'C7', B(p, 'C6'), p.branch.S5 === 'a' ? 'S6a' : 'S6b', B(p, 'A6'), B(p, 'F7'), B(p, 'W6'),
-    'C8', 'C9', 'W7', p.branch.S5 === 'a' ? 'S7a' : 'S7b', p.branch.F4 === 'a' ? 'F6a' : 'F6b', 'A7', 'S8', 'F8', 'W8', 'A8', 'F9', 'S9', 'W9',
+    'S3', 'C3', 'F3', 'A3', 'W4', 'S4', 'W3', B(p, 'C4'), B(p, 'A4'), 'S5a', 'S5b', B(p, 'F4'), B(p, 'W5'),
+    'C5', 'F5', 'A5', 'C7', B(p, 'C6'), 'S6a', 'S6b', B(p, 'A6'), B(p, 'F7'), B(p, 'W6'),
+    'C8', 'C9', 'W7', 'S7a', 'S7b', p.branch.F4 === 'a' ? 'F6a' : 'F6b', 'A7', 'S8', 'F8', 'W8', 'A8', 'F9', 'S9', 'W9',
   ];
 }
 

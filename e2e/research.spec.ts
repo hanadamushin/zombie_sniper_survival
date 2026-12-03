@@ -251,3 +251,49 @@ test('victory: with every condition met the capitol is the declaration; the endi
   await expect(page.getByTestId('victory-progress')).toHaveAttribute('data-won', 'true');
   expect(errors).toEqual([]);
 });
+
+// P1: the serum (S5a) and the power grid (S5b) are no longer a branch: no ⚔, no question, both get done.
+test('P1: S5a and S5b are both researched, without the branch dialog', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = trackErrors(page);
+  await startNewGame(page);
+  await page.evaluate(() => {
+    const g = window.__game!;
+    g.state!.world.cells.Z[g.state!.world.homeCell!] = 0;
+    g.dispatch({ type: 'setMode', mode: 'command' });
+    g.dispatch({ type: 'setSpeed', speed: 0 });
+    g.debug.grantTech(['S3', 'S4']);
+    g.state!.research.era = 2; // the rebuilding era: S5 (settled) and S6 (rebuilding) are open
+    g.dispatch({ type: 'setAllocation', allocation: { F: 0, W: 0, A: 0, S: 100, C: 0 } });
+    g.sim.applyCommands(g.state!);
+  });
+  await page.getByTestId('tab-research').click();
+  for (const id of ['S5a', 'S5b']) {
+    await expect(page.getByTestId(`tech-${id}`)).toHaveAttribute('data-status', 'available');
+    await expect(page.getByTestId(`tech-${id}`)).not.toHaveAttribute('data-branch', '1');
+    await expect(page.getByTestId(`tech-${id}`)).not.toContainText('⚔');
+  }
+  await page.getByTestId('tech-S5a').click();
+  await page.getByTestId('tech-start').click();
+  await expect(page.getByTestId('branch-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('tech-S5a')).toHaveAttribute('data-status', 'active');
+  await page.evaluate(() => {
+    const g = window.__game!;
+    for (let i = 0; i < 3; i++) g.debug.research(1100); // S5a costs 2,000
+  });
+  await expect(page.getByTestId('tech-S5a')).toHaveAttribute('data-status', 'done');
+  await expect(page.getByTestId('tech-S5b')).toHaveAttribute('data-status', 'available');
+  await page.getByTestId('tech-S5b').click();
+  await page.getByTestId('tech-start').click();
+  await expect(page.getByTestId('branch-dialog')).toHaveCount(0);
+  await page.evaluate(() => {
+    const g = window.__game!;
+    for (let i = 0; i < 3; i++) g.debug.research(1100);
+  });
+  await expect(page.getByTestId('tech-S5b')).toHaveAttribute('data-status', 'done');
+  await expect(page.getByTestId('tech-S6a')).toHaveAttribute('data-status', 'available');
+  await expect(page.getByTestId('tech-S6b')).toHaveAttribute('data-status', 'available');
+  expect(await page.evaluate(() => window.__game!.state!.research.locked)).toEqual([]);
+  await page.screenshot({ path: 'test-results/p1-research-s5.png' });
+  expect(errors).toEqual([]);
+});

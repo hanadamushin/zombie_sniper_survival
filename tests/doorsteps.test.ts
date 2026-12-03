@@ -11,6 +11,7 @@ import { heightAt } from '../src/sim/tactical/collision.ts';
 import { indoorPath, indoorStep } from '../src/sim/tactical/indoor.ts';
 import { mapFor } from '../tools/real/check.ts';
 import { doorsOf, walkIn } from '../tools/real/doors.ts';
+import { ZOMBIES } from '../src/data/zombies.ts';
 import { loadGrid, loadRealIndexes } from '../tools/real/lib/game.ts';
 
 const grid = loadGrid();
@@ -83,5 +84,59 @@ describe('09b door steps', () => {
     const w = walkIn(map, [from, ...path], inside[1]);
     expect(w.climb).toBeLessThanOrEqual(STEP);
     expect(Math.abs(w.y - inside[1])).toBeLessThan(0.3);
+  });
+});
+
+// P1: the owner found houses whose entrance steps had an invisible wall. A walker is wider than a step
+// is deep (the player 0.35 m in radius, a step 0.3 m), so on the ground in front of the bottom step it
+// already touches the second one, which was up to 0.3 + 0.25 m above its feet — over the 0.5 m it may
+// step up. The paper walk above went on through pushes of a few centimetres and did not see it.
+describe('P1 door steps: the player walks in', () => {
+  it('a walker never touches a step more than the step-up above its feet', () => {
+    const up = Math.min(TACTICAL.player.stepUp, 0.5);
+    const radius = Math.max(TACTICAL.player.radius, ...['walker', 'runner', 'crawler'].map((k) => ZOMBIES[k as 'walker'].radius));
+    for (const going of [DOORSTEPS.going, DOORSTEPS.tightGoing, DOORSTEPS.steepGoing]) {
+      // Steps within the walker's radius of the edge it is about to step onto (that one and the next ones).
+      const touched = Math.ceil(radius / going);
+      expect(touched, `going ${going}`).toBeLessThanOrEqual(2);
+      expect(DOORSTEPS.last + (touched - 1) * DOORSTEPS.rise).toBeLessThanOrEqual(up - 0.02);
+      expect(touched * DOORSTEPS.rise).toBeLessThanOrEqual(up - 0.02);
+    }
+  });
+
+  for (const [name, cell] of [['central Sapporo', SAPPORO], ['the first start (a farming village on a slope)', 22758]] as const) {
+    it(`the player (updatePlayer) and the zombies walk into every house of ${name}`, () => {
+      const m = mapFor(grid, cell);
+      const houses = doorsOf(m, true, ['house.', 'apartment.']);
+      expect(houses.filter((d) => d.steps).length).toBeGreaterThan(cell === SAPPORO ? 50 : 10);
+      // From the foot, and from 2 m out (where nothing to be seen stands in the way).
+      const bad = houses.filter((d) => d.player![0] === false || d.player![1] === false || !d.zombies![0] || !d.zombies![1]);
+      expect(bad.map((d) => `${d.def} (${d.x.toFixed(1)}, ${d.z.toFixed(1)}) sill ${d.sill.toFixed(2)} player ${d.player!.join('/')} zombies ${d.zombies!.join('/')} stuck ${d.stuck?.map((v) => v.toFixed(2)).join(',')}`)).toEqual([]);
+    });
+  }
+
+  it('a 0.44 m threshold with the ground falling away behind it gets steps (more than the step-up within a walker\'s radius)', () => {
+    const m = mapFor(grid, 14817);
+    const d = doorsOf(m, true, ['house.tenpo']).find((q) => Math.hypot(q.x - 537.9, q.z - 558.9) < 1)!;
+    expect(d.sill).toBeGreaterThan(STEP);
+    expect(d.steps).toBe(true);
+    expect(d.player![0]).toBe(true);
+  });
+
+  it('no step stands in deep water (a flight beside a pond was a wall half way up)', () => {
+    const m = mapFor(grid, 9478);
+    const water = m.water!;
+    let steps = 0;
+    for (const s of m.solids) {
+      if (s.kind !== 'stair' || m.buildings[s.ref]?.enter === undefined) continue;
+      steps++;
+      for (const [x, z] of [[s.x0, s.z0], [s.x1, s.z1], [(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2]] as const) {
+        const level = water[Math.round(z / m.tile) * m.n + Math.round(x / m.tile)]!;
+        if (Number.isFinite(level)) expect(level - s.y1).toBeLessThanOrEqual(TACTICAL.player.wadeMax);
+      }
+    }
+    expect(steps).toBeGreaterThan(100);
+    const d = doorsOf(m, true, ['house.nisetai']).find((q) => Math.hypot(q.x - 286.8, q.z - 280.1) < 1)!;
+    expect(d.player![0]).toBe(true);
   });
 });

@@ -2,17 +2,22 @@
 // outpost compound in view, and a short one over every ammunition cache that still holds rounds,
 // so that the way to ammunition can be seen from afar (the HUD gives the direction and the
 // distance too). The caches themselves are olive crates. Two draw calls; the light shows through the fog.
+// P1: an amber column over Hashima's two landings (the mainland's and the island's), in view from
+// Nagasaki: one more draw call while they are in view.
 
 import * as THREE from 'three';
 import type { GameState } from '../../core/types.ts';
+import { BALANCE } from '../../data/balance.ts';
 import { RENDER } from '../../data/render.ts';
 import { mapOf } from '../../sim/tactical/area.ts';
 import { heightAt } from '../../sim/tactical/collision.ts';
 import { supplyPoints } from '../../sim/world/outposts.ts';
+import { hashimaDocks } from '../../sim/world/stash.ts';
 import type { RenderContext, SubRenderer } from '../index.ts';
 import { around, cellOffset, neighbourMap, renderGrid } from './neighbours.ts';
 
 const B = RENDER.beacons;
+const BALANCE_HASHIMA_CELL = BALANCE.hashima.cell;
 const MAX = 64;
 
 export function createBeaconRenderer(): SubRenderer {
@@ -22,6 +27,12 @@ export function createBeaconRenderer(): SubRenderer {
   mesh.frustumCulled = false;
   mesh.count = 0;
   mesh.renderOrder = 4;
+  const boatMat = new THREE.MeshBasicMaterial({ color: B.boatColor, transparent: true, opacity: B.opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const boats = new THREE.InstancedMesh(geo, boatMat, 2);
+  boats.frustumCulled = false;
+  boats.count = 0;
+  boats.visible = false;
+  boats.renderOrder = 4;
   const crateGeo = new THREE.BoxGeometry(1, 1, 1);
   const crateMat = new THREE.MeshLambertMaterial({ color: B.crate });
   const crates = new THREE.InstancedMesh(crateGeo, crateMat, MAX * 2);
@@ -36,13 +47,15 @@ export function createBeaconRenderer(): SubRenderer {
     id: 'beacons',
     init(c: RenderContext) {
       ctx = c;
-      ctx.scene.add(mesh, crates);
+      ctx.scene.add(mesh, crates, boats);
     },
     update(state: GameState) {
       const map = mapOf(state);
       if (!map || state.flags.range) {
         mesh.count = 0;
         crates.count = 0;
+        boats.count = 0;
+        boats.visible = false;
         return;
       }
       // From the overhead camera the light would only clutter the base; the crates stay.
@@ -77,6 +90,22 @@ export function createBeaconRenderer(): SubRenderer {
           crates.setMatrixAt(nc++, m.compose(v.set(x, y + 0.63, z), q, sc.set(1.16, 0.08, 0.66)));
         }
       }
+      // P1: Hashima's landings, when its area is in view.
+      let nb = 0;
+      if (cells.includes(BALANCE_HASHIMA_CELL) && state.mode !== 'command') {
+        const docks = hashimaDocks(mapOfCell);
+        const off = cellOffset(state, docks.cell, map.size);
+        for (const d of off ? [docks.shore, docks.dock] : []) {
+          if (!d || !off) continue;
+          const x = d[0] + off[0];
+          const z = d[2] + off[1];
+          if (Math.hypot(x - cam.x, z - cam.z) < B.hideNearBoat) continue;
+          boats.setMatrixAt(nb++, m.compose(v.set(x, d[1], z), q.identity(), sc.set(0.8, 1, 0.8)));
+        }
+      }
+      boats.count = nb;
+      boats.visible = nb > 0;
+      boats.instanceMatrix.needsUpdate = true;
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
       crates.count = nc;
@@ -85,6 +114,8 @@ export function createBeaconRenderer(): SubRenderer {
     dispose() {
       mesh.removeFromParent();
       crates.removeFromParent();
+      boats.removeFromParent();
+      boatMat.dispose();
       geo.dispose();
       mat.dispose();
       crateGeo.dispose();
