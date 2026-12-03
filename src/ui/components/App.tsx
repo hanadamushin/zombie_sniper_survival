@@ -21,7 +21,7 @@ export function App({ snap, actions, services }: { snap: UiSnapshot; actions: Ui
       <div class="game-ui" data-mode={state.mode} data-scoped={scoped}>
         {state.mode === 'tactical' && <TacticalLayer {...props} />}
         {state.mode === 'command' && <CommandLayer {...props} />}
-        {state.mode === 'world' && <WorldLayer {...props} />}
+        {state.mode === 'world' && <WorldLayer {...props} pins={snap.net?.pins} />}
         <Hud state={state} fps={snap.fps} drawCalls={snap.drawCalls} actions={actions} />
         {state.mode === 'menu' && <MenuOverlay {...props} />}
         {state.flags.defeat && state.mode !== 'menu' && <DefeatOverlay {...props} />}

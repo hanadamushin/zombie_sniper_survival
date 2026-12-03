@@ -17,6 +17,8 @@ import type { SimContext } from '../system.ts';
 import { damageZombie, hitZombie, zombieById } from './zombies.ts';
 import { dropArrow } from './loadout.ts';
 import { WEAPONS } from '../../data/weapons.ts';
+import { ctxFor, playerById } from './party.ts';
+import { rewindSlack, rewound } from './rewind.ts';
 
 export const SUBSTEPS = 4;
 
@@ -143,8 +145,17 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
   const wind = windOf(state);
   const h = ctx.dt / SUBSTEPS;
   const bullets = t.bullets;
+  const self = state.player;
   for (let bi = bullets.length - 1; bi >= 0; bi--) {
     const b = bullets[bi]!;
+    // MP2: another player's round: their kill, their events; tested against the zombies as they saw them.
+    let c = ctx;
+    const owner = b.owner !== undefined ? playerById(state, b.owner) : null;
+    if (owner && owner !== self) {
+      c = ctxFor(state, ctx, owner);
+      state.player = owner;
+    }
+    const back = b.rewind ?? 0;
     let done = false;
     /** W1: where an arrow comes to rest (null: flew off / lost). */
     let rest: Vec3 | null = null;
@@ -164,7 +175,7 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
       const wall = raycastWorld(map, p0, d, len);
       const limit = wall ? wall.dist : len;
       candidates.length = 0;
-      dynamic.querySegment(p0[0], p0[2], b.pos[0], b.pos[2], 2.5, candidates);
+      dynamic.querySegment(p0[0], p0[2], b.pos[0], b.pos[2], 2.5 + (back > 0 ? rewindSlack(back) : 0), candidates);
       // Bodies along this chord, nearest first (a bullet may pass through several).
       while (!done) {
         let best = -1;
@@ -174,7 +185,7 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
           if (id === b.lastHit) continue;
           const z = zombieById(t, id);
           if (!z || z.state === 'down') continue;
-          const hit = hitZombie(z, p0, d, len);
+          const hit = back > 0 ? rewound(t, z, back, () => hitZombie(z, p0, d, len)) : hitZombie(z, p0, d, len);
           if (hit && hit.t < bestT) {
             bestT = hit.t;
             best = id;
@@ -184,8 +195,8 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
         if (best < 0) break;
         const z = zombieById(t, best)!;
         const pos: Vec3 = [p0[0] + d[0] * bestT, p0[1] + d[1] * bestT, p0[2] + d[2] * bestT];
-        const killed = damageZombie(state, area, ctx, z, bestPart, b.dmgMul, d, undefined, b.torsoMul ?? 1);
-        ctx.emit({ type: 'bulletHit', zombie: best, part: bestPart, pos, dir: [d[0], d[1], d[2]], range: b.dist + bestT, killed });
+        const killed = damageZombie(state, area, c, z, bestPart, b.dmgMul, d, undefined, b.torsoMul ?? 1);
+        c.emit({ type: 'bulletHit', zombie: best, part: bestPart, pos, dir: [d[0], d[1], d[2]], range: b.dist + bestT, killed });
         b.lastHit = best;
         b.pierceLeft -= 1;
         b.dmgMul *= b.pierceFactor;
@@ -195,7 +206,7 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
         }
       }
       if (!done && wall) {
-        ctx.emit({ type: 'bulletHit', zombie: null, part: null, pos: wall.pos, surface: wall.kind as HitSurface, dir: [d[0], d[1], d[2]], range: b.dist + wall.dist });
+        c.emit({ type: 'bulletHit', zombie: null, part: null, pos: wall.pos, surface: wall.kind as HitSurface, dir: [d[0], d[1], d[2]], range: b.dist + wall.dist });
         done = true;
         rest = [wall.pos[0] - d[0] * 0.3, wall.pos[1], wall.pos[2] - d[2] * 0.3];
       }
@@ -205,6 +216,7 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
       const zz = b.pos[2];
       if (b.dist > b.maxRange || b.life > BALANCE.combat.bulletLife || x < 0 || zz < 0 || x > map.size || zz > map.size) done = true;
     }
+    state.player = self;
     if (done) {
       if (rest && WEAPONS[b.weapon]?.ammo === 'arrows') dropArrow(state, rest);
       bullets[bi] = bullets[bullets.length - 1]!;

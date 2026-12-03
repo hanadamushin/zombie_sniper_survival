@@ -4,11 +4,12 @@
 
 import type { Command } from '../core/commands.ts';
 import type { EventBus } from '../core/events.ts';
-import type { Difficulty, GameState, InputFrame } from '../core/types.ts';
+import type { Difficulty, GameState, InputFrame, PeerFrame } from '../core/types.ts';
+import { NET } from '../data/net.ts';
 import { RoomClient, createRoom, type LinkState } from './client.ts';
 import { GuestSession, LOCAL_COMMANDS } from './guest.ts';
 import { HostSession } from './host.ts';
-import { cleanName, validCode, type MemberInfo, type RoomEndReason, type ServerMsg } from './protocol.ts';
+import { cleanName, validCode, type MemberInfo, type PinKind, type PinMsg, type RoomEndReason, type ServerMsg } from './protocol.ts';
 import type { PeerPose } from './snapshot.ts';
 
 export type NetPhase = 'off' | 'menu' | 'connecting' | 'lobby' | 'playing' | 'ended';
@@ -32,6 +33,8 @@ export interface NetView {
   /** Guest after the start: waiting for the host to choose the start / for the world to arrive. */
   waiting: boolean;
   rtt: number;
+  /** MP2: everyone's pins (the newest of each player; faded ones are dropped by pins()). */
+  pins: readonly Pin[];
   /** Bytes per second sent / received over the last few seconds. */
   up: number;
   down: number;
@@ -41,6 +44,9 @@ export interface Body {
   pose: PeerPose;
   name: string;
 }
+
+/** A pin as this page shows it (MP2): `at` is when it arrived here (performance.now()). */
+export type Pin = PinMsg & { at: number; mine: boolean };
 
 export interface NetDeps {
   events: EventBus;
@@ -97,6 +103,12 @@ export interface Net {
   route(cmd: Command): boolean;
   /** Other players' bodies to draw this frame. */
   bodies(realDt: number): Body[];
+  /** MP2, host: the guests' reports for the next sim step (undefined when not hosting). */
+  peerFrames(): Record<string, PeerFrame> | undefined;
+  /** MP2: set this player's pin (on the ground of `cell` at `pos`, or on the map's cell when `pos` is null). */
+  pin(kind: PinKind | 'clear', cell: number, pos: [number, number, number] | null): void;
+  /** MP2: everyone's pins that have not faded yet. */
+  pins(): readonly Pin[];
   /** e2e / debug. */
   readonly debug: {
     host(): HostSession | null;
@@ -110,16 +122,25 @@ export interface Net {
 export function createNet(deps: NetDeps): Net {
   const view: NetView = {
     phase: 'off', role: null, code: null, selfId: 0, name: storedName(), members: [], started: false, link: 'closed',
-    hostLostUntil: null, ended: null, error: null, waiting: false, rtt: NaN, up: 0, down: 0,
+    hostLostUntil: null, ended: null, error: null, waiting: false, rtt: NaN, up: 0, down: 0, pins: [],
   };
   let client: RoomClient | null = null;
   let host: HostSession | null = null;
   let guest: GuestSession | null = null;
   let rateT = 0;
+  let pinList: Pin[] = [];
+  const addPin = (pin: PinMsg, mine: boolean): void => {
+    pinList = pinList.filter((p) => p.from !== pin.from);
+    if (pin.kind !== 'clear') pinList.push({ ...pin, at: performance.now(), mine });
+    view.pins = pinList;
+    changed();
+  };
   const changed = (): void => deps.changed({ ...view, members: [...view.members] });
 
   const reset = (): void => {
     client = null;
+    pinList = [];
+    view.pins = [];
     host?.dispose();
     host = null;
     guest = null;
@@ -220,10 +241,11 @@ export function createNet(deps: NetDeps): Net {
     });
     const send = (bytes: Uint8Array): void => client?.sendBinary(bytes);
     if (role === 'host') {
-      host = new HostSession({ send }, () => view.selfId, deps.events, deps.applyCommand);
+      host = new HostSession({ send }, () => view.selfId, deps.events, deps.applyCommand, (pin) => addPin(pin, false));
     } else {
       guest = new GuestSession({
         send, selfId: () => view.selfId, events: deps.events,
+        pin: (pin) => addPin(pin, false),
         world: (mirror) => {
           if (view.phase === 'ended') return;
           view.phase = 'playing';
@@ -309,6 +331,7 @@ export function createNet(deps: NetDeps): Net {
     },
     hostStarted(state) {
       if (!host) return;
+      host.seat(view.name); // MP2: the host's own seat and the guests' bodies in the sim
       view.phase = 'playing';
       host.restart();
       host.frame(state, 0);
@@ -332,6 +355,25 @@ export function createNet(deps: NetDeps): Net {
       if (LOCAL_COMMANDS.has(cmd.type)) return false;
       guest.command(cmd);
       return true;
+    },
+    peerFrames() {
+      return host?.peerFrames();
+    },
+    pin(kind, cell, pos) {
+      if (view.phase !== 'playing') return;
+      const pin: PinMsg = { kind, cell, pos, from: view.selfId, name: view.name, t: performance.now() };
+      addPin(pin, true);
+      if (host) host.pin(pin);
+      else guest?.pin(pin);
+    },
+    pins() {
+      const now = performance.now();
+      if (pinList.some((p) => now - p.at > NET.pinSeconds * 1000)) {
+        pinList = pinList.filter((p) => now - p.at <= NET.pinSeconds * 1000);
+        view.pins = pinList;
+        changed();
+      }
+      return pinList;
     },
     bodies(realDt) {
       if (host) return host.bodies(realDt);

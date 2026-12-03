@@ -411,5 +411,19 @@ export const BALANCE = {
   elite: { stat: 10, wage: 0.2 },
   /** Clues at the landmarks (data/landmarks `clues`): the reach of E and how many open the stash's cell on the map. */
   clues: { reach: 3.5, okinawaExact: 2, hashimaExact: 1 },
+
+  // --- docs/02_systems_spec.md §11 multiplayer: the players in the sim (owner: MP2) ---
+  multiplayer: {
+    /** A fallen player waits this many game minutes, then is back at the base (the rest play on). */
+    reviveMinutes: 120,
+    /** A new player is put this far (m) beside the host. */
+    joinOffset: 2.5,
+    /** Fallen players' packs kept in one area at most (the oldest go). */
+    maxRemains: 8,
+    /** A zombie after one player turns to another only when that one is this much closer (share of the distance). */
+    retarget: 0.6,
+    /** Fixed steps of zombie positions kept for the rewind of another player's shots (= 0.53 s at x1). */
+    historySteps: 32,
+  },
 } as const;
 

@@ -5,6 +5,7 @@
 
 import { useRef } from 'preact/hooks';
 import type { GameState, StaticGrid } from '../../core/types.ts';
+import { toAbsMinutes } from '../../core/time.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
@@ -228,7 +229,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       {reach && !dead && <EarsPrompt />}
       {act && !reach && (
         <div class="prompt" data-testid="hud-act" data-kind={act.kind}>
-          <span>{act.kind === 'weapon' && pick ? (pickSwap
+          <span>{act.kind === 'remains' ? t('mp.remains', { name: state.tactical?.remains?.[act.pick ?? -1]?.name ?? '' }) : act.kind === 'weapon' && pick ? (pickSwap
             ? t('hud.swapWeapon', { name: tk(`weapon.${pick.item.id}`), old: tk(`weapon.${pickSwap}`) })
             : t('hud.takeWeapon', { name: tk(`weapon.${pick.item.id}`) })) : t(act.kind === 'talk' ? 'hud.talk' : act.kind === 'read' ? (clue && clueIsRead(state, clue) ? 'hud.readAgain' : 'hud.read') : act.kind === 'boat' ? (dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver') : 'hud.search')}</span>
         </div>
@@ -250,7 +251,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           <span>{t('hud.someone', { dir: t(`compass.${someone.dir}` as TextKey), m: Math.round(someone.dist) })}</span>
         </div>
       )}
-      {ears && !reach && !dead && (
+      {ears && !reach && !dead && act?.kind !== 'remains' && (
         <div class="prompt" data-testid="hud-earhint">
           <span class="arrow" style={{ transform: `rotate(${(-ears.turn).toFixed(2)}rad)` }}>▲</span>
           <span>{t('hud.earsAt', { m: Math.round(ears.dist) })}</span>
@@ -314,7 +315,10 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       {!dead && !range && !hireHint && <HintLine state={state} actions={actions} where="tactical" />}
       {dead && (
         <div class="death" data-testid="hud-death">
-          <div class="panel">{t('hud.dead')}</div>
+          {/* MP2: in a multiplayer game the pack stays and the player comes back after a while. */}
+          <div class="panel">{p.id !== undefined && p.reviveAt !== undefined
+            ? t('mp.dead', { m: Math.max(0, Math.ceil(p.reviveAt - toAbsMinutes(state.time))) })
+            : t('hud.dead')}</div>
         </div>
       )}
       {range && (

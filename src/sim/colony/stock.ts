@@ -69,7 +69,7 @@ export function logEntry(c: ColonyCtx, kind: string, text: string, params?: Reco
   const log = c.state.colony.log;
   log.push(params ? { day: c.day, minute: c.minute, kind, text, params } : { day: c.day, minute: c.minute, kind, text });
   while (log.length > E.logMax) log.shift();
-  c.emit({ type: 'colonyLog', kind, text });
+  c.emit(params ? { type: 'colonyLog', kind, text, params } : { type: 'colonyLog', kind, text });
 }
 
 /** "food:3|metal:1.5" — the form the UI turns into a list of resources. */

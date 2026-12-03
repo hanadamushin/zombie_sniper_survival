@@ -168,7 +168,8 @@ interface Chase {
   step: number;
   rev: number;
 }
-const chases = new WeakMap<TacticalState, Chase>();
+/** By area, then by player (MP2: one field per player being chased; single-player: key 0). */
+const chases = new WeakMap<TacticalState, Map<number, Chase>>();
 
 /**
  * The field towards the player for the current area, refreshed at most once a second and only
@@ -180,7 +181,9 @@ export function chaseField(state: GameState, map: TacticalMap): FlowField {
   const home = map.params.isHome;
   const rev = home ? state.build.gridRev : -1;
   const step = t.step ?? 0;
-  let c = chases.get(t);
+  let byPlayer = chases.get(t);
+  if (!byPlayer) chases.set(t, (byPlayer = new Map()));
+  let c = byPlayer.get(p.id ?? 0);
   const stepsPerSecond = 60;
   if (c && (c.rev !== rev || (step - c.step >= BUILD.flow.chaseInterval * stepsPerSecond && Math.hypot(p.pos[0] - c.x, p.pos[2] - c.z) >= BUILD.flow.chaseMove))) {
     // stale: fall through and recompute into the same arrays
@@ -190,7 +193,7 @@ export function chaseField(state: GameState, map: TacticalMap): FlowField {
   const field = computeField(cost, [{ tile, bias: 0 }], c?.field);
   fieldStats.computed++;
   c = { field, x: p.pos[0], z: p.pos[2], step, rev };
-  chases.set(t, c);
+  byPlayer.set(p.id ?? 0, c);
   return field;
 }
 

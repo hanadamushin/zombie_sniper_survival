@@ -4,13 +4,15 @@
 
 import type { Command, CommandOf, CommandType } from '../core/commands.ts';
 import type { GameEvent } from '../core/events.ts';
-import type { GameState, InputFrame, StaticGrid } from '../core/types.ts';
+import type { GameState, InputFrame, PeerFrame, StaticGrid } from '../core/types.ts';
 
 export interface SimContext {
   /** Step length in seconds of tactical time (1 s here = 1 game minute on the clock; see BALANCE.time). 0 inside applyCommands. */
   readonly dt: number;
   /** Player controls for this step. */
   readonly input: InputFrame;
+  /** MP2: the other players' reports for this step (host of a multiplayer game; by room id). Empty otherwise. */
+  readonly peers?: Readonly<Record<string, PeerFrame>>;
   /** Queue an event; delivered to render/ui/audio when this tick ends. */
   emit(event: GameEvent): void;
   /**

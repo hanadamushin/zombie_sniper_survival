@@ -22,7 +22,10 @@ export function statePayload(state: GameState, kind: 'key' | 'meta', cells: bool
   const withCells = kind === 'key' || cells;
   const world = withCells ? state.world : { ...state.world, cells: undefined as unknown as GameState['world']['cells'] };
   const out: Partial<GameState> = { ...state, tactical, world };
-  if (kind === 'meta') delete out.player;
+  if (kind === 'meta') {
+    delete out.player;
+    delete out.players; // MP2: each guest's body comes in its own SelfMsg
+  }
   return { kind, state: out, cells: withCells };
 }
 

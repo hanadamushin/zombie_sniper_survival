@@ -4,7 +4,13 @@
 
 import type { CellId, EntityId, JobId, Mode, Speed, TechCategory } from './types.ts';
 
-export type Command =
+type Vec3 = [number, number, number];
+
+/**
+ * MP2: `pid` = the room id of the player a command comes from (set by the host's network layer for
+ * a guest's command; absent = the local player). The sim runs the handler as that player.
+ */
+export type Command = { pid?: number } & (
   // --- handled by sim/time.ts (01) ---
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'setMode'; mode: Mode }
@@ -44,7 +50,17 @@ export type Command =
   | { type: 'craft'; item: string }
   // --- presentation (08) ---
   /** The player has seen a tutorial hint / notice: sets `state.flags['seen.<key>']` so that it is not shown again. */
-  | { type: 'markSeen'; key: string };
+  | { type: 'markSeen'; key: string }
+  // --- multiplayer (MP2; given by the host's network layer, never by the UI) ---
+  /** The host's own seat: makes the game a multiplayer one (`state.players`). */
+  | { type: 'mpSetup'; self: number; name: string }
+  /** A guest joined / dropped / came back (`gone`: left the room for good). */
+  | { type: 'mpPeer'; peer: number; name: string; online: boolean; gone?: boolean }
+  /** A guest fired (pid): the rounds as they left its barrel, and the steps it saw the world behind the host. */
+  | { type: 'peerShot'; weapon: string; origin: Vec3; dirs: Vec3[]; rewind: number }
+  /** A guest's body fell and landed hard (pid; worked out on the guest, which walks it). */
+  | { type: 'peerFall'; amount: number }
+);
 
 export type CommandType = Command['type'];
 export type CommandOf<K extends CommandType> = Extract<Command, { type: K }>;

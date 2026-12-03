@@ -346,6 +346,10 @@ export const ja = {
   'log.deserted': '{name}が出て行った（{reason}）。耳 {ears} と食料 {food} が消えた',
   'log.cured': '{name}の感染を治療した',
   'log.playerCured': 'あなたの感染を治療した（医薬品 1）',
+  'log.mpCured': '{name} の感染を治療した（医薬品 1）',
+  'log.mpDown': '{name} が倒れた。所持品はその場に残り、{min} 分後に本拠から復帰する',
+  'log.mpBack': '{name} が本拠から戻った',
+  'log.mpLooted': '{name} の所持品を拾った: {items}',
   'log.recovered': '{name}が傷から回復した',
   'log.playerDown': 'あなたは倒れ、仲間に担ぎ込まれた。{days} 日間眠り続け、所持していた耳 {ears} と弾 {ammo} を失った',
   'log.defeat': 'あなたは倒れた。助けに来る者はいなかった',
@@ -1174,7 +1178,7 @@ export const ja = {
   'mp.statusPlayers': '{n} 人',
   'mp.statusRtt': '往復 {ms}ms',
   'mp.roleHost': 'ホスト',
-  'mp.roleGuest': '参加（見学）',
+  'mp.roleGuest': '参加',
   'mp.reconnecting': '再接続中…',
   'mp.hostLost': 'ホストとの接続が切れました。あと {s} 秒で戻らなければ部屋は閉じます',
   'mp.hostLostShort': 'ホストとの接続が切れています',
@@ -1183,6 +1187,18 @@ export const ja = {
   'mp.end.full': '部屋が満員です',
   'mp.end.notFound': '部屋が見つかりません',
   'mp.end.network': '部屋との接続が切れました',
+  // --- MP2: players in the field ---
+  'mp.dead': '力尽きた… 所持品はこの場に残る。あと {m} 分で本拠から復帰する',
+  'mp.deadAll': '全員が倒れた… 本拠で目を覚ますまで時間が進む',
+  'mp.remains': 'E: {name} の所持品を拾う',
+  'mp.remainsEmpty': '{name}（所持品なし）',
+  'mp.looted': '{name} の所持品を拾った',
+  'pin.here': 'ここ',
+  'pin.enemy': '敵',
+  'pin.rally': '集合',
+  'pin.supply': '物資',
+  'pin.label': '{name}: {kind}',
+  'pin.keys': 'G ここ／H 敵／J 集合／K 物資（地図の上でも）',
 } as const;
 
 export type TextKey = keyof typeof ja;

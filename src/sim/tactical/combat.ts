@@ -1,7 +1,8 @@
 // Close quarters and the aftermath: knife, collecting ears from bodies, fall damage, and the
 // provisional death / revival (05 replaces the revival with the colony rules).
 
-import type { Corpse, GameState, Zombie } from '../../core/types.ts';
+import type { Corpse, GameState, PlayerState, Zombie } from '../../core/types.ts';
+import type { TacticalMap } from '../../gen/index.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import type { SimContext } from '../system.ts';
@@ -109,22 +110,30 @@ function updateEars(state: GameState, ctx: SimContext): void {
 
 /** Falls: remember the highest point since leaving the ground, hurt on landing (spec §3.6). */
 function updateFall(state: GameState, area: TacticalArea, ctx: SimContext): void {
-  const p = state.player;
+  const amount = fallDamage(state.player, area.map);
+  if (amount > 0) hurtPlayer(state, ctx, amount, 'fall');
+}
+
+/**
+ * The fall bookkeeping of one body for this step: the damage of a hard landing (0 most of the
+ * time). MP2: a guest runs this on its own body and reports the damage (`peerFall`).
+ */
+export function fallDamage(p: PlayerState, map: TacticalMap): number {
   const aim = p.aim;
   const [x, y, z] = p.pos;
-  if (ladderAt(area.map, x, z, y)) {
+  if (ladderAt(map, x, z, y)) {
     aim.airPeak = null; // climbing is not falling
-    return;
+    return 0;
   }
-  const grounded = y - supportAt(area.map, x, z, y) < 0.05 && p.vel[1] === 0;
+  const grounded = y - supportAt(map, x, z, y) < 0.05 && p.vel[1] === 0;
   if (!grounded) {
     aim.airPeak = Math.max(aim.airPeak ?? y, y);
-    return;
+    return 0;
   }
-  if (aim.airPeak === null) return;
+  if (aim.airPeak === null) return 0;
   const drop = aim.airPeak - y;
   aim.airPeak = null;
-  if (drop > P.fallSafe) hurtPlayer(state, ctx, Math.round((drop - P.fallSafe) * P.fallDamagePerM), 'fall');
+  return drop > P.fallSafe ? Math.round((drop - P.fallSafe) * P.fallDamagePerM) : 0;
 }
 
 /** deadT stays at this value once the death screen is over, until the colony has revived the player (or the game is lost). */
@@ -159,8 +168,11 @@ function revive(state: GameState, area: TacticalArea, ctx: SimContext): void {
   ctx.emit({ type: 'playerRevived' });
 }
 
-/** Knife, ears, falls and death timers — after the player and the zombies have moved. */
-export function updateCombat(state: GameState, area: TacticalArea, ctx: SimContext): void {
+/**
+ * Knife, ears, falls and death timers — after the player and the zombies have moved. `remote`
+ * (MP2): another player's body, which that player's browser walks — its falls are reported from there.
+ */
+export function updateCombat(state: GameState, area: TacticalArea, ctx: SimContext, remote = false): void {
   const aim = state.player.aim;
   if (aim.hurtT > 0) aim.hurtT = Math.max(0, aim.hurtT - ctx.dt);
   if (isDead(state)) {
@@ -174,7 +186,7 @@ export function updateCombat(state: GameState, area: TacticalArea, ctx: SimConte
     }
     return;
   }
-  updateFall(state, area, ctx);
+  if (!remote) updateFall(state, area, ctx);
   if (isDead(state)) return;
   updateKnife(state, area, ctx);
   updateEars(state, ctx);

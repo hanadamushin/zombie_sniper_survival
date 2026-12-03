@@ -146,6 +146,7 @@ export interface GameState {
   mode: 'tactical' | 'command' | 'world' | 'menu';
   world: WorldState;
   player: PlayerState;
+  players?: Record<string, PlayerState>;   // MP2: マルチのホストだけ。部屋の id → 他のプレイヤーの体（自分は常に player）。一人用では無い
   tactical: TacticalState | null;     // 現在いるセルの作戦区域（保存時は差分のみ）
   colony: ColonyState;
   build: BuildState;                  // 本拠の建築物
@@ -189,7 +190,11 @@ export interface PlayerState {
   inv: Partial<Record<ResourceId, number>>;   // 所持（耳・弾・医薬品など）
   stats: { kills: number; headshots: number; shots: number; earsCollected: number };
   aim: AimState;   // 04 が追加（STATE_VERSION 3）: scopeT, 揺れ, 反動, off（視界のずれ [yaw, pitch]）, 息, ナイフ・耳回収・落下・死亡のタイマ
+  // MP2（マルチだけ。一人用では無い）: id・name（部屋の席）、warp（ホストの sim が体を動かした回数。参加者はそれより古い報告を捨てられる）、
+  // reviveAt（倒れたあと戻る絶対分）、away（通信が切れている参加者。ゾンビは相手にしない）
 }
+// MP2: TacticalState.remains?（倒れたプレイヤーの所持品 {id, pid, name, pos, yaw, inv}。仲間が E で拾う）、Zombie.pid?（追っているプレイヤーの id）、
+// Bullet.owner? / rewind?（撃った人の id と、当たり判定を何ステップ前のゾンビの位置で行うか）。PeerFrame（参加者の報告 1 ステップ分）。
 
 // W1: TacticalState.pickups?（地面の武器）/ arrows?（拾える矢）、ColonyState.rack?（武器棚）、WorldState.weaponsTaken?（武器の棚を調べた記録）。どれも省略可
 export interface TacticalState {
@@ -457,7 +462,7 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 - Playwright（`npm run e2e`、`e2e/`）: 起動 → 新規ゲーム → 速度・モード切替 → セーブ → リロードして続きから → エラーなし。射撃実装後に「1発撃つ」を足す
 - `npm run check` = 型検査 + lint + vitest。**各セッションは終了前に必ず通す**
 
-## 11. マルチプレイ（MP1: 通信の土台と部屋）
+## 11. マルチプレイ（MP1: 通信の土台と部屋、MP2: 同じ区域で戦う）
 
 一人用とは別のモード。一人用の道筋は変えず、マルチのときだけ `src/net/` の層が入る（`main.ts` の `dispatch` と `runFrame` の分岐、`net.active()` が偽なら一人用と同じ）。
 
@@ -479,5 +484,33 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 - **コマンドの行き先**: 参加者の `setMode` / `markSeen` は手元、共同体の操作（`GUEST_COMMANDS`）はホストへ送ってホストの sim が実行、移動・補給・速度など本人や全員にかかわるものは MP1 では断る（トースト）。マルチでは誰の `setSpeed` も断る（全員一致の仕組みは MP3）。ホストがメニューを開いても世界は止まらない
 - **セーブ**: マルチでは一人用のセーブ（オート含む）に一切書かない（MP4 が別のスロットを作る）
 - **描画**: 他のプレイヤーは `render/tactical/peers.ts`（人の形の箱＋名前の札。2＋札の数のドローコール、一人用では 0）
+- **MP2 の戦闘**（下の節）が入ってから、上の「参加者は見学」「`zombieKilled.by` を `-ホストid` に」は置き換わった
 - **開発**: `npm run rooms`（`server/wrangler.rooms.jsonc` で部屋だけを wrangler dev、8787 番）。`npm run dev` / `vite preview` は `/api` をそこへ通す。`?server=<origin>` で別の部屋サーバ、`?netDelay=<ms>` で往復の遅れを足して試せる。本番は `wrangler.jsonc` が静的配信と同じ Worker に部屋を載せる（`/api/*` だけ Worker が先に受ける）
+
+
+### MP2: 複数のプレイヤーが同じ区域で戦う
+
+```
+ 参加者のブラウザ（鏡）                         ホストの sim（GameState.players に参加者の体）
+ ┌──────────────────────────┐ input 20Hz（姿勢・E・ナイフ・warp） ┌──────────────────────────────────┐
+ │ 自分の体: updatePlayer        │──────────────────────────────▶│ syncPeers: 報告の姿勢・装備を体へ      │
+ │ 自分の銃: updateLoadout/Weapon │ shot（向き・vt）  gear（装填数の累計）│ peerShot: 弾を owner と rewind つきで │
+ │  弾は手元で飛ばして見せる       │──────────────────────────────▶│ ゾンビ: いちばん近い／見えている人を追う │
+ │ fallDamage → peerFall         │ cmd（pid つきで本人として実行）     │ 噛みつき・耳・E・ナイフ・死・復帰        │
+ │                              │◀──────────────────────────────│                                    │
+ │ SelfMsg を体へ（hp・所持・死…） │ self 10Hz（本人のイベントつき）     │ HostSession.sendSelf                 │
+ └──────────────────────────┘◀── snap（全員の姿勢・世界のイベント pid つき）──┘
+```
+
+- **状態の形**: `GameState.players?`（マルチのホストだけ）。`player` はいつも「このブラウザの人」。一人用のコードは `state.player` を読むので、ホストは参加者の分を動かすあいだ **`state.player` をその人に差し替える**（`sim/tactical/party.ts` の `asPlayer` / `ctxFor`。差し替え中に出たイベントには `pid` が付く）。`players` が無ければ（一人用）どの道筋も今までどおり
+- **イベントとコマンドの `pid`**: `GameEvent` と `Command` に `pid?` を足した（追加のみ）。`pid` 無し = このブラウザの人。`PERSONAL_EVENTS`（撃った・耳・被弾・死・装填・持ち替え・調べた・補給など）は `pid` が他人なら `EventBus.on/onAny` には届かず、`tap` だけが受ける（ホストの通信の層が本人へ送る）。`pid` 付きのコマンドはその人として実行（`sim/index.ts`）
+- **体と銃は参加者、世界はホスト**: 参加者は手元で歩き・狙い・撃ち・装填・持ち替える（遅れなし）。ホストの sim は報告を `PeerFrame`（`sim.tick` の 4 つ目の引数）で受け、姿勢と装備を体に写す。撃った弾は `shot` で送られ、ホストが `peerShot` コマンドとして弾を作る。当たり・耳・調べる・話す・ナイフ・噛みつき・死・復帰はホストの sim が決める
+- **遅れの補正**（`sim/tactical/rewind.ts`）: 他のプレイヤーがいるあいだ、ゾンビの位置を 32 ステップ分覚える。参加者の弾は「参加者の画面に映っていた時刻」（`vt` = ホストの時計で表した描画時刻）まで戻した位置のゾンビと当たり判定する（`rewind` = (今 − vt) × 60 × 速度 ステップ）
+- **弾数の突き合わせ**: 参加者は装填に使った弾・矢の **累計** を `gear` で送り、ホストはその差だけ体の所持から引いて、取り込んだ累計（ack）を `SelfMsg` で返す。参加者の手元の弾数 = ホストの値 −（自分の累計 − ack）。補給・拾う・復帰の配給はホスト側で増え、そのまま届く。武器の枠をホストの sim が変えたら（武器を拾う・作る・棚）版（rev）を上げて `SelfMsg` で渡し、参加者が同じ版になるまでその報告の武器は使わない
+- **強制移動**: 合流・区域の移動・復帰でホストが体を動かすと `warp` を上げる。参加者は `SelfMsg` の位置を取り、それより古い `warp` の報告（姿勢・弾）はホストが捨てる
+- **死（マルチ）**: 3 日飛ばしは使わない（`sim/colony/party.ts`）。倒れた人の所持品はその場に `remains` として残り（8 個まで）、仲間が E で拾える。120 分（ゲーム内、`BALANCE.multiplayer.reviveMinutes`）後に、本拠の区域なら本拠の中央、それ以外は道の入口に戻る。全員が倒れたら、共同体がいれば最後の人が戻る時刻まで時間を進めて全員が本拠で目を覚ます。共同体がいなければ敗北
+- **ゾンビの相手**: 追う相手は生きている参加者のうち最も近い人（いまの相手より `retarget`（0.6）倍以上近いときだけ乗り換える）。歩いているゾンビは見えている人のうち最も近い人に気づく。流れ場（chase flow field）は人ごとにキャッシュ
+- **ホストの送るもの**: スナップショットのプレイヤー姿勢は sim の体から（参加者の弾は `owner` 付き。本人は自分の弾を表示から外し、手元の弾を見せる）。世界のイベントは `pid` 付きで全員へ（ホスト自身の分は `pid = ホストの id`、ホストの `shotFired` は `peerShot` に）。本人あてのイベントは `SelfMsg`（10Hz、イベントがあれば即）。参加者は自分の `pid` のイベントから `pid` を外して受け取る（キルマーク・ヒットストップ・音が自分のものとして働く）
+- **ピン**（`BIN.pin`）: G ここ／H 敵／J 集合／K 物資。戦術画面では視線の先の地面、戦略地図ではカーソルの下（無ければ選んだ）セル。1 人 1 本、90 秒で消える。sim の状態ではない（通信の層が持つ）
+- **描画**: `render/tactical/peers.ts` が他のプレイヤーを人の形（脚・胴・腕・頭＋武器の種類ごとの長さの銃）で描き、倒れた人と `remains` は横たわる（所持品があれば荷物）。他人の銃声と閃光は `peerShot`（`render/tactical/effects.ts`、`audio`）。地面のピンは `render/tactical/pins.ts`（光の柱＋札）、地図のピンは `MapCanvas` の `pin` 印
 

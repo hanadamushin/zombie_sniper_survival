@@ -448,6 +448,8 @@ export const RENDER = {
     stone: 0xa9a7a0,
     wood: 0x8a6a48,
     blood: 0x6a1410,
+    /** MP2: another player's muzzle flash. */
+    flash: 0xffd890,
   },
 
   // --- the player's own shot (08): a faint streak behind the bullet, smoke at the muzzle, a small shake ---
@@ -472,5 +474,23 @@ export const RENDER = {
     tagFontPx: 30,
     tagScale: 0.045,
     tagLift: 0.35,
+    // MP2: the figure (parts in metres; see render/tactical/peers.ts)
+    skin: 0xd8b48c,
+    gun: 0x2a2a26,
+    bow: 0x6b4a2a,
+    pack: 0x6a5a3a,
+    /** A fallen player's body is drawn in its colour times this. */
+    deadShade: 0.45,
+    /** Length of the gun in the hands by weapon class (m). */
+    gunLength: { rifle: 1.1, shotgun: 0.95, pistol: 0.26, bow: 1.15 },
+  },
+  /** MP2: pins on the ground (render/tactical/pins.ts): a column of light, the label above it. */
+  pins: {
+    colors: { here: 0x7fd4ff, enemy: 0xff5a4a, rally: 0x8fd48a, supply: 0xffd54a },
+    height: 30,
+    width: 0.5,
+    opacity: 0.45,
+    tagFontPx: 30,
+    tagScale: 0.05,
   },
 } as const;

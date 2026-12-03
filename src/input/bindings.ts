@@ -28,6 +28,11 @@ export const KEYS = {
   weapon3: ['Digit6', 'Numpad6'],
   weaponNext: ['KeyX'],
   interact: ['KeyE'],
+  // MP2: pins (multiplayer only; on the ground where the view points, or on the strategic map's cell)
+  pinHere: ['KeyG'],
+  pinEnemy: ['KeyH'],
+  pinRally: ['KeyJ'],
+  pinSupply: ['KeyK'],
   resupply: ['KeyB'],
   toggleCommand: ['Tab'],
   toggleWorld: ['KeyM'],
@@ -49,6 +54,9 @@ export function actionForCode(code: string): Action | undefined {
 
 /** W1: loadout slots selected by the 4 / 5 / 6 keys (X: the next one, -1). */
 export const WEAPON_KEYS = { weapon1: 0, weapon2: 1, weapon3: 2, weaponNext: -1 } as const;
+
+/** MP2: the pin each key sets. */
+export const PIN_KEYS = { pinHere: 'here', pinEnemy: 'enemy', pinRally: 'rally', pinSupply: 'supply' } as const;
 
 /** Speeds selected by the 1 / 2 / 3 keys. */
 export const SPEED_KEYS = { speed1: 1, speed2: 3, speed3: 10 } as const;

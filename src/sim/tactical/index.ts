@@ -6,6 +6,7 @@
 // (movement, view ray), collision.ts (raycasts, height, nav tiles, spatial hash), weapon.ts (scope,
 // sway, trigger, reload), ballistics.ts (bullets), zombies.ts (spawning, AI, hit shapes, damage),
 // combat.ts (knife, ears, falls, death), health.ts (damage to the player), range.ts (debug firing range).
+// MP2: party.ts (several players), peers.ts (the other players' bodies and shots), rewind.ts (lag compensation).
 import { emptyInputFrame } from '../../core/types.ts';
 import type { System } from '../system.ts';
 import { ensureArea, walkAcross } from './area.ts';
@@ -14,6 +15,8 @@ import { updateCombat } from './combat.ts';
 import { checkInfection, isDead } from './health.ts';
 import { updatePlayer } from './player.ts';
 import { collectArrows, updateLoadout, weaponDef } from './loadout.ts';
+import { asPlayer, others, party } from './party.ts';
+import { peerCommands, syncPeers } from './peers.ts';
 import { lookScale, updateWeapon } from './weapon.ts';
 import { expireCorpses, updateZombies } from './zombies.ts';
 
@@ -21,6 +24,7 @@ const NO_CONTROLS = Object.freeze(emptyInputFrame());
 
 export const tacticalSystem: System = {
   id: 'tactical',
+  commands: peerCommands,
   // `resupply` (stock -> carried ammunition) is handled by the colony system (sim/colony/encounters.ts).
   step(state, ctx) {
     let area = ensureArea(state, ctx.grid);
@@ -30,18 +34,28 @@ export const tacticalSystem: System = {
     updatePlayer(state.player, area.map, dead ? NO_CONTROLS : ctx.input, ctx.dt, lookScale(state.player), weaponDef(state.player.weapon.id).moveMul);
     // 07c: stepped over the edge into the next cell -> that cell's area from here on.
     area = walkAcross(state, ctx.grid, ctx.emit) ?? area;
+    // MP2: the other players' bodies as their browsers report them (they walk and shoot there).
+    if (state.players) syncPeers(state, area, ctx);
     // 2. weapons: switching (W1), then scope, sway, trigger -> new bullets (and the noise of the shot)
     const live = dead ? { ...ctx, input: NO_CONTROLS } : ctx;
     updateLoadout(state, live);
     updateWeapon(state, live, area);
     if (!dead) collectArrows(state, ctx.emit);
+    if (state.players) {
+      for (const p of others(state)) if (!p.away && p.aim.deadT <= 0) asPlayer(state, p, ctx, (c) => collectArrows(state, c.emit));
+    }
     // 3. bullets  4. zombies  5. knife, ears, falls, death
     updateBullets(state, area, ctx);
     updateZombies(state, area, ctx);
     updateCombat(state, area, ctx);
+    if (state.players) {
+      const a = area;
+      for (const p of others(state)) if (!p.away) asPlayer(state, p, ctx, (c) => updateCombat(state, a, c, true));
+    }
   },
   minute(state, ctx) {
     expireCorpses(state);
-    checkInfection(state, ctx);
+    if (state.players) for (const p of party(state)) asPlayer(state, p, ctx, (c) => checkInfection(state, c));
+    else checkInfection(state, ctx);
   },
 };

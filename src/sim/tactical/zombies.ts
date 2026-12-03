@@ -12,7 +12,7 @@
 
 import { rand, randInt, randRange, stream, type RngState } from '../../core/rng.ts';
 import { addMinutes, isNight } from '../../core/time.ts';
-import type { GameState, StaticGrid, TacticalState, Zombie, ZombieKind } from '../../core/types.ts';
+import type { GameState, PlayerState, StaticGrid, TacticalState, Zombie, ZombieKind } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { RESEARCH } from '../../data/techs.ts';
 import { KILL, ZOMBIES, type ZombieDef } from '../../data/zombies.ts';
@@ -34,6 +34,8 @@ import { GROUND } from '../../gen/index.ts';
 import { hurtPlayer, isDead } from './health.ts';
 import { RANGE_SPOTS } from './range.ts';
 import { segmentCapsule, segmentSphere } from './shapes.ts';
+import { activeParty, ctxFor, nearestPlayerDist } from './party.ts';
+import { recordHistory } from './rewind.ts';
 
 const Z = BALANCE.zombie;
 const PRONE = ZOMBIES.crawler;
@@ -385,6 +387,7 @@ function startChase(state: GameState, area: TacticalArea, ctx: SimContext, z: Zo
   const p = state.player;
   z.state = 'chase';
   z.target = 'player';
+  if (p.id !== undefined) z.pid = p.id; // MP2: whom it is after
   z.lost = 0;
   z.goal[0] = p.pos[0];
   z.goal[1] = p.pos[2];
@@ -725,7 +728,7 @@ function toCorpse(state: GameState, z: Zombie): void {
   if (t.corpses.length > C.corpse.max) t.corpses.splice(0, t.corpses.length - C.corpse.max);
 }
 
-function updateOne(state: GameState, area: TacticalArea, ctx: SimContext, z: Zombie, dt: number, sense: boolean, night: boolean, perch: number, near1: boolean): void {
+function updateOne(state: GameState, area: TacticalArea, ctx: SimContext, z: Zombie, dt: number, sense: boolean, night: boolean, perch: number, near1: boolean, seen?: boolean): void {
   const map = area.map;
   const def = ZOMBIES[z.kind];
   const p = state.player;
@@ -748,7 +751,7 @@ function updateOne(state: GameState, area: TacticalArea, ctx: SimContext, z: Zom
     z.hp -= BUILD.wireDps * dt;
     if (z.hp <= 0) return killZombie(state, area, ctx, z, false, false, wire?.id ?? 0);
   }
-  const sees = sense ? seesPlayer(state, map, z) : false;
+  const sees = seen ?? (sense ? seesPlayer(state, map, z) : false);
   const pdx = p.pos[0] - z.pos[0];
   const pdz = p.pos[2] - z.pos[2];
   const pdist = Math.hypot(pdx, pdz);
@@ -952,7 +955,6 @@ export function hasCover(map: TacticalMap, x: number, z: number): boolean {
  * a spot with cover is preferred, so that they are met at close range rather than seen from afar.
  */
 function pickAnchor(state: GameState, map: TacticalMap, rng: RngState): [number, number] | null {
-  const p = state.player;
   const mid = map.size / 2;
   let open: [number, number] | null = null;
   for (let i = 0; i < 40; i++) {
@@ -970,7 +972,7 @@ function pickAnchor(state: GameState, map: TacticalMap, rng: RngState): [number,
     }
     const anyway = rand(rng) < Z.spawnOpenShare;
     if (!walkableAt(map, x, z)) continue;
-    if (Math.hypot(x - p.pos[0], z - p.pos[2]) < Z.spawnMinDist) continue;
+    if (nearestPlayerDist(state, x, z) < Z.spawnMinDist) continue;
     if (map.params.isHome && Math.hypot(x - mid, z - mid) < Z.homeKeepOut) continue;
     if (onRoad || anyway || hasCover(map, x, z)) return [x, z];
     open ??= [x, z];
@@ -979,14 +981,13 @@ function pickAnchor(state: GameState, map: TacticalMap, rng: RngState): [number,
 }
 
 function pickEdge(state: GameState, map: TacticalMap, rng: RngState): [number, number] | null {
-  const p = state.player;
   for (let i = 0; i < 30; i++) {
     const along = randRange(rng, 8, map.size - 8);
     const depth = randRange(rng, 6, 14);
     const side = randInt(rng, 0, 3);
     const x = side === 0 ? depth : side === 1 ? map.size - depth : along;
     const z = side === 2 ? depth : side === 3 ? map.size - depth : along;
-    if (walkableAt(map, x, z) && Math.hypot(x - p.pos[0], z - p.pos[2]) >= Z.edgeMinDist) return [x, z];
+    if (walkableAt(map, x, z) && nearestPlayerDist(state, x, z) >= Z.edgeMinDist) return [x, z];
   }
   return null;
 }
@@ -1074,7 +1075,6 @@ function indoorWeight(def: string): number {
 function spawnIndoor(state: GameState, area: TacticalArea, rng: RngState, kinds: Record<ZombieKind, number>): void {
   const t = state.tactical!;
   const map = area.map;
-  const p = state.player;
   const I = Z.indoor;
   let total = 0;
   for (const pl of map.placements) total += indoorWeight(pl.def);
@@ -1100,7 +1100,7 @@ function spawnIndoor(state: GameState, area: TacticalArea, rng: RngState, kinds:
       t.indoorLeft = Math.max(0, (t.indoorLeft ?? 0) - 1);
       continue;
     }
-    if (Math.hypot(cx - p.pos[0], cz - p.pos[2]) < I.playerClear + Math.max(pick.x1 - pick.x0, pick.z1 - pick.z0) / 2) continue;
+    if (nearestPlayerDist(state, cx, cz) < I.playerClear + Math.max(pick.x1 - pick.x0, pick.z1 - pick.z0) / 2) continue;
     if (map.params.isHome && Math.hypot(cx - map.size / 2, cz - map.size / 2) < Z.homeKeepOut) continue;
     const det = detailOf(pick);
     const rooms = det.rooms.filter((rm) => !rm.locked && (rm.wx1 - rm.wx0) > 1.6 && (rm.wz1 - rm.wz0) > 1.6);
@@ -1175,11 +1175,14 @@ export function updateZombies(state: GameState, area: TacticalArea, ctx: SimCont
   }
   else if (ctx.grid) spawn(state, area, ctx.grid, dt);
 
-  const p = state.player;
   const night = isNight(state.time.minute);
-  const perch = perchOf(state, area.map);
   overlay = area.map.params.isHome && !state.flags.range ? overlayOf(state, area.map.walk) : null;
   attackers.clear();
+  // MP2: with several players each zombie goes for one of them (pickTarget) and the rest of this
+  // loop runs with `state.player` set to that player. Single-player: always the player.
+  const self = state.player;
+  const field = state.players ? activeParty(state) : null;
+  perches.clear();
   const zombies = t.zombies;
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i]!;
@@ -1192,6 +1195,7 @@ export function updateZombies(state: GameState, area: TacticalArea, ctx: SimCont
       }
       continue;
     }
+    let p = field && field.length > 1 ? pickTarget(z, field) : field && field.length === 1 ? field[0]! : self;
     const dist = Math.hypot(z.pos[0] - p.pos[0], z.pos[2] - p.pos[2]);
     // 07c: far beyond what the player can make out they simply stand where they are
     // (unless they are after the player or raiding the base).
@@ -1200,9 +1204,81 @@ export function updateZombies(state: GameState, area: TacticalArea, ctx: SimCont
     const lod = z.dummy || z.state === 'chase' || z.state === 'attack' || dist < Z.lodMid ? 1 : dist < Z.lodFar ? 2 : 4;
     if ((step + z.id) % lod !== 0) continue;
     const sense = (step + z.id * 7) % Z.senseEvery < lod && dist < Z.viewDist * Z.nightView * Z.alertView + 5;
-    updateOne(state, area, ctx, z, dt * lod, sense, night, perch, lod === 1);
+    let seen: boolean | undefined;
+    if (field && field.length > 1 && sense && z.state !== 'chase' && z.state !== 'attack') {
+      // Not after anyone yet: whoever it sees first, the nearest of them.
+      let bestD = Infinity;
+      let best: PlayerState | null = null;
+      for (const o of field) {
+        const d = Math.hypot(z.pos[0] - o.pos[0], z.pos[2] - o.pos[2]);
+        if (d >= bestD) continue;
+        state.player = o;
+        if (seesPlayer(state, area.map, z)) {
+          bestD = d;
+          best = o;
+        }
+      }
+      state.player = self;
+      seen = best !== null;
+      if (best) p = best;
+    }
+    if (p === self) updateOne(state, area, ctx, z, dt * lod, sense, night, perchFor(state, area.map, p), lod === 1, seen);
+    else {
+      const c = ctxFor(state, ctx, p);
+      const perch = perchFor(state, area.map, p);
+      state.player = p;
+      updateOne(state, area, c, z, dt * lod, sense, night, perch, lod === 1, seen);
+      state.player = self;
+    }
+    if (field && (z.state === 'chase' || z.state === 'attack') && p.id !== undefined) z.pid = p.id;
     area.dynamic.set(z.id, z.pos[0], z.pos[2]);
   }
+  // MP2: where every zombie was, for the rewind of other players' shots (ballistics.ts).
+  if (state.players && Object.keys(state.players).length > 0) recordHistory(t);
+}
+
+/** Outside-stairs perch of each player this step (computed once per player). */
+const perches = new Map<PlayerState, number>();
+function perchFor(state: GameState, map: TacticalMap, p: PlayerState): number {
+  let v = perches.get(p);
+  if (v === undefined) {
+    const self = state.player;
+    state.player = p;
+    v = perchOf(state, map);
+    state.player = self;
+    perches.set(p, v);
+  }
+  return v;
+}
+
+/**
+ * MP2: the player a zombie goes for: the one it is after while that one is still in the field and
+ * not much farther than the nearest (BALANCE.multiplayer.retarget), otherwise the nearest.
+ */
+const RETARGET2 = BALANCE.multiplayer.retarget * BALANCE.multiplayer.retarget;
+function pickTarget(z: Zombie, field: readonly PlayerState[]): PlayerState {
+  // Squared distances: this runs for every zombie every step.
+  const zx = z.pos[0];
+  const zz = z.pos[2];
+  let near = field[0]!;
+  let nearD = Infinity;
+  let mine: PlayerState | null = null;
+  let mineD = Infinity;
+  const after = z.pid !== undefined && (z.state === 'chase' || z.state === 'attack');
+  for (const o of field) {
+    const dx = zx - o.pos[0];
+    const dz = zz - o.pos[2];
+    const d = dx * dx + dz * dz;
+    if (d < nearD) {
+      nearD = d;
+      near = o;
+    }
+    if (after && o.id === z.pid) {
+      mine = o;
+      mineD = d;
+    }
+  }
+  return mine && mine !== near && nearD > mineD * RETARGET2 ? mine : near;
 }
 
 /** Corpses rot away after BALANCE.combat.corpse.hours (their ears with them). Called once a game minute. */

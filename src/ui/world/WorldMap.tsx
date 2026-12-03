@@ -20,8 +20,15 @@ import { cellName, fmt, formatDuration, intelOf, knownCount, roughly, zBand, zBa
 import { LANDMARK_COLOR, MapCanvas, MARKER_COLOR, SUPPLY_COLOR, setSupplyGlyph, type MapFocus, type MapMarker } from './MapCanvas.tsx';
 import { allLandmarks } from '../../gen/real/landmarks.ts';
 import { legendGradient, lootColor, popColor, UNKNOWN, zColor } from './palette.ts';
+import type { Pin } from '../../net/index.ts';
 
 type ViewMode = 'z' | 'loot' | 'pop';
+
+/** MP2: the cell a pin key (G / H / J / K) marks on this map: the one under the cursor, else the selected one. */
+let pinCell: CellId | null = null;
+export function pinCellOnMap(): CellId | null {
+  return pinCell;
+}
 
 /** O1: what the map says of a hidden stash in (or, for the rumour, near) this cell. */
 function stashInfo(state: GameState, cell: CellId): string | null {
@@ -54,9 +61,11 @@ interface Props {
   state: GameState;
   grid: StaticGrid | null;
   actions: UiActions;
+  /** MP2: the party's pins. */
+  pins?: readonly Pin[];
 }
 
-export function WorldMap({ state, grid, actions }: Props) {
+export function WorldMap({ state, grid, actions, pins }: Props) {
   const [mode, setMode] = useState<ViewMode>('z');
   const [hover, setHover] = useState<CellId | null>(null);
   const [forecastOn, setForecast] = useState(false);
@@ -125,9 +134,12 @@ export function WorldMap({ state, grid, actions }: Props) {
   }
   if (selected !== null && selected !== here) markers.push({ cell: selected, kind: 'target' });
   if (travel) markers.push({ cell: travel.to, kind: 'target' });
+  // MP2: the party's pins (on the ground of an area or on a cell of this map: shown on the cell either way).
+  for (const p of pins ?? []) markers.push({ cell: p.cell, kind: 'pin', label: t('pin.label', { name: p.name, kind: t(`pin.${p.kind}` as TextKey) }) });
   markers.push({ cell: here, kind: 'player', label: hereLabel });
 
   const shown = hover ?? selected ?? here;
+  pinCell = hover ?? selected;
   const info = grid.cells[shown]!;
   const intel = intelOf(state, shown);
   const z = cells.Z[shown]!;

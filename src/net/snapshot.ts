@@ -125,7 +125,8 @@ export interface CorpseRec {
 
 export interface SurvivorRec { id: number; x: number; z: number }
 
-export interface BulletRec { pos: [number, number, number]; vel: [number, number, number]; dist: number }
+/** `owner`: room id of the player who fired it (0: a defender's or unknown). */
+export interface BulletRec { pos: [number, number, number]; vel: [number, number, number]; dist: number; owner: number }
 
 export interface Table<T> { changed: T[]; removed: number[] }
 
@@ -204,6 +205,8 @@ export interface EncodeOptions {
   events: GameEvent[];
   /** Refresh zombies far from every player this time (true every NET.farEvery-th snapshot). */
   farTurn: boolean;
+  /** Room id of the host (owner of its own bullets). */
+  hostId?: number;
 }
 
 export class SnapshotEncoder {
@@ -272,7 +275,7 @@ export class SnapshotEncoder {
     const bullets = t?.bullets ?? [];
     const nb = Math.min(255, bullets.length);
     w.u8(nb);
-    for (let i = 0; i < nb; i++) writeBullet(w, bullets[i]!);
+    for (let i = 0; i < nb; i++) writeBullet(w, bullets[i]!, o.hostId ?? 0);
 
     if (o.events.length) {
       const text = new TextEncoder().encode(JSON.stringify(o.events));
@@ -357,7 +360,7 @@ function readCorpse(r: Reader, id: number): CorpseRec {
   return { id, x, y, z, yaw, kind: KINDS[f & 3] ?? 'walker', headshot: (f & 4) !== 0, crippled: (f & 8) !== 0, ears };
 }
 
-function writeBullet(w: Writer, b: Bullet): void {
+function writeBullet(w: Writer, b: Bullet, hostId: number): void {
   w.f32(b.pos[0]);
   w.f32(b.pos[1]);
   w.f32(b.pos[2]);
@@ -365,6 +368,7 @@ function writeBullet(w: Writer, b: Bullet): void {
   w.f32(b.vel[1]);
   w.f32(b.vel[2]);
   w.u16(Math.min(65535, Math.round(b.dist)));
+  w.u8(b.owner ?? hostId);
 }
 
 function readTable<T>(r: Reader, rec: (r: Reader, id: number) => T): Table<T> {
@@ -396,7 +400,7 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot {
   const survivors = readTable(r, (rr, id) => ({ id, x: dx(rr.u16()), z: dx(rr.u16()) }));
   const bullets: BulletRec[] = [];
   const nb = r.u8();
-  for (let i = 0; i < nb; i++) bullets.push({ pos: [r.f32(), r.f32(), r.f32()], vel: [r.f32(), r.f32(), r.f32()], dist: r.u16() });
+  for (let i = 0; i < nb; i++) bullets.push({ pos: [r.f32(), r.f32(), r.f32()], vel: [r.f32(), r.f32(), r.f32()], dist: r.u16(), owner: r.u8() });
   const ne = r.u32();
   const events = ne ? (JSON.parse(new TextDecoder().decode(r.bytes(ne))) as GameEvent[]) : [];
   return { seq, hostTime, full, time, cell, mapSeed, players, zombies, corpses, survivors, bullets, events };
@@ -409,11 +413,13 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot {
 export interface GuestInput {
   pose: PeerPose;
   input: InputFrame;
+  /** MP2: the body's `warp` the guest has taken over (PlayerState.warp). */
+  warp: number;
 }
 
 const BUTTONS = ['fire', 'scope', 'holdBreath', 'sprint', 'reload', 'knife', 'interact', 'interactHeld'] as const;
 
-export function encodeInput(pose: PeerPose, input: InputFrame): Uint8Array {
+export function encodeInput(pose: PeerPose, input: InputFrame, warp = 0): Uint8Array {
   const w = new Writer();
   w.u8(0); // route: the room writes the sender's id here
   w.u8(BIN.input);
@@ -431,6 +437,7 @@ export function encodeInput(pose: PeerPose, input: InputFrame): Uint8Array {
   w.i8(input.zoomDelta);
   w.i8(input.zeroDelta);
   w.i8(input.weaponSlot ?? -1);
+  w.u32(warp);
   return w.done();
 }
 
@@ -450,11 +457,12 @@ export function decodeInput(bytes: Uint8Array): { from: number } & GuestInput {
   const zoomDelta = r.i8();
   const zeroDelta = r.i8();
   const slot = r.i8();
+  const warp = r.left >= 4 ? r.u32() : 0;
   const input: InputFrame = {
     moveX, moveZ, lookDX, lookDY,
     fire: (b & 1) !== 0, scope: (b & 2) !== 0, holdBreath: (b & 4) !== 0, sprint: (b & 8) !== 0,
     reload: (b & 16) !== 0, knife: (b & 32) !== 0, interact: (b & 64) !== 0, interactHeld: (b & 128) !== 0,
     stance: st ? (STANCES[st - 1] ?? null) : null, zoomDelta, zeroDelta, weaponSlot: slot < 0 ? null : slot,
   };
-  return { from, pose, input };
+  return { from, pose, input, warp };
 }

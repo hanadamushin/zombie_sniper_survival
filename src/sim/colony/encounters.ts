@@ -90,13 +90,13 @@ export function ensureHideouts(state: GameState): void {
 
 export interface Interaction {
   /** O1: `read` a clue at a landmark, `boat` across to Hashima and back. W1: `weapon` pick up a weapon from the ground. */
-  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon';
+  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon' | 'remains';
   /** Search point id; -1 when talking to someone camping in the open. */
   spot: number;
   dist: number;
   /** Index into tactical.hideouts for 'talk'. */
   hide?: number;
-  /** Index into tactical.pickups for 'weapon'. */
+  /** Index into tactical.pickups for 'weapon', into tactical.remains for 'remains' (MP2). */
   pick?: number;
 }
 
@@ -128,6 +128,9 @@ export function interactionAt(state: GameState): Interaction | null {
   // W1: a weapon on the ground goes before a shelf at the same distance.
   const gun = pickupInReach(state);
   if (gun && (!best || gun.dist <= (best as Interaction).dist + 0.5)) best = { kind: 'weapon', spot: -1, dist: gun.dist, pick: gun.index };
+  // MP2: a fallen player's pack goes before everything else at the same distance.
+  const pack = remainsInReach(state);
+  if (pack && (!best || pack.dist <= (best as Interaction).dist + 0.5)) best = { kind: 'remains', spot: -1, dist: pack.dist, pick: pack.index };
   // O1: a clue board, or the boat at a landing, when nothing nearer.
   const found = best as Interaction | null;
   if (!found) {
@@ -172,6 +175,10 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
   if (at.kind === 'read') {
     const clue = clueInReach(state);
     if (clue) readClue(c, clue);
+    return;
+  }
+  if (at.kind === 'remains') {
+    lootRemains(c, at.pick!);
     return;
   }
   if (at.kind === 'weapon') {
@@ -245,7 +252,49 @@ export function updateEncounters(state: GameState, ctx: SimContext): void {
   }
   ensureHideouts(state);
   eliteHideouts(state);
-  if (ctx.input.interact && state.mode === 'tactical' && state.player.aim.deadT <= 0) interact(ctxNow(state, ctx.grid, ctx.emit), ctx.grid);
+  if (state.mode === 'tactical') interactStep(state, ctx);
+}
+
+/** E pressed by state.player this step (MP2: also run as each other player, whose view the host does not know). */
+export function interactStep(state: GameState, ctx: SimContext): void {
+  if (!state.tactical || state.flags.range) return;
+  if (ctx.input.interact && state.player.aim.deadT <= 0) interact(ctxNow(state, ctx.grid, ctx.emit), ctx.grid);
+}
+
+/** MP2: the nearest fallen player's pack within reach of state.player (index into tactical.remains). */
+export function remainsInReach(state: GameState): { index: number; dist: number } | null {
+  const list = state.tactical?.remains;
+  if (!list || list.length === 0) return null;
+  const p = state.player.pos;
+  let best: { index: number; dist: number } | null = null;
+  list.forEach((r, index) => {
+    if (Object.keys(r.inv).length === 0 || Math.abs(r.pos[1] - p[1]) > 2) return;
+    const dist = Math.hypot(r.pos[0] - p[0], r.pos[2] - p[2]);
+    if (dist <= N.reach && (!best || dist < best.dist)) best = { index, dist };
+  });
+  return best;
+}
+
+/** MP2: take what a fallen player carried (rounds up to the carry limit; the rest stays in the pack). */
+export function lootRemains(c: ColonyCtx, index: number): void {
+  const { state } = c;
+  const r = state.tactical?.remains?.[index];
+  if (!r) return;
+  const p = state.player;
+  const got: Partial<Record<ResourceId, number>> = {};
+  for (const res of Object.keys(r.inv) as ResourceId[]) {
+    const n = r.inv[res] ?? 0;
+    const take = res === 'ammo' ? Math.max(0, Math.min(n, BALANCE.player.maxAmmo - (p.inv.ammo ?? 0))) : n;
+    if (take > 0) {
+      p.inv[res] = (p.inv[res] ?? 0) + take;
+      got[res] = take;
+    }
+    if (n - take > 0) r.inv[res] = n - take;
+    else delete r.inv[res];
+  }
+  const text = itemsParam(got);
+  logEntry(c, 'search', 'log.mpLooted', { name: r.name, items: text });
+  c.emit({ type: 'remainsLooted', owner: r.name, items: text });
 }
 
 /** Back at the base: everything carried except ammunition goes into the stores (ears are income). */

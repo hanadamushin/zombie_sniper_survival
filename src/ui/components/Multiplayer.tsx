@@ -134,6 +134,14 @@ export function MpStatus({ net, actions, mode }: { net: NetView; actions: MpActi
         <span>{t(net.role === 'host' ? 'mp.roleHost' : 'mp.roleGuest')}</span>
         {net.link === 'reconnecting' && <span class="warn">{t('mp.reconnecting')}</span>}
       </div>
+      {net.phase === 'playing' && (mode === 'tactical' || mode === 'world') && (
+        <div class="mp-pins" data-testid="mp-pins">
+          <span class="hint">{t('pin.keys')}</span>
+          {net.pins.map((p) => (
+            <span key={p.from} class={`pin pin-${p.kind}`} data-testid="mp-pin">{t('pin.label', { name: p.name, kind: t(`pin.${p.kind}` as TextKey) })}</span>
+          ))}
+        </div>
+      )}
       {net.hostLostUntil !== null && net.phase !== 'ended' && (
         <div class="mp-banner" data-testid="mp-host-lost">{t('mp.hostLost', { s: left })}</div>
       )}

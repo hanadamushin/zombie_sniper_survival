@@ -11,6 +11,7 @@ import type { GameState, StaticGrid } from '../../core/types.ts';
 import { t } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
 import { WorldMap } from '../world/WorldMap.tsx';
+import type { Pin } from '../../net/index.ts';
 import { BuildGround, NO_TOOL, type BuildTool } from '../command/build.tsx';
 import { CommandPanel } from '../command/CommandPanel.tsx';
 import { endingStats } from '../../sim/research/victory.ts';
@@ -26,6 +27,8 @@ interface ModeProps {
   actions: UiActions;
   /** Static map (null until loaded). */
   grid: StaticGrid | null;
+  /** MP2: the party's pins (multiplayer only). */
+  pins?: readonly Pin[];
 }
 
 /** Shown while the operation area of the current cell is being generated. */
@@ -120,10 +123,10 @@ export function EndingOverlay({ state, actions }: ModeProps) {
   );
 }
 
-export function WorldLayer({ state, actions, grid }: ModeProps) {
+export function WorldLayer({ state, actions, grid, pins }: ModeProps) {
   return (
     <>
-      <WorldMap state={state} grid={grid} actions={actions} />
+      <WorldMap state={state} grid={grid} actions={actions} pins={pins} />
       <Toasts />
     </>
   );

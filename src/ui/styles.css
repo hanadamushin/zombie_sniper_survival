@@ -986,3 +986,16 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .mp-ended-overlay { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(8, 9, 6, 0.6); pointer-events: auto; }
 .mp-ended-box { display: flex; flex-direction: column; gap: var(--s3); width: min(100% - 32px, 380px); padding: var(--s4); border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--ink-1); text-align: center; }
 .mp-ended-box p { margin: 0; color: var(--paper); }
+/* MP2: the pin keys and the party's pins, above the room status line */
+.mp-pins {
+  position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); z-index: 6;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; max-width: calc(100% - 16px);
+  font-size: var(--fs-xs); color: var(--paper-dim); pointer-events: none;
+}
+.mp-pins .hint { opacity: 0.8; }
+.mp-pins .pin { padding: 1px 6px; border-radius: var(--r1); background: rgba(16, 18, 13, 0.72); border: 1px solid var(--line); }
+.mp-pins .pin-here { color: #7fd4ff; }
+.mp-pins .pin-enemy { color: #ff7a6a; }
+.mp-pins .pin-rally { color: #8fd48a; }
+.mp-pins .pin-supply { color: #ffd54a; }
+.game-ui[data-scoped='true'] .mp-pins { display: none; }
