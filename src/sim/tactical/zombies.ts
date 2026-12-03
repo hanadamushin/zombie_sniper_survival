@@ -1195,7 +1195,7 @@ export function updateZombies(state: GameState, area: TacticalArea, ctx: SimCont
       }
       continue;
     }
-    let p = field && field.length > 0 ? pickTarget(z, field) : self;
+    let p = field && field.length > 1 ? pickTarget(z, field) : field && field.length === 1 ? field[0]! : self;
     const dist = Math.hypot(z.pos[0] - p.pos[0], z.pos[2] - p.pos[2]);
     // 07c: far beyond what the player can make out they simply stand where they are
     // (unless they are after the player or raiding the base).
@@ -1255,23 +1255,30 @@ function perchFor(state: GameState, map: TacticalMap, p: PlayerState): number {
  * MP2: the player a zombie goes for: the one it is after while that one is still in the field and
  * not much farther than the nearest (BALANCE.multiplayer.retarget), otherwise the nearest.
  */
+const RETARGET2 = BALANCE.multiplayer.retarget * BALANCE.multiplayer.retarget;
 function pickTarget(z: Zombie, field: readonly PlayerState[]): PlayerState {
+  // Squared distances: this runs for every zombie every step.
+  const zx = z.pos[0];
+  const zz = z.pos[2];
   let near = field[0]!;
   let nearD = Infinity;
+  let mine: PlayerState | null = null;
+  let mineD = Infinity;
+  const after = z.pid !== undefined && (z.state === 'chase' || z.state === 'attack');
   for (const o of field) {
-    const d = Math.hypot(z.pos[0] - o.pos[0], z.pos[2] - o.pos[2]);
+    const dx = zx - o.pos[0];
+    const dz = zz - o.pos[2];
+    const d = dx * dx + dz * dz;
     if (d < nearD) {
       nearD = d;
       near = o;
     }
-  }
-  if (z.pid !== undefined && (z.state === 'chase' || z.state === 'attack') && near.id !== z.pid) {
-    for (const o of field) {
-      if (o.id !== z.pid) continue;
-      if (nearD > Math.hypot(z.pos[0] - o.pos[0], z.pos[2] - o.pos[2]) * BALANCE.multiplayer.retarget) return o;
+    if (after && o.id === z.pid) {
+      mine = o;
+      mineD = d;
     }
   }
-  return near;
+  return mine && mine !== near && nearD > mineD * RETARGET2 ? mine : near;
 }
 
 /** Corpses rot away after BALANCE.combat.corpse.hours (their ears with them). Called once a game minute. */
