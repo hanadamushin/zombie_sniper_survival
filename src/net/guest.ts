@@ -1,25 +1,32 @@
-// A guest's side of a multiplayer game (MP1). The guest does not run the world: it keeps a mirror
-// GameState built from the host's keyframes and slow-state messages, and moves the zombies,
+// A guest's side of a multiplayer game (MP1, MP2). The guest does not run the world: it keeps a
+// mirror GameState built from the host's keyframes and slow-state messages, and moves the zombies,
 // corpses, survivors, bullets and other players of that mirror from the host's snapshots, drawn
 // NET.interpDelayMs behind the host's clock so that motion is interpolated between two records.
 // The guest's own body walks locally on its own copy of the map (the same seed gives the same
-// terrain and buildings) and is reported to the host. MP1: the guest only watches and walks;
-// MP2 lets it fight.
+// terrain and buildings) and is reported to the host. MP2: the guest also aims, fires, reloads and
+// switches weapons locally (the feel of the gun stays without delay); its shots go to the host,
+// whose sim hit-tests them against where the zombies were in the guest's picture. Everything else
+// about the body (health, pack, death, revival, the knife, E) is the host's: a SelfMsg brings it.
 
 import type { Command } from '../core/commands.ts';
 import type { EventBus, GameEvent } from '../core/events.ts';
-import { continuationFrame, createInitialState, type Bullet, type Corpse, type GameState, type InputFrame, type Zombie } from '../core/types.ts';
+import { continuationFrame, createInitialState, emptyInputFrame, type Bullet, type Corpse, type GameState, type InputFrame, type Zombie } from '../core/types.ts';
 import { BALANCE } from '../data/balance.ts';
 import { NET } from '../data/net.ts';
+import type { SimContext } from '../sim/system.ts';
 import { mapOf } from '../sim/tactical/area.ts';
+import { raycastWorld } from '../sim/tactical/collision.ts';
+import { fallDamage } from '../sim/tactical/combat.ts';
+import { updateLoadout, weaponDef } from '../sim/tactical/loadout.ts';
 import { updatePlayer } from '../sim/tactical/player.ts';
-import { lookScale } from '../sim/tactical/weapon.ts';
-import { BIN } from './protocol.ts';
-import { poseOf } from './host.ts';
+import { lookScale, updateWeapon } from '../sim/tactical/weapon.ts';
+import { BIN, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
+import { jsonFrame, poseOf } from './host.ts';
 import { decodeSnapshot, encodeInput, WALK_PERIOD, Writer, type BulletRec, type PeerPose, type Snapshot, type ZombieRec } from './snapshot.ts';
 import { decodeState, StateAssembler, type StatePayload } from './sync.ts';
 
 const FIXED = BALANCE.time.fixedStep;
+const NO_CONTROLS = Object.freeze(emptyInputFrame());
 
 /** Commands a guest applies to its own mirror (its view, its tutorial notes); everything else goes to the host. */
 export const LOCAL_COMMANDS: ReadonlySet<string> = new Set(['setMode', 'markSeen']);
@@ -85,6 +92,8 @@ export interface GuestDeps {
   /** A keyframe arrived: this mirror is now the game to show (main.start). */
   world(mirror: GameState): void;
   events: EventBus;
+  /** A pin arrived (MP2). */
+  pin?(pin: PinMsg): void;
 }
 
 export class GuestSession {
@@ -99,6 +108,17 @@ export class GuestSession {
   private survivors = new Map<number, Track>();
   private peers = new Map<number, { track: Track; pose: PeerPose }>();
   private bullets: { rec: BulletRec; t: number }[] = [];
+  /** MP2: the guest's own bullets, flying in its own picture until they hit something static. */
+  private own: { b: Bullet; t: number; stop: number }[] = [];
+  /** MP2: rounds / arrows loaded on this page since it joined; the weapons' version; the body's warp. */
+  private spent = 0;
+  private spentArrows = 0;
+  private rev = 0;
+  private warp = 0;
+  private gearKey = '';
+  private gearT = 0;
+  private latch = { knife: false, interact: false };
+  private localEvents: GameEvent[] = [];
   private pending: { t: number; e: GameEvent }[] = [];
   private offsets: number[] = [];
   private offset = 0;
@@ -109,7 +129,7 @@ export class GuestSession {
   private lastSeq = -1;
   private stopped = false;
   /** Latest snapshot facts (status line, e2e). */
-  readonly stats = { snaps: 0, keys: 0, metas: 0, rtt: NaN, lastSnapAt: 0, cell: -1, hostSpeed: 1 };
+  readonly stats = { snaps: 0, keys: 0, metas: 0, rtt: NaN, lastSnapAt: 0, cell: -1, hostSpeed: 1, selfs: 0, shots: 0 };
   /** The host's own body (and the other guests'): drawn. */
   readonly bodies: { pose: PeerPose; name: string }[] = [];
   names = new Map<number, string>();
@@ -136,6 +156,12 @@ export class GuestSession {
       if (!whole) return;
       const decoded = decodeState(whole);
       this.chain = this.chain.then(async () => this.applyState(await decoded)).catch((err: unknown) => console.warn('[net] bad state', err));
+    } else if (kind === BIN.self) {
+      const m = parseJson<SelfMsg>(bytes);
+      if (m) this.applySelf(m);
+    } else if (kind === BIN.pin) {
+      const m = parseJson<PinMsg>(bytes);
+      if (m && m.from !== this.deps.selfId()) this.deps.pin?.(m);
     } else if (kind === BIN.pong) {
       const t = new DataView(bytes.buffer, bytes.byteOffset + 2, 8).getFloat64(0);
       this.stats.rtt = performance.now() - t;
@@ -144,11 +170,69 @@ export class GuestSession {
 
   /** A command from the UI or the input layer of the guest. */
   command(cmd: Command): void {
-    const text = new TextEncoder().encode(JSON.stringify(cmd));
-    const out = new Uint8Array(text.length + 2);
-    out[1] = BIN.command;
-    out.set(text, 2);
-    this.deps.send(out);
+    this.deps.send(jsonFrame(0, BIN.command, cmd));
+  }
+
+  /** A pin of this player's (MP2): to the host, which passes it on. */
+  pin(pin: PinMsg): void {
+    this.deps.send(jsonFrame(0, BIN.pin, pin));
+  }
+
+  /** An event of the host's world as this guest sees it: its own (pid = its id) lose the tag. */
+  private emit(e: GameEvent): void {
+    const self = this.deps.selfId();
+    if (e.pid === self) {
+      if (e.type === 'peerShot') return; // the guest fired it: shown and heard already
+      const { pid: _pid, ...own } = e;
+      this.deps.events.emit(own as GameEvent);
+    } else this.deps.events.emit(e);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // MP2: the guest's body as the host's sim keeps it
+  // -------------------------------------------------------------------------------------------
+
+  private applySelf(msg: SelfMsg): void {
+    const m = this.mirror;
+    if (this.stopped || !m) return;
+    this.stats.selfs++;
+    const me = m.player;
+    me.hp = msg.hp;
+    me.inv = { ...(msg.inv as GameState['player']['inv']) };
+    // Rounds the guest has loaded since the host counted are not in the host's figure yet.
+    me.inv.ammo = Math.max(0, (msg.inv.ammo ?? 0) - Math.max(0, this.spent - msg.ack));
+    me.stats = { ...msg.stats };
+    me.aim.deadT = msg.deadT;
+    me.aim.interactT = msg.interactT;
+    me.aim.interactId = msg.interactId;
+    // Timers that count down here too: a fresher (larger) value means something happened.
+    if (msg.hurtT > me.aim.hurtT + 0.05) me.aim.hurtT = msg.hurtT;
+    if (msg.knifeT > me.aim.knifeT + 0.05) me.aim.knifeT = msg.knifeT;
+    me.infectedUntil = msg.infectedUntil;
+    if (msg.reviveAt !== undefined) me.reviveAt = msg.reviveAt;
+    else delete me.reviveAt;
+    if (msg.cell >= 0) me.cell = msg.cell;
+    if (msg.warp > this.warp) {
+      this.warp = msg.warp;
+      me.warp = msg.warp;
+      if (msg.pos) {
+        me.pos = [msg.pos[0], msg.pos[1], msg.pos[2]];
+        me.vel = [0, 0, 0];
+        me.yaw = msg.yaw ?? me.yaw;
+        me.aim.airPeak = null;
+        if (msg.deadT <= 0) me.stance = 'stand';
+      }
+    }
+    if (msg.rev > this.rev && msg.weapon && msg.loadout) {
+      this.rev = msg.rev;
+      me.weapon = { ...msg.weapon, boltT: 0, reloadT: 0 };
+      me.loadout = { ...msg.loadout, slots: msg.loadout.slots.map((x) => (x ? { ...x } : null)), switchT: 0, next: null };
+    }
+    me.loadout.arrows = Math.max(0, msg.arrows - Math.max(0, this.spentArrows - msg.ackArrows));
+    if (msg.ev.length) {
+      for (const e of msg.ev as GameEvent[]) this.emit(e);
+      this.deps.events.flush();
+    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -170,9 +254,16 @@ export class GuestSession {
     const s = p.state as GameState;
     const prev = this.mirror;
     const host = s.player;
+    // MP2: the guest's own body as the host's sim has it; the others are drawn from the snapshots.
+    const mine = s.players?.[String(this.deps.selfId())];
+    delete s.players;
     const sameArea = prev?.tactical && s.tactical && prev.tactical.cell === s.tactical.cell && prev.tactical.mapSeed === s.tactical.mapSeed;
     if (prev && sameArea) {
       s.player = prev.player;
+    } else if (mine && s.tactical && mine.cell === s.tactical.cell) {
+      s.player = mine;
+      this.warp = Math.max(this.warp, mine.warp ?? 0);
+      this.own = [];
     } else {
       // A fresh body beside the host's.
       const me = JSON.parse(JSON.stringify(host)) as GameState['player'];
@@ -189,6 +280,21 @@ export class GuestSession {
       me.infectedUntil = null;
       me.aim = fresh.aim;
       me.stance = 'stand';
+      if (mine) {
+        // Not placed in this area by the host's sim yet: its pack and weapons are the sim's all the same.
+        me.inv = mine.inv;
+        me.weapon = mine.weapon;
+        me.loadout = mine.loadout;
+        me.stats = mine.stats;
+        me.hp = mine.hp;
+      } else {
+        me.inv = fresh.inv;
+        me.weapon = fresh.weapon;
+        me.loadout = fresh.loadout;
+        me.stats = fresh.stats;
+      }
+      delete me.reviveAt;
+      me.id = this.deps.selfId();
       s.player = me;
     }
     s.player.cell = host.cell;
@@ -309,8 +415,11 @@ export class GuestSession {
     for (const s of sn.survivors.changed) this.survivors.set(s.id, push(this.survivors.get(s.id), sn.hostTime, [s.x, s.z], interval));
     for (const id of sn.survivors.removed) this.survivors.delete(id);
 
-    this.bullets = sn.bullets.map((rec) => ({ rec, t: sn.hostTime }));
-    for (const e of sn.events) this.pending.push({ t: sn.hostTime, e });
+    this.bullets = sn.bullets.filter((b) => b.owner !== selfId).map((rec) => ({ rec, t: sn.hostTime }));
+    for (const e of sn.events) {
+      if (e.pid === selfId && e.type === 'peerShot') continue;
+      this.pending.push({ t: sn.hostTime, e });
+    }
   }
 
   /** Host time the guest draws now. */
@@ -331,17 +440,35 @@ export class GuestSession {
     // --- own body: the same walking as the single-player game, on the local copy of the map ---
     this.look.dx += input.lookDX;
     this.look.dy += input.lookDY;
+    const me = m.player;
+    // E and the knife act on the host: a press between two reports is kept for the next one.
+    this.latch.knife ||= input.knife;
+    this.latch.interact ||= input.interact;
     if (map && m.mode === 'tactical' && !m.world.travel) {
       this.acc = Math.min(this.acc + realDt, FIXED * 8);
       let first = true;
       while (this.acc >= FIXED) {
         this.acc -= FIXED;
-        updatePlayer(m.player, map, first ? input : continuationFrame(input), FIXED, lookScale(m.player));
-        const p = m.player.pos;
+        const dead = me.aim.deadT > 0 || me.hp <= 0;
+        const step = dead ? NO_CONTROLS : first ? input : continuationFrame(input);
+        updatePlayer(me, map, step, FIXED, lookScale(me), weaponDef(me.weapon.id).moveMul);
+        const p = me.pos;
         p[0] = Math.max(1, Math.min(map.size - 1, p[0]));
         p[2] = Math.max(1, Math.min(map.size - 1, p[2]));
+        if (!dead) {
+          const fall = fallDamage(me, map);
+          if (fall > 0) this.command({ type: 'peerFall', amount: fall });
+          this.weaponStep(m, step);
+        }
+        if (me.aim.hurtT > 0) me.aim.hurtT = Math.max(0, me.aim.hurtT - FIXED);
+        if (me.aim.knifeT > 0) me.aim.knifeT = Math.max(0, me.aim.knifeT - FIXED);
         if (first) consumed();
         first = false;
+      }
+      if (this.localEvents.length) {
+        for (const e of this.localEvents) this.deps.events.emit(e);
+        this.localEvents.length = 0;
+        this.deps.events.flush();
       }
     } else consumed();
 
@@ -385,9 +512,18 @@ export class GuestSession {
         s.pos[1] = sv[1]!;
       }
     }
-    // --- bullets: straight on from their last record ---
+    // --- bullets: straight on from their last record; the guest's own from its own copy ---
     if (m.tactical) {
       const list: Bullet[] = [];
+      const nowS = performance.now();
+      this.own = this.own.filter((o) => {
+        const dt = (nowS - o.t) / 1000;
+        const b = o.b;
+        const speed = Math.hypot(b.vel[0], b.vel[1], b.vel[2]);
+        if (dt > NET.ownBulletSeconds || speed * dt > o.stop) return false;
+        list.push({ ...b, pos: [b.pos[0] + b.vel[0] * dt, b.pos[1] + b.vel[1] * dt - 0.5 * b.gravity * dt * dt, b.pos[2] + b.vel[2] * dt], dist: speed * dt });
+        return true;
+      });
       for (const b of this.bullets) {
         const dt = (rt - b.t) / 1000;
         if (dt > 0.25) continue;
@@ -410,7 +546,7 @@ export class GuestSession {
     // --- events, when the picture reaches them ---
     if (this.pending.length) {
       let n = 0;
-      while (n < this.pending.length && this.pending[n]!.t <= rt) this.deps.events.emit(this.pending[n++]!.e);
+      while (n < this.pending.length && this.pending[n]!.t <= rt) this.emit(this.pending[n++]!.e);
       if (n) {
         this.pending.splice(0, n);
         this.deps.events.flush();
@@ -424,7 +560,11 @@ export class GuestSession {
       this.sendT = now;
       const frame: InputFrame = { ...input, lookDX: this.look.dx, lookDY: this.look.dy };
       this.look.dx = this.look.dy = 0;
-      this.deps.send(encodeInput(poseOf(this.deps.selfId(), m), frame));
+      frame.knife = this.latch.knife;
+      frame.interact = this.latch.interact;
+      this.latch.knife = this.latch.interact = false;
+      this.deps.send(encodeInput(poseOf(this.deps.selfId(), me), frame, this.warp));
+      this.sendGear(m, now);
     }
     if (now - this.pingT >= NET.pingSeconds * 1000) {
       this.pingT = now;
@@ -437,6 +577,61 @@ export class GuestSession {
     return Math.min(1, this.acc / FIXED);
   }
 
+  /**
+   * One fixed step of the guest's own weapons (the same code as the host's sim, on the mirror): new
+   * bullets become a ShotMsg; the rounds loaded are counted for the host.
+   */
+  private weaponStep(m: GameState, input: InputFrame): void {
+    const t = m.tactical;
+    if (!t) return;
+    const me = m.player;
+    const ctx: SimContext = { dt: FIXED, input, emit: (e) => void this.localEvents.push(e), prevEvents: [], grid: null, warn: (msg) => console.warn(msg) };
+    const ammo0 = me.inv.ammo ?? 0;
+    const arrows0 = me.loadout.arrows;
+    const shown = t.bullets;
+    t.bullets = [];
+    updateLoadout(m, ctx);
+    updateWeapon(m, ctx); // no area: the noise of the shot is made on the host
+    const fresh = t.bullets;
+    t.bullets = shown;
+    this.spent += Math.max(0, ammo0 - (me.inv.ammo ?? 0));
+    this.spentArrows += Math.max(0, arrows0 - me.loadout.arrows);
+    if (fresh.length === 0) return;
+    const map = mapOf(m);
+    const now = performance.now();
+    const dirs: [number, number, number][] = [];
+    for (const b of fresh) {
+      const v = Math.hypot(b.vel[0], b.vel[1], b.vel[2]) || 1;
+      const d: [number, number, number] = [b.vel[0] / v, b.vel[1] / v, b.vel[2] / v];
+      dirs.push(d);
+      const hit = map ? raycastWorld(map, b.pos, d, Math.min(b.maxRange, 600)) : null;
+      this.own.push({ b, t: now, stop: hit ? hit.dist : b.maxRange });
+    }
+    // Pose and gear first, so that the host fires from where the guest stands with what it holds.
+    this.deps.send(encodeInput(poseOf(this.deps.selfId(), me), { ...continuationFrame(input), lookDX: 0, lookDY: 0 }, this.warp));
+    this.sendGear(m, now, true);
+    const f = fresh[0]!;
+    const shot: ShotMsg = { w: f.weapon, o: [f.pos[0], f.pos[1], f.pos[2]], d: dirs, vt: this.renderTime(), warp: this.warp };
+    this.stats.shots++;
+    this.deps.send(jsonFrame(0, BIN.shot, shot));
+  }
+
+  /** The guest's weapons to the host, when they changed (and once a second). */
+  private sendGear(m: GameState, now: number, force = false): void {
+    const me = m.player;
+    const w = me.weapon;
+    const L = me.loadout;
+    const key = `${this.spent}|${this.spentArrows}|${this.rev}|${w.id}:${w.mag}:${w.zeroIdx}:${w.zoom}|${L.active}|${L.next}|${L.slots.map((s) => (s ? `${s.id}:${s.mag}` : '')).join(',')}`;
+    if (!force && key === this.gearKey && now - this.gearT < 1000) return;
+    this.gearKey = key;
+    this.gearT = now;
+    const msg: GearMsg = {
+      weapon: { ...w }, loadout: { ...L, slots: L.slots.map((s) => (s ? { ...s } : null)) },
+      spent: this.spent, arrows: this.spentArrows, rev: this.rev,
+    };
+    this.deps.send(jsonFrame(0, BIN.gear, msg));
+  }
+
   /** Where the mirror puts a zombie now vs. its last record (e2e: interpolation error). */
   zombieAt(id: number): { shown: [number, number, number]; last: [number, number, number]; lastT: number } | null {
     const e = this.zombies.get(id);
@@ -446,5 +641,13 @@ export class GuestSession {
 
   zombieCount(): number {
     return this.zombies.size;
+  }
+}
+
+function parseJson<T>(bytes: Uint8Array): T | null {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(2))) as T;
+  } catch {
+    return null;
   }
 }

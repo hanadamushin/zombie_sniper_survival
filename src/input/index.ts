@@ -8,7 +8,7 @@ import type { EventBus } from '../core/events.ts';
 import { emptyInputFrame, type GameState, type InputFrame, type Mode, type Speed } from '../core/types.ts';
 import { INPUT } from '../data/input.ts';
 import { TACTICAL } from '../data/tactical.ts';
-import { actionForCode, SPEED_KEYS, WEAPON_KEYS, type Action } from './bindings.ts';
+import { actionForCode, PIN_KEYS, SPEED_KEYS, WEAPON_KEYS, type Action } from './bindings.ts';
 import { settings } from '../settings.ts';
 
 export interface InputDeps {
@@ -17,6 +17,8 @@ export interface InputDeps {
   /** Current game state, or null on the title screen. */
   getState(): GameState | null;
   events: EventBus;
+  /** MP2: a pin key (G / H / J / K) was pressed. */
+  pin?(kind: (typeof PIN_KEYS)[keyof typeof PIN_KEYS]): void;
 }
 
 export interface Input {
@@ -133,6 +135,10 @@ export function createInput(deps: InputDeps): Input {
       case 'menu': toggleMode('menu'); return;
       case 'pause': togglePause(); return;
       case 'resupply': dispatch({ type: 'resupply' }); return;
+      case 'pinHere':
+      case 'pinEnemy':
+      case 'pinRally':
+      case 'pinSupply': deps.pin?.(PIN_KEYS[action]); return;
       case 'speed1':
       case 'speed2':
       case 'speed3': dispatch({ type: 'setSpeed', speed: SPEED_KEYS[action] }); return;

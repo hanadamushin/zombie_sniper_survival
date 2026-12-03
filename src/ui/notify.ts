@@ -60,6 +60,9 @@ const LEVEL_OF: Record<string, NoticeLevel> = {
 /** Seconds a toast stays up, by level. */
 const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, danger: 9 };
 /** Commands whose refusal the player should hear about (others come from dragging and would be noise). */
+/** MP2: kinds of colony log lines that are news for every player, whoever's doing they were. */
+const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health']);
+
 const SAY_NO = new Set(['mp', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison']);
 
 export interface Notifier {
@@ -109,6 +112,8 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         break;
       }
     }
+    // MP2: a guest hears of its own doings before the colony's log reaches it.
+    if (!entry && e.params) entry = { day: s.time.day, minute: s.time.minute, kind: e.kind, text: e.text, params: e.params };
     if (!entry) return;
     push(LEVEL_OF[e.text] ?? (e.kind === 'death' ? 'danger' : 'info'), logText(entry, getGrid()));
   };
@@ -118,6 +123,8 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
     if (!s) return;
     switch (e.type) {
       case 'colonyLog':
+        // MP2: another player's own doings (their searches, their resupply) stay in the log; the colony's news is for everyone.
+        if (e.pid !== undefined && !SHARED_LOG_KINDS.has(e.kind)) break;
         fromLog(e);
         break;
       case 'playerInfected':
@@ -152,8 +159,12 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         rev++;
         onChange();
         break;
+      case 'mateDown':
+      case 'mateBack':
+        if (e.pid !== undefined) push(e.type === 'mateDown' ? 'danger' : 'info', t(e.type === 'mateDown' ? 'mp.mateDown' : 'mp.mateBack', { name: e.name }));
+        break;
       case 'zombieKilled':
-        if (e.by === 'player') {
+        if (e.by === 'player' && e.pid === undefined) {
           const p = s.player.pos;
           kill = { at: performance.now(), headshot: e.headshot, range: Math.hypot(e.pos[0] - p[0], e.pos[2] - p[2]), knife: e.knife === true };
         }

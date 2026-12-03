@@ -53,6 +53,13 @@ export interface GameState {
   build: BuildState; // structures of the home base
   research: ResearchState;
   flags: Record<string, boolean | number>; // tutorial, victory, ...
+  /**
+   * MP2: the OTHER players of a multiplayer game, by room id (string keys of the ids). Absent in
+   * single-player. `player` is always the local one: the host's own body in the host's state, a
+   * guest's own body in its mirror (the mirror carries no `players`). Present (possibly empty) =
+   * this is a multiplayer game (its death rules, docs/04_architecture.md §11).
+   */
+  players?: Record<string, PlayerState>;
 }
 
 export interface WorldState {
@@ -202,6 +209,35 @@ export interface PlayerState {
   stats: { kills: number; headshots: number; shots: number; earsCollected: number };
   /** Aiming / close-combat working state (added by 04, save version 3). */
   aim: AimState;
+  // --- MP2 (multiplayer only; absent in single-player) ---
+  /** Room id and name of the player. */
+  id?: number;
+  name?: string;
+  /** Bumped whenever the host's sim moves the body by force (joining, revival, a new area): the guest takes the host's position then. */
+  warp?: number;
+  /** Dead: the absolute game minute of the return (BALANCE.multiplayer.reviveMinutes after the fall). */
+  reviveAt?: number;
+  /** A guest whose connection is down: zombies leave the body alone, nothing happens to it. */
+  away?: boolean;
+}
+
+/**
+ * MP2: what a guest's browser reports about its own body to the host's sim (src/net): the guest
+ * walks, aims, fires and reloads locally; the host's sim takes the pose and the gear from here.
+ */
+export interface PeerFrame {
+  /** Controls the host acts on for the guest: E (search, talk, ears), the knife. */
+  input: InputFrame;
+  /** The body's `warp` the guest has seen: pose and gear sent before a forced move (or before a death) are ignored. */
+  warp?: number;
+  /** Latest pose, applied on the step it arrives. */
+  pose?: { pos: [number, number, number]; yaw: number; pitch: number; stance: Stance; scoped: boolean };
+  /**
+   * The guest's weapons, on the step a report arrives: `weapon` / `loadout` (its arrows aside) replace
+   * the host's copy when given (absent while the guest has not yet taken a change the host made);
+   * `spent` rounds and `spentArrows` went into magazines on the guest since its previous report.
+   */
+  gear?: { weapon?: PlayerState['weapon']; loadout?: Loadout; spent: number; spentArrows: number };
 }
 
 /** W1: a weapon that is carried (or lies on the rack / the ground) with its own magazine and sight settings. */
@@ -296,6 +332,17 @@ export interface TacticalState {
   /** 07b: `spot` is -1 for a camp away from any building; `sure` = someone is there even if the cell's H says nobody is left (the first contact of a new game). */
   /** O1: `elite` the index of a hidden stash's elite (BALANCE.<stash>.elites), `y` the floor they stand on. */
   hideouts?: { spot: number; pos: [number, number]; met: boolean; sure?: boolean; elite?: number; y?: number }[];
+  /** MP2: where players fell in a multiplayer game, with what they carried (their team-mates can take it with E). */
+  remains?: Remains[];
+}
+/** MP2: a fallen player's body and pack. `pid` the player's room id. */
+export interface Remains {
+  id: EntityId;
+  pid: number;
+  name: string;
+  pos: [number, number, number];
+  yaw: number;
+  inv: Partial<Record<ResourceId, number>>;
 }
 export interface Zombie {
   id: EntityId;
@@ -349,6 +396,8 @@ export interface Zombie {
   /** 07d: enterable building it is in (TacticalMap.placements index) and the last room it was seen in. */
   inside?: number;
   room?: number;
+  /** MP2: room id of the player it is after (multiplayer; `target` stays 'player'). */
+  pid?: number;
 }
 export interface Corpse {
   id: EntityId;
@@ -380,6 +429,9 @@ export interface Bullet {
   lastHit: EntityId | null;
   /** Extra factor on torso hits (07: the semi-automatic's lighter round). */
   torsoMul?: number;
+  /** MP2: room id of another player who fired it (absent: the local player), and the fixed steps the zombies are taken back to when it is tested against them (what that player saw). */
+  owner?: number;
+  rewind?: number;
 }
 
 export interface ColonyState {

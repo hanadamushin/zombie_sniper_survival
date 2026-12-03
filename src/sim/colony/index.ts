@@ -17,7 +17,9 @@ import { COLONY } from '../../data/colony.ts';
 import type { SimContext, System } from '../system.ts';
 import { updateSurvivorMotion } from './ai.ts';
 import { buyFromVillage, buySupply, craftMinute, marketHour, payWages, serveMeal } from './economy.ts';
-import { depositCarried, resupply, updateEncounters } from './encounters.ts';
+import { depositCarried, interactStep, resupply, updateEncounters } from './encounters.ts';
+import { forOthers, updatePartyDeath } from './party.ts';
+import { asPlayer, others } from '../tactical/party.ts';
 import { craft, rackStore, rackTake } from './armory.ts';
 import { expeditionsMinute, sendExpedition } from './expeditions.ts';
 import { construct } from '../build/construction.ts';
@@ -47,6 +49,7 @@ export function colonyMinute(c: ColonyCtx): void {
   }
   ledgerOf(state, c.day);
   depositCarried(c);
+  forOthers(c, depositCarried); // MP2: everyone hands in at home
   if (m % 60 === 0) {
     healthHour(c);
     marketHour(c);
@@ -140,8 +143,11 @@ export const colonySystem: System = {
   step(state, ctx) {
     // The colony's clock starts with the game (so that the very first minutes are not skipped by a large step).
     if (state.colony.lastMinute < 0 && state.world.homeCell !== null && !state.flags.range) state.colony.lastMinute = toAbsMinutes(state.time);
-    updatePlayerDeath(state, ctx);
+    if (state.players) updatePartyDeath(state, ctx);
+    else updatePlayerDeath(state, ctx);
     updateEncounters(state, ctx);
+    // MP2: E pressed by the other players (whatever the host's screen shows).
+    if (state.players) for (const p of others(state)) if (!p.away) asPlayer(state, p, ctx, (c) => interactStep(state, c));
     updateSurvivorMotion(state, ctx.dt);
   },
   minute(state, ctx) {

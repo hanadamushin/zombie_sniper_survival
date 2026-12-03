@@ -2,7 +2,7 @@
 // player dies (spec §3.5): three days later at the headquarters if anyone is left, defeat otherwise.
 
 import { hasReached } from '../../core/time.ts';
-import type { GameState, StaticGrid, Survivor } from '../../core/types.ts';
+import type { GameState, PlayerState, StaticGrid, Survivor } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { COLONY } from '../../data/colony.ts';
 import { TACTICAL } from '../../data/tactical.ts';
@@ -13,6 +13,7 @@ import type { SimContext } from '../system.ts';
 import { areaOf } from '../tactical/area.ts';
 import { DEATH_HOLD } from '../tactical/combat.ts';
 import { placePlayer } from '../tactical/player.ts';
+import { party } from '../tactical/party.ts';
 import { weaponOf } from '../tactical/weapon.ts';
 import { clearZombiesNear } from '../tactical/zombies.ts';
 import { moraleBonus } from '../build/structures.ts';
@@ -111,18 +112,18 @@ export function healthHour(c: ColonyCtx): void {
   const { state } = c;
   const colony = state.colony;
   const atHome = colony.survivors.filter(isHome);
-  const player = state.player;
-  const playerHere = playerAtHome(state) && player.aim.deadT <= 0;
-  if (atHome.length > 0 || playerHere) colony.work.medical = Math.min(COLONY.buffers.medical, colony.work.medical + H.firstAidPerHour);
+  // MP2: every player at the base (single-player: the player).
+  const here = playerAtHome(state) ? party(state).filter((p) => !p.away && p.aim.deadT <= 0) : [];
+  if (atHome.length > 0 || here.length > 0) colony.work.medical = Math.min(COLONY.buffers.medical, colony.work.medical + H.firstAidPerHour);
 
   const rest = getMod(state, 'heal.rest', H.restPerHour); // first aid (S1)
   for (const s of atHome) if (s.hp < 100) s.hp = Math.min(100, s.hp + rest);
-  if (playerHere && player.hp < BALANCE.player.hp) player.hp = Math.min(BALANCE.player.hp, player.hp + H.playerRestPerHour);
+  for (const player of here) if (player.hp < BALANCE.player.hp) player.hp = Math.min(BALANCE.player.hp, player.hp + H.playerRestPerHour);
 
   // Infections: the most urgent case first.
-  type Patient = { until: { day: number; minute: number }; s: Survivor | null };
+  type Patient = { until: { day: number; minute: number }; s: Survivor | null; p?: PlayerState };
   const sick: Patient[] = atHome.filter((s) => s.status === 'infected' && s.infectedUntil).map((s) => ({ until: s.infectedUntil!, s }));
-  if (playerHere && player.infectedUntil) sick.push({ until: player.infectedUntil, s: null });
+  for (const player of here) if (player.infectedUntil) sick.push({ until: player.infectedUntil, s: null, p: player });
   sick.sort((a, b) => a.until.day * 1440 + a.until.minute - (b.until.day * 1440 + b.until.minute));
   const cureMedicine = getMod(state, 'cure.medicine', H.cureMedicine); // epidemiology (S5a)
   for (const p of sick) {
@@ -140,9 +141,10 @@ export function healthHour(c: ColonyCtx): void {
       p.s.infectedUntil = null;
       p.s.status = p.s.hp >= H.fitHp ? 'ok' : 'injured';
       logEntry(c, 'health', 'log.cured', { name: p.s.name });
-    } else {
-      player.infectedUntil = null;
-      logEntry(c, 'health', 'log.playerCured', {});
+    } else if (p.p) {
+      p.p.infectedUntil = null;
+      if (p.p === state.player) logEntry(c, 'health', 'log.playerCured', {});
+      else logEntry(c, 'health', 'log.mpCured', { name: p.p.name ?? '' });
     }
   }
   // Spare care goes to the worst wounds.

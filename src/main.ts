@@ -24,22 +24,27 @@ import { TACTICAL } from './data/tactical.ts';
 import { detailOf } from './gen/buildings/index.ts';
 import { createSim } from './sim/index.ts';
 import { areaOf, areaPending, clearParked, ensureArea, mapOf } from './sim/tactical/area.ts';
-import { addZombie } from './sim/tactical/zombies.ts';
+import { addZombie, clearZombiesNear } from './sim/tactical/zombies.ts';
 import { landmarkYardOf } from './sim/tactical/yard.ts';
 import type { InputFrame, JobId, ResourceId, ZombieKind } from './core/types.ts';
 import { arrivalPos, generateSurvivor } from './sim/colony/survivors.ts';
-import { supportAt } from './sim/tactical/collision.ts';
+import { raycastWorld, segmentHitsStatic, supportAt } from './sim/tactical/collision.ts';
+import { aimDir } from './sim/tactical/weapon.ts';
+import { pinCellOnMap } from './ui/world/WorldMap.tsx';
+import type { PinKind } from './net/protocol.ts';
 import { initWorld } from './sim/world/scenario.ts';
 import { beginAt, findStartCandidates } from './sim/world/start.ts';
 import { cluesOf, stashSite, type ClueBoard, type StashSite } from './sim/world/stash.ts';
 import { commandView } from './core/view.ts';
 import { buildNow } from './sim/build/blueprints.ts';
 import { createUi } from './ui/index.tsx';
+import { t, type TextKey } from './ui/i18n/ja.ts';
 import { loadGrid, loadScenario } from './worldData.ts';
 import { createAudio } from './audio/index.ts';
 import { onSettings, settings } from './settings.ts';
 import { createNet } from './net/index.ts';
 import { createPeerRenderer } from './render/tactical/peers.ts';
+import { createPinRenderer, type GroundPin } from './render/tactical/pins.ts';
 import type { Command } from './core/commands.ts';
 
 const FIXED = BALANCE.time.fixedStep;
@@ -67,7 +72,8 @@ function dispatch(cmd: Command): void {
       sim.events.flush();
       return;
     }
-    if (net.isGuest() && (cmd.type === 'travel' || cmd.type === 'resupply' || cmd.type === 'craft' || cmd.type === 'rackStore' || cmd.type === 'rackTake' || cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {
+    // MP2: resupply, crafting and the rack act on the guest's own pack and go to the host like the rest.
+    if (net.isGuest() && (cmd.type === 'travel' || cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {
       sim.events.emit({ type: 'commandRejected', command: 'mp', reason: 'mpHostOnly' });
       sim.events.flush();
       return;
@@ -77,7 +83,35 @@ function dispatch(cmd: Command): void {
   sim.dispatch(cmd);
 }
 
-const input = createInput({ canvas, dispatch, getState: () => state, events: sim.events });
+/**
+ * MP2: a pin of this player's — where the view points on the ground (tactical), or on the cell under
+ * the cursor of the strategic map. Multiplayer only (there is nobody to point things out to alone).
+ */
+function placePin(kind: PinKind): void {
+  const s = state;
+  if (!s || net.view.phase !== 'playing') return;
+  if (s.mode === 'world') {
+    net.pin(kind, pinCellOnMap() ?? s.player.cell, null);
+    return;
+  }
+  const map = mapOf(s);
+  const t = s.tactical;
+  if (s.mode !== 'tactical' || !map || !t) return;
+  const p = s.player;
+  const eye: [number, number, number] = [p.pos[0], p.pos[1] + p.eye, p.pos[2]];
+  const dir = aimDir(p);
+  const hit = raycastWorld(map, eye, dir, 600);
+  let pos: [number, number, number];
+  if (hit) pos = [hit.pos[0], hit.pos[1], hit.pos[2]];
+  else {
+    const x = Math.max(1, Math.min(map.size - 1, eye[0] + dir[0] * 80));
+    const z = Math.max(1, Math.min(map.size - 1, eye[2] + dir[2] * 80));
+    pos = [x, supportAt(map, x, z, Infinity), z];
+  }
+  net.pin(kind, t.cell, pos);
+}
+
+const input = createInput({ canvas, dispatch, getState: () => state, events: sim.events, pin: placePin });
 // 08: synthesised sound; starts on the first key press or click.
 const audio = createAudio({ events: sim.events, getState: () => state, getGrid: () => grid });
 
@@ -254,6 +288,8 @@ const net = createNet({
   changed: (view) => ui.setNet(view),
 });
 renderer.register(createPeerRenderer((dt) => net.bodies(dt)));
+// MP2: the party's pins on the ground ("name: kind" above a column of light).
+renderer.register(createPinRenderer(() => net.pins().map((p) => ({ kind: p.kind as GroundPin['kind'], cell: p.cell, pos: p.pos, label: t('pin.label', { name: p.name, kind: t(`pin.${p.kind}` as TextKey) }) }))));
 
 const ui = createUi(uiRoot, {
   dispatch,
@@ -295,7 +331,7 @@ sim.events.on('modeChanged', (e) => audio.ui(e.mode === 'menu' ? 'open' : e.prev
 /** 08: a very short stop of the world when the player's round takes a head (never a slow motion). */
 let hitstop = 0;
 sim.events.on('zombieKilled', (e) => {
-  if (e.by !== 'player' || !e.headshot || e.knife || !state || net.isGuest()) return;
+  if (e.by !== 'player' || e.pid !== undefined || !e.headshot || e.knife || !state || net.isGuest()) return;
   const p = state.player.pos;
   const range = Math.hypot(e.pos[0] - p[0], e.pos[2] - p[2]);
   hitstop = Math.max(hitstop, range >= BALANCE.feel.hitstopFarRange ? BALANCE.feel.hitstopFar : BALANCE.feel.hitstop);
@@ -370,7 +406,7 @@ function runFrame(now: number): void {
     const speed = net.isHost() && s.mode === 'menu' ? effectiveSpeed({ ...s, mode: 'tactical' }) : effectiveSpeed(s);
     alpha = stepper.advance(simDt, speed, (first) => {
       if (areaPending(s, grid)) return; // wait for the loading frames below
-      sim.tick(s, FIXED, first ? inputFrame : continuationFrame(inputFrame));
+      sim.tick(s, FIXED, first ? inputFrame : continuationFrame(inputFrame), net.peerFrames());
       if (first) {
         input.consume();
         if (debugInput) for (const k of ONE_SHOT) delete debugInput[k];
@@ -421,6 +457,10 @@ requestAnimationFrame(frame);
 // Debug / e2e handle (read-only use; mutate through dispatch). `debug` bypasses the rules on
 // purpose: it exists for screenshots and perf checks, never call it from game code.
 interface DebugApi {
+  /** MP2 e2e: nothing static (terrain, walls, trees) between two points of this area. */
+  lineClear(a: [number, number, number], b: [number, number, number]): boolean;
+  /** MP2 e2e: take away the zombies within `radius` m of (x, z) (as a revival does). */
+  clearZombies(x: number, z: number, radius: number): void;
   /** Jump to the first cell of a land class (optionally the n-th), as if arriving by road. */
   gotoLand(land: string, nth?: number): number | null;
   /** R0: go to a cell (by id, or the cell holding lat / lon); returns the cell or null for the sea. */
@@ -540,6 +580,14 @@ window.__game = {
     supportAt(x, z, feetY) {
       const map = state ? mapOf(state) : null;
       return map ? supportAt(map, x, z, feetY) : 0;
+    },
+    clearZombies(x, z, radius) {
+      const area = state ? areaOf(state) : null;
+      if (state && area) clearZombiesNear(state, area, x, z, radius);
+    },
+    lineClear(a, b) {
+      const map = state ? mapOf(state) : null;
+      return map ? !segmentHitsStatic(map, a, b) : false;
     },
     teleport(x, z, yaw, pitch, y) {
       const map = state ? mapOf(state) : null;

@@ -39,6 +39,14 @@ export const BIN = {
   /** guest -> host -> guest: round-trip time probe (f64 sender clock). */
   ping: 5,
   pong: 6,
+  /** guest -> host: a shot as it left the guest's barrel (JSON ShotMsg; MP2). */
+  shot: 7,
+  /** guest -> host: the guest's weapons and rounds, when they changed (JSON GearMsg; MP2). */
+  gear: 8,
+  /** host -> one guest: what the host's sim keeps about that guest's body (JSON SelfMsg; MP2). */
+  self: 9,
+  /** either way: a pin (JSON PinMsg; the host passes a guest's on to everyone; MP2). */
+  pin: 10,
 } as const;
 
 export interface MemberInfo {
@@ -71,6 +79,79 @@ export type ClientMsg =
   | { t: 'start' }
   | { t: 'leave' }
   | { t: 'ping'; c: number };
+
+// ---------------------------------------------------------------------------------------------
+// MP2: JSON payloads of the binary kinds shot / gear / self / pin (byte 0 route, byte 1 kind, then text)
+// ---------------------------------------------------------------------------------------------
+
+type V3 = [number, number, number];
+
+/** guest -> host: a shot as it left the guest's barrel. `vt`: the host time the guest's picture showed. */
+export interface ShotMsg {
+  w: string;
+  o: V3;
+  /** Directions of the bullets (one, or a shotgun's pellets). */
+  d: V3[];
+  vt: number;
+  /** The body's warp when it fired (a shot from before a forced move or a death is dropped). */
+  warp: number;
+}
+
+/**
+ * guest -> host: the guest's weapons. `spent` / `arrows` count every round / arrow the guest has
+ * loaded since it joined (the host takes the difference); `rev` the version of the weapons it has.
+ */
+export interface GearMsg {
+  weapon: { id: string; mag: number; zeroIdx: number; zoom: number; boltT: number; reloadT: number };
+  loadout: { slots: ({ id: string; mag: number; zeroIdx: number; zoom: number } | null)[]; active: number; switchT: number; next: number | null; arrows: number };
+  spent: number;
+  arrows: number;
+  rev: number;
+}
+
+/** host -> one guest: what the host's sim keeps about that guest's body, and the guest's own events. */
+export interface SelfMsg {
+  hp: number;
+  inv: Record<string, number | undefined>;
+  /** Arrows in the quiver, carried rounds (`inv.ammo`): after the spending counted up to ack / ackArrows. */
+  arrows: number;
+  ack: number;
+  ackArrows: number;
+  stats: { kills: number; headshots: number; shots: number; earsCollected: number };
+  deadT: number;
+  hurtT: number;
+  knifeT: number;
+  interactT: number;
+  interactId: number | null;
+  infectedUntil: { day: number; minute: number } | null;
+  cell: number;
+  reviveAt?: number;
+  /** The body's warp; `pos` / `yaw` when the host moved it by force since the guest's last report. */
+  warp: number;
+  pos?: V3;
+  yaw?: number;
+  /** Version of the weapons; `weapon` / `loadout` once the host's sim has changed them (rev > 0). */
+  rev: number;
+  weapon?: GearMsg['weapon'];
+  loadout?: GearMsg['loadout'];
+  /** GameEvents of this guest (src/core/events.ts PERSONAL_EVENTS) since the last message. */
+  ev: unknown[];
+}
+
+/** Kinds of pins (no chat in the game: a pin is how a player points at something). */
+export type PinKind = 'here' | 'enemy' | 'rally' | 'supply';
+
+/** A pin: on the ground of an area (`pos`) or on a cell of the strategic map (`pos` null). One per player; `clear` removes it. */
+export interface PinMsg {
+  kind: PinKind | 'clear';
+  cell: number;
+  pos: V3 | null;
+  /** Room id and name of the player (the host fills them in). */
+  from: number;
+  name: string;
+  /** performance.now() of the sender when it was set (the pin fades after NET.pinSeconds). */
+  t: number;
+}
 
 /** True for a well-formed room code. */
 export function validCode(code: string): boolean {

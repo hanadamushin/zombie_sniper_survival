@@ -36,3 +36,14 @@ MP1・MP2 で、部屋と同じ区域での協力戦闘ができました。あ�
 
 ## 終わりに
 `CLAUDE.md` の「終わる前にやること」を実行。次の MP の担当への注意は、次のプロンプトの末尾に追記してください。
+
+## MP2 からの引き継ぎ（2026-12-03）
+- **状態**: `GameState.players?`（マルチのホストだけ。部屋の id → 他のプレイヤーの `PlayerState`）。`player` はいつも「このブラウザの人」。参加者の鏡の `GameState` には `players` は無い（ホストのキーフレームから自分の体だけ取り出して `player` にする）。マルチかどうかは sim では `state.players`（`sim/tactical/party.ts` の `isMulti`）、UI では `state.player.id !== undefined`
+- **他人として動かす**: 一人用のコードは `state.player` を読むので、ホストは `asPlayer(state, p, ctx, fn)` / `ctxFor` で `state.player` を差し替えて実行する。差し替え中のイベントには `pid` が付く。`pid` 付きのコマンドは `sim/index.ts` が自動でその人として実行する（`resupply`・`craft`・`rackStore`・`rackTake`・`peerFall` を参加者から受けている）。**雇用の ×2 や合意の操作を足すときも、参加者のコマンドは `HostSession.binary` が `pid: from` を付けて `sim.dispatch` に渡す**ので、誰が操作したかはハンドラで `cmd.pid`（無ければホスト本人）で分かる。ログに名前を残すなら `playerById(state, cmd.pid)?.name`
+- **区域の移動**: ホストが区域の端を越える（07c の `walkAcross`）と、`syncPeers` が次のステップで参加者の体を新しい区域のホストの横に置き（`warp` を上げる）、参加者はキーフレームと `SelfMsg` の位置で追いつく。**参加者は自分では端を越えられない**（手元の地図の端で止まる）。作業 1 で「1 人が越えたら全員」にするなら、参加者の体が端に着いたことをホストの sim が `players[id].pos` で見て `walkAcross` 相当を起こすのが早い
+- **戦略地図の移動**: 今は `travel` を参加者から断っている（`main.ts dispatch`）。ホストの `travel` で `state.world.travel` が立つと、参加者は meta で地図の画面に移る。着いたら参加者の体は `cell = -1` 扱いでホストの横に置かれる（`syncPeers`）
+- **早送り**: 誰の `setSpeed` も `main.ts dispatch` で断っている。ホストが倍率を上げると、参加者の弾の巻き戻し（`peerShot` の `rewind`）は `(今 − vt) × 60 × speed` ステップで計算しているが上限 30 ステップ（`BALANCE.multiplayer.historySteps − 2`）。x10 では 0.05 秒ぶんしか戻らないので、x10 のときは撃てない／当たり判定が甘くなる前提で（x10 は本拠の中にいる前提の倍率）
+- **全員が倒れたとき**: 共同体がいれば `flags.skipMinutes` で最後の人が戻る時刻まで時間を進める（`sim/colony/party.ts`）。早送りの合意と同じ「時間を進める」仕組みに乗せるなら、そこを見直す
+- **ピン**は sim の状態ではなく通信の層（`net.pins()`、`BIN.pin`）。地図の画面の G/H/J/K は `pinCellOnMap()`（`ui/world/WorldMap.tsx`、カーソルの下か選んだセル）に立てる。移動の提案の UI と並べるなら同じ帯（`MpStatus` の `mp-pins`）に
+- **通信の種類**（`src/net/protocol.ts`）: `shot`（参加者の弾）、`gear`（武器と装填数の累計）、`self`（本人あての体の状態とイベント、10Hz）、`pin`。合意の提案は JSON の新しい種類か、`GUEST_COMMANDS` に足すコマンドで
+- 既知の問題: 参加者の手元の弾は静的な物（壁・地形）で止まるだけで、ゾンビに当たっても飛び続けて見える（0.6 秒で消える。当たりはホストが決め、着弾の効果はスナップショットで届く）。ナイフの振りは参加者の画面では `SelfMsg`（最大 0.1 秒遅れ）から始まる

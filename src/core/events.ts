@@ -8,7 +8,11 @@ type Vec3 = [number, number, number];
 export type HitPart = 'head' | 'torso' | 'legs';
 export type HitSurface = 'terrain' | 'tree' | 'building' | 'stair' | 'rock' | 'prop' | 'scenery';
 
-export type GameEvent =
+/**
+ * MP2: `pid` names another player an event is about (absent: the local player — always so in
+ * single-player). Events in PERSONAL_EVENTS with a `pid` reach only `tap` listeners (src/net).
+ */
+export type GameEvent = { pid?: number } & (
   // --- time (01) ---
   | { type: 'hourStarted'; day: number; hour: number }
   | { type: 'dayStarted'; day: number }
@@ -62,7 +66,8 @@ export type GameEvent =
   | { type: 'earsDeposited'; amount: number }
   | { type: 'resupplied'; ammo: number }
   | { type: 'foodBought'; amount: number; cost: number; source: string }
-  | { type: 'colonyLog'; kind: string; text: string }
+  /** MP2: `params` of the entry (a guest gets the event before the colony's log reaches it). */
+  | { type: 'colonyLog'; kind: string; text: string; params?: Record<string, string | number> }
   // --- research / progression (07) ---
   | { type: 'techCompleted'; id: string }
   | { type: 'eraAdvanced'; era: 0 | 1 | 2 | 3 }
@@ -90,7 +95,26 @@ export type GameEvent =
   /** A shot was heard: `heard` zombies turned towards it (0 for a silent weapon). */
   | { type: 'gunshotHeard'; pos: Vec3; radius: number; heard: number }
   | { type: 'arrowsPicked'; n: number }
-  | { type: 'crafted'; item: string; n: number };
+  | { type: 'crafted'; item: string; n: number }
+  // --- multiplayer (MP2) ---
+  /** Another player fired (heard and seen by the others; its own `shotFired` stays with the shooter). */
+  | { type: 'peerShot'; pos: Vec3; dir: Vec3; weapon: string }
+  /** A team-mate fell / is back (pid: who); `name` for the notices. */
+  | { type: 'mateDown'; name: string }
+  | { type: 'mateBack'; name: string }
+  /** The player took what a fallen player (`owner`, their name) carried. */
+  | { type: 'remainsLooted'; owner: string; items: string }
+);
+
+/**
+ * MP2: events about one player's own body and gear. Carrying another player's `pid`, these go
+ * only to `tap` listeners (the host's network layer routes them to that player).
+ */
+export const PERSONAL_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['type']>([
+  'shotFired', 'earsCollected', 'playerHurt', 'playerDied', 'dryFire', 'reloadStarted', 'reloadDone', 'knifeSwing',
+  'playerInfected', 'playerRevived', 'weaponSwitch', 'weaponReady', 'weaponFound', 'weaponTaken', 'arrowsPicked',
+  'spotSearched', 'resupplied', 'earsDeposited', 'crafted', 'commandRejected', 'remainsLooted',
+]);
 
 export type GameEventType = GameEvent['type'];
 export type EventOf<K extends GameEventType> = Extract<GameEvent, { type: K }>;
@@ -103,6 +127,7 @@ export class EventBus {
   private buffer: GameEvent[] = [];
   private listeners = new Map<GameEventType, Set<AnyListener>>();
   private anyListeners = new Set<AnyListener>();
+  private tapListeners = new Set<AnyListener>();
 
   emit(event: GameEvent): void {
     this.buffer.push(event);
@@ -122,12 +147,20 @@ export class EventBus {
     return () => this.anyListeners.delete(listener);
   }
 
+  /** MP2: every event, another player's personal ones included (the host's network layer). */
+  tap(listener: AnyListener): () => void {
+    this.tapListeners.add(listener);
+    return () => this.tapListeners.delete(listener);
+  }
+
   /** Deliver all buffered events and return them. Events emitted by listeners go to the next flush. */
   flush(): GameEvent[] {
     if (this.buffer.length === 0) return [];
     const batch = this.buffer;
     this.buffer = [];
     for (const event of batch) {
+      for (const l of this.tapListeners) this.deliver(l, event);
+      if (event.pid !== undefined && PERSONAL_EVENTS.has(event.type)) continue;
       const set = this.listeners.get(event.type);
       if (set) for (const l of set) this.deliver(l, event);
       for (const l of this.anyListeners) this.deliver(l, event);

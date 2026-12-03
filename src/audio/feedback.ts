@@ -74,4 +74,8 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   gunshotHeard: { none: '銃声そのもの（shotFired の音）。寄ってくるゾンビのうめきで分かる' },
   arrowsPicked: { sound: '小さな木の音', notice: 'HUD の矢の数' },
   crafted: { sound: '木を打つ音', notice: 'ログのトースト' },
+  peerShot: { sound: '仲間の銃声（武器ごと、距離 ÷ 343 m/s 遅れて距離で小さく）', notice: '仲間の銃口の閃光・弾の薄い軌跡' },
+  mateDown: { sound: '低い音', notice: 'トースト（危険）「○○が倒れた」' },
+  mateBack: { notice: 'トースト「○○が本拠に戻った」' },
+  remainsLooted: { sound: '袋に入れる音', notice: 'ログのトースト「○○の所持品を拾った」' },
 };

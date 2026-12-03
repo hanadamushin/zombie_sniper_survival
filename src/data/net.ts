@@ -28,6 +28,14 @@ export const NET = {
   joinOffset: 2.5,
   /** Remote bodies ease towards their latest pose at this rate (1/s) on the host. */
   peerSmoothing: 14,
+  /** MP2: what the host's sim keeps about a guest's body goes back to it this often (Hz; at once when it has events). */
+  selfHz: 10,
+  /** MP2: after a guest asks for a weapon change (craft, the rack), its own weapon reports are set aside this long (ms). */
+  gearHoldMs: 600,
+  /** MP2: a guest draws its own bullets from its own copy at most this long (s); the host's record of them is not shown. */
+  ownBulletSeconds: 0.6,
+  /** MP2: a pin stays this long (s). */
+  pinSeconds: 90,
   /** Byte counters for the status line and the e2e: averaged over this many seconds. */
   rateWindow: 5,
 } as const;

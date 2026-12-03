@@ -200,6 +200,8 @@ test('two players: a room, one world, reconnecting, the host leaving', async ({ 
     setInterval(() => {
       const p = g.state?.player;
       if (p && p.hp < 95) p.hp = 100;
+      // MP2: the crowd goes for the guest too (the nearest); it is kept alive as well
+      for (const q of Object.values(g.state?.players ?? {})) if (q.hp < 95 && q.aim.deadT <= 0) q.hp = 100;
     }, 30);
     g.debug.spawnZombies(120, 70);
     const p = g.state!.player.pos;

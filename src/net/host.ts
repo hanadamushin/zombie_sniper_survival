@@ -1,31 +1,45 @@
-// The host's side of a multiplayer game (MP1). The host's browser runs the world as in the
+// The host's side of a multiplayer game (MP1, MP2). The host's browser runs the world as in the
 // single-player game; this module only watches it and talks to the guests:
 //   - snapshots of the moving world to every guest (NET.snapshotHz), keyframes to new guests
 //   - the slow state (colony, base, research) every few seconds
-//   - guests' poses (shown as bodies) and their controls (kept for MP2), their commands (applied)
-// MP1: guests do not take part in the fighting yet (MP2 puts them into the sim).
+//   - MP2: each guest's body is a player of the host's sim (GameState.players). The guest's reports
+//     (pose, controls, gear) become the PeerFrames of the sim's steps, its shots `peerShot`
+//     commands (hit-tested where the zombies were when the guest saw them), its commands are run
+//     as that player. Back to each guest goes what the sim keeps about its body (a SelfMsg with its
+//     own events), and the world's events to everyone.
 
 import type { Command, CommandType } from '../core/commands.ts';
-import type { EventBus, GameEvent, GameEventType } from '../core/events.ts';
-import type { GameState, InputFrame } from '../core/types.ts';
+import { PERSONAL_EVENTS, type EventBus, type GameEvent, type GameEventType } from '../core/events.ts';
+import { continuationFrame, type GameState, type InputFrame, type PeerFrame, type PlayerState } from '../core/types.ts';
+import { BALANCE } from '../data/balance.ts';
 import { NET } from '../data/net.ts';
 import { WEAPON_ORDER } from '../data/weapons.ts';
-import { BIN } from './protocol.ts';
+import { BIN, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
 import { decodeInput, SnapshotEncoder, type PeerPose } from './snapshot.ts';
 import { encodeStateBytes, statePayload } from './sync.ts';
 
-/** Events the guests see and hear (the shooter's own effects — recoil, camera kick — are not among them). */
+/**
+ * Events every guest sees and hears, tagged with the room id of the player they concern (`pid`; the
+ * host's own get the host's id). Each guest's personal events (PERSONAL_EVENTS) go to that guest only.
+ */
 export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventType>([
   'bulletHit', 'zombieKilled', 'defenderFired', 'structureDamaged', 'structureDestroyed', 'structureBuilt',
   'hordeWarning', 'hordeArrived', 'raidStarted', 'raidEnded', 'techCompleted', 'eraAdvanced', 'survivorHired',
   'survivorDied', 'expeditionReturned', 'outpostFounded', 'outpostLost', 'travelStarted', 'travelArrived',
+  // MP2
+  'peerShot', 'mateDown', 'mateBack', 'colonyLog', 'gunshotHeard',
 ]);
 
 /** Commands a guest may give the shared colony (MP1). Travel and speed wait for MP3's agreement rules. */
 export const GUEST_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>([
   'assignJob', 'hire', 'dismiss', 'buyFood', 'buySupply', 'sendExpedition', 'setPolicy', 'placeBlueprint',
   'cancelStructure', 'setStructurePriority', 'upgradeOutpost', 'assignGarrison', 'startResearch', 'setAllocation',
+  // MP2: run as the guest's own body (its pack, its weapons)
+  'resupply', 'craft', 'rackStore', 'rackTake', 'peerFall',
 ]);
+
+/** The ids of the slots, the weapon in the hands: changes the host's sim made to a guest's weapons show here. */
+const gearSig = (p: PlayerState): string => `${p.loadout.active}|${p.loadout.slots.map((s) => s?.id ?? '').join(',')}|${p.weapon.id}`;
 
 /** A guest as the host knows it. */
 export interface RemotePeer {
@@ -35,18 +49,40 @@ export interface RemotePeer {
   /** Latest pose received, and the pose drawn (eased towards it). */
   pose: PeerPose | null;
   shown: PeerPose | null;
-  /** Latest controls (MP2 drives the guest's body with these). */
+  /** Latest controls (MP2: E and the knife act through the host's sim). */
   input: InputFrame | null;
   /** Inputs received (e2e / stats). */
   inputs: number;
+  // --- MP2 ---
+  /** One-shot presses since the sim last took this guest's controls. */
+  knife: boolean;
+  interact: boolean;
+  /** The body's `warp` the guest last reported. */
+  warp: number;
+  /** A gear report waiting for the next sim step, and the guest's spending counters it carries. */
+  gear: GearMsg | null;
+  spent: number;
+  spentArrows: number;
+  /** Spending counters the sim has taken (sent back so that the guest can reconcile its rounds). */
+  ack: number;
+  ackArrows: number;
+  /** Version of the guest's weapons: bumped when the host's sim changed them; the guest's reports count only once it has the same. */
+  rev: number;
+  sig: string;
+  /** The guest's personal events since the last SelfMsg. */
+  events: GameEvent[];
+  selfT: number;
+  /** Shots and gear messages received (e2e). */
+  shots: number;
+  /** performance.now() until which the guest's weapons are not taken from its reports. */
+  holdUntil: number;
 }
 
 export interface HostLink {
   send(bytes: Uint8Array): void;
 }
 
-export function poseOf(id: number, state: GameState): PeerPose {
-  const p = state.player;
+export function poseOf(id: number, p: PlayerState): PeerPose {
   return {
     id,
     pos: [p.pos[0], p.pos[1], p.pos[2]],
@@ -54,7 +90,7 @@ export function poseOf(id: number, state: GameState): PeerPose {
     pitch: p.pitch,
     stance: p.stance,
     scoped: p.scoped,
-    dead: p.hp <= 0,
+    dead: p.hp <= 0 || p.aim.deadT > 0,
     hp: p.hp,
     weapon: WEAPON_ORDER.indexOf(p.weapon.id),
   };
@@ -76,24 +112,43 @@ export class HostSession {
   private events: GameEvent[] = [];
   private out: Promise<void> = Promise.resolve();
   private off: () => void;
+  private state: GameState | null = null;
+  private remainsSig = '';
+  /** Pins of everyone (shown by the UI and the renderers; MP2). */
+  readonly pins: PinMsg[] = [];
   /** Bytes of the last messages of each kind (stats, e2e). */
-  readonly sizes = { snap: 0, key: 0, keyRaw: 0, meta: 0, metaRaw: 0, snaps: 0, keys: 0, metas: 0 };
+  readonly sizes = { snap: 0, key: 0, keyRaw: 0, meta: 0, metaRaw: 0, snaps: 0, keys: 0, metas: 0, self: 0, selfs: 0 };
   /** Main-thread ms of the last snapshot / meta serialisation (perf checks). */
   readonly cost = { snapMs: 0, metaMs: 0, keyMs: 0 };
 
   private readonly link: HostLink;
   private readonly selfId: () => number;
   private readonly apply: (cmd: Command, from: number) => void;
+  private readonly onPin: (pin: PinMsg) => void;
 
-  constructor(link: HostLink, selfId: () => number, events: EventBus, apply: (cmd: Command, from: number) => void) {
+  constructor(link: HostLink, selfId: () => number, events: EventBus, apply: (cmd: Command, from: number) => void, onPin: (pin: PinMsg) => void = () => {}) {
     this.link = link;
     this.selfId = selfId;
     this.apply = apply;
-    this.off = events.onAny((e) => {
-      if (!FORWARDED_EVENTS.has(e.type) || this.onlineGuests() === 0) return;
-      // The host's kills are not the guest's own (no hit stop, no kill mark there).
-      this.events.push(e.type === 'zombieKilled' && e.by === 'player' ? { ...e, by: -this.selfId() } : e);
-    });
+    this.onPin = onPin;
+    // tap: also the guests' personal events, which the host's own listeners never see.
+    this.off = events.tap((e) => this.onEvent(e));
+  }
+
+  private onEvent(e: GameEvent): void {
+    if (this.onlineGuests() === 0) return;
+    if (PERSONAL_EVENTS.has(e.type)) {
+      if (e.pid === undefined) {
+        // The host's own shot: the guests see and hear it like any other player's.
+        if (e.type === 'shotFired') this.events.push({ type: 'peerShot', pos: e.pos, dir: e.dir, weapon: e.weapon, pid: this.selfId() });
+        return;
+      }
+      const peer = this.peers.get(e.pid);
+      if (peer?.online) peer.events.push(e);
+      return;
+    }
+    if (!FORWARDED_EVENTS.has(e.type)) return;
+    this.events.push(e.pid === undefined ? { ...e, pid: this.selfId() } : e);
   }
 
   dispose(): void {
@@ -112,8 +167,17 @@ export class HostSession {
     if (p) {
       p.online = true;
       p.name = name;
-    } else this.peers.set(id, { id, name, online: true, pose: null, shown: null, input: null, inputs: 0 });
+    } else {
+      this.peers.set(id, {
+        id, name, online: true, pose: null, shown: null, input: null, inputs: 0, knife: false, interact: false, warp: 0,
+        gear: null, spent: 0, spentArrows: 0, ack: 0, ackArrows: 0, rev: 0, sig: '', events: [], selfT: -Infinity, shots: 0, holdUntil: 0,
+      });
+    }
+    // A guest that comes back starts its counters again (a fresh page).
+    Object.assign(this.peers.get(id)!, { spent: 0, spentArrows: 0, ack: 0, ackArrows: 0, gear: null, warp: 0, events: [] });
     this.keysFor.add(id);
+    this.apply({ type: 'mpPeer', peer: id, name, online: true }, 0);
+    for (const pin of this.pins) this.sendPin(pin, id);
   }
 
   left(id: number, gone: boolean): void {
@@ -122,6 +186,63 @@ export class HostSession {
       const p = this.peers.get(id);
       if (p) p.online = false;
     }
+    this.apply({ type: 'mpPeer', peer: id, name: '', online: false, gone }, 0);
+  }
+
+  /** The host's game started: its own seat in the sim and everyone already in the room. */
+  seat(name: string): void {
+    this.apply({ type: 'mpSetup', self: this.selfId(), name }, 0);
+    for (const p of this.peers.values()) this.apply({ type: 'mpPeer', peer: p.id, name: p.name, online: p.online }, 0);
+  }
+
+  /**
+   * The guests' reports for the next sim step (by room id). Presses, gear and the shots' spending
+   * go into the first step after they arrived; later steps of the frame get the held controls only.
+   */
+  peerFrames(): Record<string, PeerFrame> {
+    const out: Record<string, PeerFrame> = {};
+    for (const p of this.peers.values()) {
+      if (!p.online || !p.pose || !p.input) continue;
+      const input = continuationFrame(p.input);
+      input.knife = p.knife;
+      input.interact = p.interact;
+      p.knife = p.interact = false;
+      const q = p.pose;
+      const f: PeerFrame = { input, warp: p.warp, pose: { pos: [q.pos[0], q.pos[1], q.pos[2]], yaw: q.yaw, pitch: q.pitch, stance: q.stance, scoped: q.scoped } };
+      const g = p.gear;
+      if (g) {
+        // A command of the guest's that may change its weapons is on its way into the sim: its report
+        // must not undo the change (sendSelf sees it and the guest takes it over).
+        const fresh = g.rev === p.rev && performance.now() >= p.holdUntil;
+        f.gear = {
+          weapon: fresh ? g.weapon : undefined, loadout: fresh ? g.loadout : undefined,
+          spent: Math.max(0, g.spent - p.ack), spentArrows: Math.max(0, g.arrows - p.ackArrows),
+        };
+        p.ack = Math.max(p.ack, g.spent);
+        p.ackArrows = Math.max(p.ackArrows, g.arrows);
+        if (fresh) p.sig = `${g.loadout.active}|${g.loadout.slots.map((s) => s?.id ?? '').join(',')}|${g.weapon.id}`;
+        p.gear = null;
+      }
+      out[String(p.id)] = f;
+    }
+    return out;
+  }
+
+  /** A pin of the host's own (sent to everyone). */
+  pin(pin: PinMsg): void {
+    this.addPin(pin);
+    this.sendPin(pin, 0);
+  }
+
+  private addPin(pin: PinMsg): void {
+    const i = this.pins.findIndex((p) => p.from === pin.from);
+    if (i >= 0) this.pins.splice(i, 1);
+    if (pin.kind !== 'clear') this.pins.push(pin);
+  }
+
+  private sendPin(pin: PinMsg, route: number): void {
+    if (this.onlineGuests() === 0) return;
+    this.queue(() => this.link.send(jsonFrame(route, BIN.pin, pin)));
   }
 
   /** The world changed hands (a new game started): every guest needs it again. */
@@ -139,18 +260,38 @@ export class HostSession {
       const m = decodeInput(bytes);
       peer.pose = m.pose;
       peer.input = m.input;
+      peer.warp = m.warp;
+      peer.knife ||= m.input.knife;
+      peer.interact ||= m.input.interact;
       peer.inputs++;
       peer.shown ??= { ...m.pose, pos: [...m.pose.pos] };
     } else if (kind === BIN.command) {
-      let cmd: Command;
-      try {
-        cmd = JSON.parse(new TextDecoder().decode(bytes.subarray(2))) as Command;
-      } catch {
-        return;
-      }
+      const cmd = parseJson<Command>(bytes);
       if (!cmd || !GUEST_COMMANDS.has(cmd.type)) return;
-      this.apply(cmd, from);
+      if (peer && (cmd.type === 'craft' || cmd.type === 'rackStore' || cmd.type === 'rackTake')) peer.holdUntil = performance.now() + NET.gearHoldMs;
+      this.apply({ ...cmd, pid: from }, from);
       this.metaSoon = Math.min(this.metaSoon, performance.now() + NET.metaAfterCommandMs);
+    } else if (kind === BIN.shot) {
+      const m = parseJson<ShotMsg>(bytes);
+      if (!peer || !m || !Array.isArray(m.d) || m.warp < (this.state?.players?.[String(from)]?.warp ?? 0)) return;
+      peer.shots++;
+      // Where the zombies were when the guest saw them: its picture is this far behind the host's clock.
+      const speed = this.state?.time.speed ?? 1;
+      const steps = ((performance.now() - m.vt) / 1000) * 60 * speed;
+      const rewind = Math.max(0, Math.min(BALANCE.multiplayer.historySteps - 2, Math.round(Number.isFinite(steps) ? steps : 0)));
+      this.apply({ type: 'peerShot', pid: from, weapon: String(m.w), origin: m.o, dirs: m.d, rewind }, from);
+    } else if (kind === BIN.gear) {
+      const m = parseJson<GearMsg>(bytes);
+      if (!peer || !m || !m.weapon || !m.loadout) return;
+      // Spending adds up; the newest weapons win.
+      peer.gear = m;
+    } else if (kind === BIN.pin) {
+      const m = parseJson<PinMsg>(bytes);
+      if (!peer || !m) return;
+      const pin: PinMsg = { ...m, from, name: peer.name };
+      this.addPin(pin);
+      this.sendPin(pin, 0);
+      this.onPin(pin);
     } else if (kind === BIN.ping) {
       const back = bytes.slice();
       back[0] = from;
@@ -159,36 +300,81 @@ export class HostSession {
     }
   }
 
-  /** Bodies of the guests to draw (eased). */
+  /** Bodies of the guests to draw (eased towards where the sim has them). */
   bodies(realDt: number): { pose: PeerPose; name: string }[] {
     const k = 1 - Math.exp(-NET.peerSmoothing * realDt);
     const out: { pose: PeerPose; name: string }[] = [];
+    const t = this.state?.tactical;
     for (const p of this.peers.values()) {
-      if (!p.online || !p.pose || !p.shown) continue;
-      const s = p.shown;
-      const far = Math.abs(p.pose.pos[0] - s.pos[0]) + Math.abs(p.pose.pos[2] - s.pos[2]) > 8;
-      for (let i = 0; i < 3; i++) s.pos[i] = far ? p.pose.pos[i]! : s.pos[i]! + (p.pose.pos[i]! - s.pos[i]!) * k;
-      let dy = p.pose.yaw - s.yaw;
+      const body = this.state?.players?.[String(p.id)];
+      const pose = body && t && body.cell === t.cell ? poseOf(p.id, body) : p.pose;
+      if (!p.online || !pose) continue;
+      const s = (p.shown ??= { ...pose, pos: [...pose.pos] });
+      const far = Math.abs(pose.pos[0] - s.pos[0]) + Math.abs(pose.pos[2] - s.pos[2]) > 8;
+      for (let i = 0; i < 3; i++) s.pos[i] = far ? pose.pos[i]! : s.pos[i]! + (pose.pos[i]! - s.pos[i]!) * k;
+      let dy = pose.yaw - s.yaw;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       s.yaw += dy * k;
-      s.pitch += (p.pose.pitch - s.pitch) * k;
-      s.stance = p.pose.stance;
-      s.scoped = p.pose.scoped;
-      s.dead = p.pose.dead;
-      s.hp = p.pose.hp;
-      s.weapon = p.pose.weapon;
+      s.pitch += (pose.pitch - s.pitch) * k;
+      s.stance = pose.stance;
+      s.scoped = pose.scoped;
+      s.dead = pose.dead;
+      s.hp = pose.hp;
+      s.weapon = pose.weapon;
       out.push({ pose: s, name: p.name });
     }
     return out;
   }
 
+  /** What the sim keeps about each guest's body, to that guest (NET.selfHz, at once when it has news). */
+  private sendSelf(state: GameState, now: number): void {
+    for (const peer of this.peers.values()) {
+      const p = state.players?.[String(peer.id)];
+      if (!peer.online || !p) continue;
+      const sig = gearSig(p);
+      if (sig !== peer.sig) {
+        if (peer.sig) peer.rev++; // the host's sim changed its weapons: the guest takes them over
+        peer.sig = sig;
+      }
+      if (now - peer.selfT < 1000 / NET.selfHz && peer.events.length === 0) continue;
+      peer.selfT = now;
+      const msg: SelfMsg = {
+        hp: p.hp, inv: p.inv, arrows: p.loadout.arrows, ack: peer.ack, ackArrows: peer.ackArrows, stats: p.stats,
+        deadT: p.aim.deadT, hurtT: p.aim.hurtT, knifeT: p.aim.knifeT, interactT: p.aim.interactT, interactId: p.aim.interactId,
+        infectedUntil: p.infectedUntil, cell: p.cell, warp: p.warp ?? 0, rev: peer.rev, ev: peer.events,
+      };
+      if (p.reviveAt !== undefined) msg.reviveAt = p.reviveAt;
+      if ((p.warp ?? 0) > peer.warp) {
+        msg.pos = [p.pos[0], p.pos[1], p.pos[2]];
+        msg.yaw = p.yaw;
+      }
+      if (peer.rev > 0) {
+        msg.weapon = p.weapon;
+        msg.loadout = p.loadout;
+      }
+      peer.events = [];
+      const bytes = jsonFrame(peer.id, BIN.self, msg);
+      this.sizes.self = bytes.length;
+      this.sizes.selfs++;
+      this.queue(() => this.link.send(bytes));
+    }
+  }
+
   /** Every frame after the sim: send what is due. `speed` is the speed the host runs at. */
   frame(state: GameState, speed: number): void {
+    this.state = state;
     if (this.onlineGuests() === 0) {
       this.events.length = 0;
       return;
     }
     const now = performance.now();
+    this.sendSelf(state, now);
+    // Bodies' packs (MP2) are part of the slow state: a fall or a looting reaches the others soon.
+    const rs = (state.tactical?.remains ?? []).map((r) => `${r.id}:${Object.values(r.inv).reduce((a, n) => a + (n ?? 0), 0)}`).join(',');
+    if (rs !== this.remainsSig) {
+      this.remainsSig = rs;
+      this.metaSoon = Math.min(this.metaSoon, now + NET.metaAfterCommandMs);
+    }
     const t = state.tactical;
     const area = `${t?.cell ?? -1}:${t?.mapSeed ?? 0}:${state.world.travel ? 1 : 0}`;
     if (area !== this.area) {
@@ -220,10 +406,16 @@ export class HostSession {
     }
 
     const t0 = performance.now();
-    const players: PeerPose[] = [poseOf(this.selfId(), state)];
-    for (const p of this.peers.values()) if (p.online && p.pose) players.push(p.pose);
+    const players: PeerPose[] = [poseOf(this.selfId(), state.player)];
+    for (const p of this.peers.values()) {
+      if (!p.online) continue;
+      const body = state.players?.[String(p.id)];
+      const pose = body && body.cell === t?.cell ? poseOf(p.id, body) : p.pose;
+      if (pose) players.push(pose);
+    }
     const snap = this.enc.encode(state, {
       seq: this.seq++, hostTime: now, full, speed: speed === 0 ? 0 : state.time.speed, players, events: this.events, farTurn: this.seq % NET.farEvery === 0,
+      hostId: this.selfId(),
     });
     this.events = [];
     this.cost.snapMs = performance.now() - t0;
@@ -267,4 +459,22 @@ export class HostSession {
       }
     });
   }
+}
+
+function parseJson<T>(bytes: Uint8Array): T | null {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(2))) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** A JSON message as a binary frame: route, kind, then the text. */
+export function jsonFrame(route: number, kind: number, msg: unknown): Uint8Array {
+  const text = new TextEncoder().encode(JSON.stringify(msg));
+  const out = new Uint8Array(text.length + 2);
+  out[0] = route;
+  out[1] = kind;
+  out.set(text, 2);
+  return out;
 }

@@ -22,7 +22,7 @@
 
 import { CommandQueue, type Command, type CommandType } from '../core/commands.ts';
 import { EventBus, type GameEvent } from '../core/events.ts';
-import type { GameState, InputFrame, StaticGrid } from '../core/types.ts';
+import type { GameState, InputFrame, PeerFrame, StaticGrid } from '../core/types.ts';
 import { BALANCE } from '../data/balance.ts';
 import { buildSystem } from './build/index.ts';
 import { colonySystem } from './colony/index.ts';
@@ -31,6 +31,7 @@ import type { CommandHandlers, SimContext, System } from './system.ts';
 import { tacticalSystem } from './tactical/index.ts';
 import { advanceTime, timeCommands } from './time.ts';
 import { worldSystem } from './world/index.ts';
+import { asPlayer, playerById } from './tactical/party.ts';
 
 /** Time comes first only for its command handlers; its clock advance is phase 2 above. */
 const timeSystem: System = { id: 'time', commands: timeCommands };
@@ -49,8 +50,11 @@ export interface Sim {
   readonly events: EventBus;
   /** Queue a command; applied at the start of the next tick (or applyCommands call). */
   dispatch(cmd: Command): void;
-  /** One fixed step. Always advances by dt regardless of state.time.speed (the loop owns speed). */
-  tick(state: GameState, dt: number, input: InputFrame): void;
+  /**
+   * One fixed step. Always advances by dt regardless of state.time.speed (the loop owns speed).
+   * MP2: `peers` — the other players' reports (the host of a multiplayer game; by room id).
+   */
+  tick(state: GameState, dt: number, input: InputFrame, peers?: Readonly<Record<string, PeerFrame>>): void;
   /**
    * Apply queued commands and flush their events WITHOUT advancing time. The main loop calls this
    * every frame so that commands still work while paused (speed 0 / menu).
@@ -60,6 +64,8 @@ export interface Sim {
 }
 
 type AnyHandler = (state: GameState, cmd: Command, ctx: SimContext) => void;
+
+const NO_PEERS: Readonly<Record<string, PeerFrame>> = Object.freeze({});
 
 const NO_INPUT: InputFrame = Object.freeze({
   moveX: 0, moveZ: 0, lookDX: 0, lookDY: 0, fire: false, scope: false, holdBreath: false, sprint: false,
@@ -87,9 +93,10 @@ export function createSim(options: SimOptions = {}): Sim {
     }
   }
 
-  const makeCtx = (dt: number, input: InputFrame): SimContext => ({
+  const makeCtx = (dt: number, input: InputFrame, peers: Readonly<Record<string, PeerFrame>> = NO_PEERS): SimContext => ({
     dt,
     input,
+    peers,
     emit: (e) => events.emit(e),
     prevEvents,
     grid,
@@ -99,7 +106,11 @@ export function createSim(options: SimOptions = {}): Sim {
   const applyQueued = (state: GameState, ctx: SimContext): void => {
     for (const cmd of queue.drain()) {
       const handler = handlers.get(cmd.type);
-      if (handler) {
+      if (handler && cmd.pid !== undefined) {
+        // MP2: another player's command runs as that player (their pocket, their loadout, their events).
+        const p = playerById(state, cmd.pid);
+        if (p) asPlayer(state, p, ctx, (c) => handler(state, cmd, c));
+      } else if (handler) {
         handler(state, cmd, ctx);
       } else if (!warned.has(cmd.type)) {
         warned.add(cmd.type);
@@ -123,8 +134,8 @@ export function createSim(options: SimOptions = {}): Sim {
       prevEvents = prevEvents.length ? [...prevEvents, ...flushed] : flushed;
     },
 
-    tick(state, dt, input) {
-      const ctx = makeCtx(dt, input);
+    tick(state, dt, input, peers) {
+      const ctx = makeCtx(dt, input, peers);
       applyQueued(state, ctx); // 1
       const b = advanceTime(state, ctx); // 2
       for (const s of systems) s.step?.(state, ctx); // 3, 4

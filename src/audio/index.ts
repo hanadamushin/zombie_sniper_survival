@@ -326,7 +326,7 @@ export function createAudio(deps: Deps): Audio {
         if ((e.range ?? 0) >= S.impact.minRange || e.zombie !== null) impact(e);
         break;
       case 'zombieKilled':
-        if (e.by === 'player' && e.headshot && !e.knife) {
+        if (e.by === 'player' && e.pid === undefined && e.headshot && !e.knife) {
           const dx = e.pos[0] - listener.x;
           const dz = e.pos[2] - listener.z;
           headshot(Math.hypot(dx, dz));
@@ -348,6 +348,8 @@ export function createAudio(deps: Deps): Audio {
         break;
       }
       case 'defenderFired': defenderShot(e.pos[0], e.pos[2]); break;
+      case 'peerShot': if (e.pid !== undefined) defenderShot(e.pos[0], e.pos[2]); break;
+      case 'mateDown': if (e.pid !== undefined) low(0.3); break;
       case 'hordeWarning': bell(S.alarm.rings, S.alarm.level); break;
       case 'raidStarted': if (!e.away) bell(e.kind === 'horde' ? S.alarm.rings + 1 : 2, S.alarm.level); break;
       case 'raidEnded': if (!e.away && e.repelled) chime([392, 523.3], 0.3, 0.25, 'triangle'); break;
