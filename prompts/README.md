@@ -26,6 +26,7 @@
 | P1 | [P1_playtest_fixes.md](P1_playtest_fixes.md) | テストプレイの指摘（入口の見えない壁・S5 の二択をやめる・軍艦島への案内） | — | 中 |
 | W1 | [W1_weapons.md](W1_weapons.md) | 主人公の武器のバリエーション（7〜8 種・持ち替え・入手・銃声） | — | 大 |
 | C1 | [C1_companions.md](C1_companions.md) | 生存者の同行（最大 4 人の仲間と一緒に戦う） | — | 大 |
+| G1 | [G1_outpost_autonomy.md](G1_outpost_autonomy.md) | 駐屯地の自治（人口を本拠と別に数え、常駐者が役割分担・建築・防衛を自分で行う。C1 の後、MP3 の前） | — | 大 |
 | MP1 | [MP1_multiplayer_foundation.md](MP1_multiplayer_foundation.md) | マルチプレイ: 通信の土台と部屋（Cloudflare） | — | 大 |
 | MP2 | [MP2_multiplayer_players.md](MP2_multiplayer_players.md) | マルチプレイ: 複数のプレイヤーが同じ区域で戦う | — | 大 |
 | MP3 | [MP3_multiplayer_world.md](MP3_multiplayer_world.md) | マルチプレイ: 一緒に移動・早送りの合意・共同体 | — | 中 |
