@@ -118,8 +118,9 @@ export function checkCell(grid: StaticGrid, region: string, cell: number, quick 
   const map = mapFor(grid, cell);
   let ms = performance.now() - t0;
   // One slow run under load (parallel tests, a census in the background) must not fail a cell:
-  // over the limit, time it once more and keep the faster run (the cost of the work itself).
-  if (ms > REAL_CHECK.maxMs) {
+  // over the limit, time it again and keep the fastest run (the cost of the work itself).
+  // Up to three more tries: the full parallel suite on 4 cores still pushed a second run over (MP1).
+  for (let k = 0; k < 3 && ms > REAL_CHECK.maxMs; k++) {
     const t1 = performance.now();
     mapFor(grid, cell);
     ms = Math.min(ms, performance.now() - t1);
