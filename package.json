@@ -22,7 +22,8 @@
     "balance": "node tests/balance/run.ts",
     "balance:play": "node tests/balance/playthrough.ts",
     "weapons:table": "node tools/weapon-table.ts",
-    "doors": "node tools/real/doors.ts"
+    "doors": "node tools/real/doors.ts",
+    "rooms": "wrangler dev -c server/wrangler.rooms.jsonc --port 8787 --ip 127.0.0.1"
   },
   "dependencies": {
     "preact": "^11.2.0",
@@ -38,6 +39,7 @@
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0",
-    "world-atlas": "^2.0.2"
+    "world-atlas": "^2.0.2",
+    "wrangler": "^4.170.0"
   }
 }

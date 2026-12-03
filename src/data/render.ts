@@ -465,4 +465,12 @@ export const RENDER = {
     shakeScoped: 0.4,
     shakeDecay: 14,
   },
+  /** MP1: other players' bodies (render/tactical/peers.ts): standing height (m), colours by player id, name tags (screen-size sprites). */
+  peers: {
+    height: 1.75,
+    colors: [0x3d6fb0, 0xc08a2e, 0x4f9a54, 0xa8464f],
+    tagFontPx: 30,
+    tagScale: 0.045,
+    tagLift: 0.35,
+  },
 } as const;

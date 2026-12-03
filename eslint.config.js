@@ -9,7 +9,7 @@ const browserGlobals = ['window', 'document', 'navigator', 'localStorage', 'sess
   'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'HTMLElement', 'fetch'];
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'public', 'test-results', 'playwright-report'] },
+  { ignores: ['dist', 'node_modules', 'public', 'test-results', 'playwright-report', '**/.wrangler'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

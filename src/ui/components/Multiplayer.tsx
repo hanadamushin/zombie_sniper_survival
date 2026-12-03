@@ -1,0 +1,150 @@
+// MP1: the multiplayer screens — make or join a room, the lobby, and the status line / notices
+// shown over a game in a room. Text in i18n/ja.ts ('mp.*').
+
+import { useEffect, useState } from 'preact/hooks';
+import type { Difficulty, Mode } from '../../core/types.ts';
+import type { NetView } from '../../net/index.ts';
+import { MAX_MEMBERS } from '../../net/protocol.ts';
+import { t, type TextKey } from '../i18n/ja.ts';
+import type { MpActions } from '../store.ts';
+
+const endKey = (reason: NetView['ended']): TextKey =>
+  reason === 'host-left' ? 'mp.end.hostLeft' : reason === 'host-lost' ? 'mp.end.hostLost' : reason === 'full' ? 'mp.end.full' : reason === 'not-found' ? 'mp.end.notFound' : 'mp.end.network';
+
+/** Title-screen side: menu (make / join), connecting, lobby, ended. */
+export function MultiplayerScreen({ net, actions }: { net: NetView; actions: MpActions }) {
+  const [name, setName] = useState(net.name);
+  const [code, setCode] = useState(() => new URLSearchParams(location.search).get('room') ?? '');
+  const [difficulty, setDifficulty] = useState<Difficulty>(1);
+
+  if (net.phase === 'ended') {
+    return (
+      <div class="title-screen" data-testid="mp-ended">
+        <div class="title-card mp-card">
+          <h2>{t('mp.title')}</h2>
+          <p class="error" data-testid="mp-ended-reason">{t(endKey(net.ended))}</p>
+          <button class="primary" onClick={() => actions.leave()}>{t('mp.backToTitle')}</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (net.phase === 'menu' || net.phase === 'connecting') {
+    const busy = net.phase === 'connecting';
+    const err = net.error ? t(`mp.error.${net.error}` as TextKey) : null;
+    return (
+      <div class="title-screen" data-testid="mp-menu">
+        <div class="title-card mp-card">
+          <h2>{t('mp.title')}</h2>
+          <p class="mp-note">{t('mp.menuNote')}</p>
+          <label class="mp-field">
+            <span class="label">{t('mp.name')}</span>
+            <input data-testid="mp-name" maxLength={16} value={name} placeholder={t('mp.namePlaceholder')} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          </label>
+          <button class="primary" data-testid="mp-create" disabled={busy} onClick={() => actions.create(name)}>
+            {t('mp.create')}
+            <small> — {t('mp.createNote')}</small>
+          </button>
+          <div class="mp-join">
+            <input
+              data-testid="mp-code" inputMode="numeric" maxLength={7} value={code} placeholder={t('mp.codePlaceholder')}
+              onInput={(e) => setCode((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => e.key === 'Enter' && actions.join(code, name)}
+            />
+            <button class="primary" data-testid="mp-join" disabled={busy} onClick={() => actions.join(code, name)}>{t('mp.join')}</button>
+          </div>
+          {busy && <p class="mp-note">{t('mp.connecting')}</p>}
+          {err && <p class="error" data-testid="mp-error">{err}</p>}
+          <button data-testid="mp-back" onClick={() => (busy ? actions.leave() : actions.close())}>{t('mp.back')}</button>
+        </div>
+      </div>
+    );
+  }
+
+  // Lobby (and a guest waiting for the world).
+  const me = net.members.find((m) => m.id === net.selfId);
+  const guests = net.members.filter((m) => !m.host && m.online);
+  const allReady = guests.every((m) => m.ready);
+  return (
+    <div class="title-screen" data-testid="mp-lobby">
+      <div class="title-card mp-card">
+        <h2>{t('mp.lobby')}</h2>
+        <div class="mp-code">
+          <span class="label">{t('mp.code')}</span>
+          <strong data-testid="mp-room-code">{net.code}</strong>
+        </div>
+        <p class="mp-note">{net.role === 'host' ? t('mp.shareCode') : t('mp.joinedAs', { name: me?.name ?? net.name })}</p>
+        <ul class="mp-members" data-testid="mp-members">
+          {net.members.map((m) => (
+            <li key={m.id} class={m.online ? '' : 'offline'} data-ready={m.ready}>
+              <span class="mp-dot" data-color={(m.id - 1) % 4} />
+              <span class="mp-member-name">{m.name}{m.id === net.selfId ? t('mp.you') : ''}</span>
+              <span class="mp-member-state">{!m.online ? t('mp.offline') : m.host ? t('mp.host') : m.ready ? t('mp.ready') : t('mp.notReady')}</span>
+            </li>
+          ))}
+          {Array.from({ length: Math.max(0, MAX_MEMBERS - net.members.length) }, (_, i) => (
+            <li key={`empty${i}`} class="empty"><span class="mp-member-name">{t('mp.emptySeat')}</span></li>
+          ))}
+        </ul>
+        {net.role === 'host' ? (
+          <>
+            <div class="row" role="group" aria-label={t('title.difficulty')}>
+              <span class="label">{t('title.difficulty')}</span>
+              {([0, 1, 2] as const).map((d) => (
+                <button key={d} class={d === difficulty ? 'chip active' : 'chip'} onClick={() => setDifficulty(d)}>
+                  {t(`difficulty.${d}` as TextKey)}
+                </button>
+              ))}
+            </div>
+            <button class="primary" data-testid="mp-start" disabled={!allReady} onClick={() => actions.start(difficulty)}>
+              {t('mp.start')}
+              {!allReady && <small> — {t('mp.waitReady')}</small>}
+            </button>
+          </>
+        ) : net.waiting ? (
+          <p class="mp-note" data-testid="mp-waiting">{net.started ? t('mp.waitWorld') : t('mp.waitHost')}</p>
+        ) : (
+          <button class={me?.ready ? 'primary active' : 'primary'} data-testid="mp-ready" onClick={() => actions.ready(!me?.ready)}>
+            {me?.ready ? t('mp.unready') : t('mp.readyButton')}
+          </button>
+        )}
+        {net.hostLostUntil !== null && <p class="error">{t('mp.hostLostShort')}</p>}
+        <button data-testid="mp-leave" onClick={() => actions.leave()}>{t('mp.leave')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Over a running game: room, players, link; the host's disconnection; the end of the room. */
+export function MpStatus({ net, actions, mode }: { net: NetView; actions: MpActions; mode: Mode }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (net.hostLostUntil === null) return;
+    const id = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(id);
+  }, [net.hostLostUntil]);
+  const online = net.members.filter((m) => m.online).length;
+  const left = net.hostLostUntil !== null ? Math.max(0, Math.ceil((net.hostLostUntil - performance.now()) / 1000)) : 0;
+  return (
+    <>
+      <div class="mp-status" data-testid="mp-status" data-mode={mode}>
+        <span>{t('mp.statusRoom', { code: net.code ?? '' })}</span>
+        <span>{t('mp.statusPlayers', { n: online })}</span>
+        {net.role === 'guest' && Number.isFinite(net.rtt) && <span>{t('mp.statusRtt', { ms: Math.round(net.rtt) })}</span>}
+        <span>{t(net.role === 'host' ? 'mp.roleHost' : 'mp.roleGuest')}</span>
+        {net.link === 'reconnecting' && <span class="warn">{t('mp.reconnecting')}</span>}
+      </div>
+      {net.hostLostUntil !== null && net.phase !== 'ended' && (
+        <div class="mp-banner" data-testid="mp-host-lost">{t('mp.hostLost', { s: left })}</div>
+      )}
+      {net.phase === 'ended' && (
+        <div class="mp-ended-overlay" data-testid="mp-ended">
+          <div class="mp-ended-box">
+            <p data-testid="mp-ended-reason">{t(endKey(net.ended))}</p>
+            <button class="primary" onClick={() => actions.leave()}>{t('mp.backToTitle')}</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

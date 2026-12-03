@@ -35,3 +35,13 @@ MP1 が部屋と通信の土台を作りました。あなたの仕事は、**si
 
 ## 終わりに
 `CLAUDE.md` の「終わる前にやること」を実行。次の MP の担当への注意は、次のプロンプトの末尾に追記してください。
+
+## MP1 からの引き継ぎ（MP1 の担当が追記）
+- 構造は `docs/04_architecture.md` §11、数値は `src/data/net.ts` と `docs/02_systems_spec.md` §11。試すには `npm run rooms`（部屋のサーバ）＋ `npm run dev`、e2e は `e2e/multiplayer.spec.ts`（`npm run e2e` が部屋のサーバも立てる）
+- **今の参加者**: 世界を計算しない。`GuestSession.mirror`（キーフレームから作った `GameState`）を描くだけで、`mirror.player` が参加者自身（手元で `updatePlayer` だけ走らせる。位置は参加者が決めて 20Hz でホストへ送る）。ホストの体と他の参加者はスナップショットの `players`（`PeerPose`: 位置・向き・姿勢・覗き・死亡・体力・武器の番号）から補間して描く
+- **ホスト側で参加者を sim に入れる口**: `HostSession.peers`（id → 最新の `pose` と `input: InputFrame`）。MP2 で `GameState.players` を足したら、ここから毎ステップ入力を流し込む形にできる。スナップショットの `players` は今も全員分を運んでいる（ホストの id は部屋の id、ふつう 1）
+- 参加者の射撃をどこで判定するか（ホストで判定するなら、参加者はゾンビを 150ms＋片道の遅れで見ているので巻き戻しが要る）を決めること。補間の遅れは `NET.interpDelayMs`
+- イベントは `FORWARDED_EVENTS`（`net/host.ts`）だけが参加者に届き、スナップショットの時刻まで待ってから参加者の `EventBus` に流れる。ホストの `zombieKilled.by` は `-ホストid` に置き換えている（参加者の画面でヒットストップ・倒した印が出ないように）。他のプレイヤーの銃声を出すなら `shotFired` を別の形で送る（そのまま流すと参加者の画面が揺れて銃が反動する）
+- 参加者のコマンドは `GUEST_COMMANDS`（ホストで実行）と `LOCAL_COMMANDS`（手元）。移動・補給・工房・速度は `main.ts` の `dispatch` で断っている（MP3 で合意制に）
+- 人形と名前の札（`render/tactical/peers.ts`）は仮。一人用では描かない（ドローコール 0）
+- 注意: ホストが死ぬと一人用の「3 日飛ばし」が走り、共同体がなければ敗北になる（参加者の画面にも出る）。キーフレームは `JSON.stringify` で 14ms かかる（ほとんどが戦略地図のセル配列）。参加者が増えて区域の変化が多いなら、セル配列の文字列を日付ごとに使い回すとよい

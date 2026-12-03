@@ -6,6 +6,7 @@ import type { SaveMeta, SlotId } from '../core/save.ts';
 import type { CellId, Difficulty, GameState, StaticGrid } from '../core/types.ts';
 import type { ScenarioData } from '../sim/world/scenario.ts';
 import type { StartCandidate } from '../sim/world/start.ts';
+import type { NetView } from '../net/index.ts';
 
 export interface UiActions {
   dispatch(cmd: Command): void;
@@ -29,6 +30,20 @@ export interface UiActions {
   audioTest?(): void;
   audioState?(): string;
   togglePause(): void;
+  /** MP1: the multiplayer screens (absent: no multiplayer in this build / tests). */
+  mp?: MpActions;
+}
+
+/** MP1: rooms and the lobby (src/net). */
+export interface MpActions {
+  open(): void;
+  close(): void;
+  create(name: string): void;
+  join(code: string, name: string): void;
+  ready(on: boolean): void;
+  start(difficulty: Difficulty): void;
+  /** Leave the room (back to the title). */
+  leave(): void;
 }
 
 /** The opening shown between "new game" and the first tick. */
@@ -47,4 +62,6 @@ export interface UiSnapshot {
   rev: number;
   fps: number;
   drawCalls: number;
+  /** MP1: the multiplayer room as seen from here (null: single-player). */
+  net: NetView | null;
 }

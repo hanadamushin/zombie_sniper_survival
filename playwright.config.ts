@@ -16,10 +16,20 @@ export default defineConfig({
     trace: 'off',
     launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
   },
-  webServer: {
-    command: `npm run build && npx vite preview --port ${PORT} --strictPort`,
-    port: PORT,
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: `npm run build && npx vite preview --port ${PORT} --strictPort`,
+      port: PORT,
+      reuseExistingServer: true,
+      timeout: 120_000,
+    },
+    // MP1: the multiplayer rooms (Cloudflare Worker + Durable Objects, run locally by wrangler).
+    // The preview server passes /api through to it (vite.config.ts).
+    {
+      command: 'npm run rooms',
+      url: 'http://127.0.0.1:8787/api/rooms/health',
+      reuseExistingServer: true,
+      timeout: 120_000,
+    },
+  ],
 });

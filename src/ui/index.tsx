@@ -7,6 +7,7 @@ import type { EventBus } from '../core/events.ts';
 import type { GameState, StaticGrid } from '../core/types.ts';
 import { App } from './components/App.tsx';
 import type { IntroData, UiActions, UiSnapshot } from './store.ts';
+import type { NetView } from '../net/index.ts';
 import { t } from './i18n/ja.ts';
 import { liveFrame } from './live.ts';
 import { createNotifier, type Notifier } from './notify.ts';
@@ -23,6 +24,8 @@ export interface Ui {
   setIntro(intro: IntroData | null): void;
   /** A different game is now running (new, loaded, or back from the range): forget its notices. */
   reset(): void;
+  /** MP1: the multiplayer room changed (null: single-player). */
+  setNet(net: NetView | null): void;
   readonly notifier: Notifier;
 }
 
@@ -33,7 +36,7 @@ export interface UiDeps {
 }
 
 export function createUi(root: HTMLElement, actions: UiActions, deps: UiDeps): Ui {
-  const snap: UiSnapshot = { grid: null, intro: null, state: null, rev: 0, fps: 0, drawCalls: 0 };
+  const snap: UiSnapshot = { grid: null, intro: null, state: null, rev: 0, fps: 0, drawCalls: 0, net: null };
   // The display name lives in one place (ja.ts 'app.title'); the browser tab follows it.
   document.title = t('app.title');
   let painting = false;
@@ -81,6 +84,10 @@ export function createUi(root: HTMLElement, actions: UiActions, deps: UiDeps): U
     },
     reset() {
       notifier.reset();
+    },
+    setNet(net) {
+      snap.net = net && net.phase !== 'off' ? net : null;
+      paint();
     },
   };
 }

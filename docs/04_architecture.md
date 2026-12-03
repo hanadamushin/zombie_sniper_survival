@@ -65,7 +65,9 @@
 │   ├─ render/             # Three.js（地形、建物、ゾンビ、生存者、スコープ、空）
 │   ├─ ui/                 # Preact（HUD、指揮パネル、戦略地図、メニュー）
 │   ├─ input/              # キーボード・マウス（のちにタッチ）→ コマンド/入力状態
+│   ├─ net/                # MP1: マルチプレイの通信（部屋・ホスト／参加者のセッション・差分の符号化）。sim からは import しない
 │   └─ audio/
+├─ server/                 # MP1: 部屋の Cloudflare Worker ＋ Durable Object（core.ts が純ロジック、index.ts が Workers の殻）
 ├─ tests/                  # Vitest。sim と gen と tools を対象
 └─ e2e/                    # Playwright スモーク（`npm run e2e`）
 ```
@@ -454,3 +456,28 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 - `tests/balance/**`: ヘッドレスで「ボットがN日プレイ」するシナリオテスト（バランス担当が整備）
 - Playwright（`npm run e2e`、`e2e/`）: 起動 → 新規ゲーム → 速度・モード切替 → セーブ → リロードして続きから → エラーなし。射撃実装後に「1発撃つ」を足す
 - `npm run check` = 型検査 + lint + vitest。**各セッションは終了前に必ず通す**
+
+## 11. マルチプレイ（MP1: 通信の土台と部屋）
+
+一人用とは別のモード。一人用の道筋は変えず、マルチのときだけ `src/net/` の層が入る（`main.ts` の `dispatch` と `runFrame` の分岐、`net.active()` が偽なら一人用と同じ）。
+
+```
+   ホストのブラウザ                    Cloudflare（server/）                参加者のブラウザ
+ ┌────────────────────┐           ┌──────────────────────┐           ┌────────────────────────┐
+ │ sim.tick（今までどおり）│  snap 15Hz │ Worker /api/rooms     │  中継     │ GuestSession            │
+ │ HostSession          │──────────▶│ Durable Object = 部屋  │─────────▶│  mirror: GameState      │
+ │  SnapshotEncoder     │  key/meta │  名簿・準備・開始・中継   │           │  補間（150ms 遅れで描く） │
+ │  guests の姿勢・入力   │◀──────────│  ホスト切断の猶予 20 秒  │◀─────────│  自分の体は手元で歩く     │
+ └────────────────────┘ input/cmd └──────────────────────┘ input/cmd └────────────────────────┘
+```
+
+- **部屋**（`server/core.ts`）: `POST /api/rooms` で 6 桁の合言葉を取る（Durable Object の名前 = 合言葉）。`GET /api/rooms/<code>/ws?name=&token=` で WebSocket。最初の接続でホストは `hostToken`、参加者は席の `token` を受け取り、同じ token で入り直すと同じ席（id）に戻る。ホストが自分で抜けると即閉じ、通信が切れたら 20 秒（`HOST_GRACE_SECONDS`）待って閉じる。満員は 4 人。部屋は世界を知らない（中継とロビーだけ）
+- **メッセージ**（`src/net/protocol.ts`）: 文字列 = JSON の制御（welcome・roster・joined・left・started・hostLost・hostBack・closed）。バイナリ = ゲームのデータで、1 バイト目が宛先（ホスト→ 0 で全員・n で id n）／送り主（参加者→ 部屋が id を書く）、2 バイト目が種類（`BIN`）
+- **ホスト**（`src/net/host.ts`）: sim は一人用のまま。毎フレームの sim の後に、15Hz でスナップショット（`snapshot.ts`）を全員へ。参加者が入った・区域が変わったときは **キーフレーム**（`GameState` から動くもの＝ゾンビ・死体・弾を除いた全体、gzip、60KB ごとに分割、`sync.ts`）と、続けて全部入りのスナップショット。2 秒ごと（参加者のコマンドの直後は 0.2 秒後）に **meta**（共同体・拠点・研究・戦略地図の小さな値。セルの配列は日付が変わったとき・区域が変わったとき・60 秒ごと）
+- **スナップショット**: 時刻、ホストの区域（セル・マップのシード）、全プレイヤーの姿勢、ゾンビ（前回から量子化した値が変わったものだけ 17 バイト／体。プレイヤーから 200m より遠く追跡中でないものは 2 回に 1 回）、消えた id、死体、本拠の生存者の位置、飛んでいる弾すべて、見せる・聞かせるイベント（`FORWARDED_EVENTS`。撃った本人の反動・画面の揺れは送らない。ホストの `zombieKilled.by` は `-ホストid` に変える）
+- **参加者**（`src/net/guest.ts`）: 世界を計算しない。キーフレームから **鏡の `GameState`** を作り、`main.start` に渡すので描画・UI は一人用と同じものがそのまま動く。地形・建物は同じシードと区域データから手元で生成（送らない）。スナップショットの値は「ホストの時計で今から 150ms 前（`NET.interpDelayMs`）」の位置に補間して鏡に書く（ホストの時計との差は、届いた中でいちばん速かったスナップショットで見積もる）。自分の体は `updatePlayer` で手元の地図の上を歩き、20Hz で姿勢と `InputFrame` をホストへ
+- **コマンドの行き先**: 参加者の `setMode` / `markSeen` は手元、共同体の操作（`GUEST_COMMANDS`）はホストへ送ってホストの sim が実行、移動・補給・速度など本人や全員にかかわるものは MP1 では断る（トースト）。マルチでは誰の `setSpeed` も断る（全員一致の仕組みは MP3）。ホストがメニューを開いても世界は止まらない
+- **セーブ**: マルチでは一人用のセーブ（オート含む）に一切書かない（MP4 が別のスロットを作る）
+- **描画**: 他のプレイヤーは `render/tactical/peers.ts`（人の形の箱＋名前の札。2＋札の数のドローコール、一人用では 0）
+- **開発**: `npm run rooms`（`server/wrangler.rooms.jsonc` で部屋だけを wrangler dev、8787 番）。`npm run dev` / `vite preview` は `/api` をそこへ通す。`?server=<origin>` で別の部屋サーバ、`?netDelay=<ms>` で往復の遅れを足して試せる。本番は `wrangler.jsonc` が静的配信と同じ Worker に部屋を載せる（`/api/*` だけ Worker が先に受ける）
+

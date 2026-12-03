@@ -1,0 +1,361 @@
+// Multiplayer facade (MP1): rooms, lobby, and the host / guest sessions, as main.ts and the UI
+// see them. The single-player game never touches this: every hook below is a no-op until the
+// player opens the multiplayer screen. The sim does not import src/net.
+
+import type { Command } from '../core/commands.ts';
+import type { EventBus } from '../core/events.ts';
+import type { Difficulty, GameState, InputFrame } from '../core/types.ts';
+import { RoomClient, createRoom, type LinkState } from './client.ts';
+import { GuestSession, LOCAL_COMMANDS } from './guest.ts';
+import { HostSession } from './host.ts';
+import { cleanName, validCode, type MemberInfo, type RoomEndReason, type ServerMsg } from './protocol.ts';
+import type { PeerPose } from './snapshot.ts';
+
+export type NetPhase = 'off' | 'menu' | 'connecting' | 'lobby' | 'playing' | 'ended';
+export type NetError = 'bad-code' | 'not-found' | 'full' | 'network' | 'server';
+
+export interface NetView {
+  phase: NetPhase;
+  role: 'host' | 'guest' | null;
+  code: string | null;
+  selfId: number;
+  name: string;
+  members: MemberInfo[];
+  started: boolean;
+  link: LinkState;
+  /** performance.now() by which the room closes unless the host comes back (null: the host is there). */
+  hostLostUntil: number | null;
+  /** Why the room ended (phase 'ended'). */
+  ended: RoomEndReason | 'network' | null;
+  /** Last error on the multiplayer screen. */
+  error: NetError | null;
+  /** Guest after the start: waiting for the host to choose the start / for the world to arrive. */
+  waiting: boolean;
+  rtt: number;
+  /** Bytes per second sent / received over the last few seconds. */
+  up: number;
+  down: number;
+}
+
+export interface Body {
+  pose: PeerPose;
+  name: string;
+}
+
+export interface NetDeps {
+  events: EventBus;
+  /** Host: a guest's command for the shared colony. */
+  applyCommand(cmd: Command, from: number): void;
+  /** Host: prepare a new world and show the opening (main.newGame). */
+  startHostGame(difficulty: Difficulty): Promise<boolean>;
+  /** Guest: the host's world arrived (main.start). */
+  guestWorld(mirror: GameState): void;
+  /** The player left the room (back to the title). */
+  left(): void;
+  /** The view changed (the UI repaints). */
+  changed(view: NetView): void;
+}
+
+const NAME_KEY = 'mimi.mp.name';
+const SEAT_KEY = 'mimi.mp.seat';
+
+function storedName(): string {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Where the room server is: `?server=` (tests, a dev server elsewhere), the build setting, or this origin. */
+function serverBase(): string {
+  const param = new URLSearchParams(location.search).get('server');
+  const env = (import.meta.env as Record<string, string | undefined>).VITE_ROOM_SERVER;
+  return param || env || location.origin;
+}
+
+export interface Net {
+  readonly view: NetView;
+  /** In a room (or on the multiplayer screens): single-player-only things are off. */
+  active(): boolean;
+  isHost(): boolean;
+  isGuest(): boolean;
+  openMenu(): void;
+  closeMenu(): void;
+  create(name: string): Promise<void>;
+  join(code: string, name: string): void;
+  ready(on: boolean): void;
+  start(difficulty: Difficulty): Promise<void>;
+  leave(): void;
+  /** Host: its game started (main.start). */
+  hostStarted(state: GameState): void;
+  /** Host: after the sim each frame. */
+  hostFrame(state: GameState, speed: number): void;
+  /** Guest: instead of the sim each frame; returns the camera's interpolation factor. */
+  guestFrame(state: GameState, realDt: number, input: InputFrame, consumed: () => void): number;
+  /** Guest: route a command. Returns false when it should be applied locally (the guest's own view). */
+  route(cmd: Command): boolean;
+  /** Other players' bodies to draw this frame. */
+  bodies(realDt: number): Body[];
+  /** e2e / debug. */
+  readonly debug: {
+    host(): HostSession | null;
+    guest(): GuestSession | null;
+    client(): RoomClient | null;
+    drop(): void;
+    totals(): { up: number; down: number };
+  };
+}
+
+export function createNet(deps: NetDeps): Net {
+  const view: NetView = {
+    phase: 'off', role: null, code: null, selfId: 0, name: storedName(), members: [], started: false, link: 'closed',
+    hostLostUntil: null, ended: null, error: null, waiting: false, rtt: NaN, up: 0, down: 0,
+  };
+  let client: RoomClient | null = null;
+  let host: HostSession | null = null;
+  let guest: GuestSession | null = null;
+  let rateT = 0;
+  const changed = (): void => deps.changed({ ...view, members: [...view.members] });
+
+  const reset = (): void => {
+    client = null;
+    host?.dispose();
+    host = null;
+    guest = null;
+    Object.assign(view, { role: null, code: null, selfId: 0, members: [], started: false, link: 'closed', hostLostUntil: null, ended: null, waiting: false, rtt: NaN, up: 0, down: 0 });
+  };
+
+  const saveName = (name: string): string => {
+    const n = cleanName(name, 'プレイヤー');
+    view.name = n;
+    try {
+      localStorage.setItem(NAME_KEY, n);
+    } catch {
+      // private mode
+    }
+    return n;
+  };
+
+  const onJson = (msg: ServerMsg): void => {
+    switch (msg.t) {
+      case 'welcome':
+        view.selfId = msg.id;
+        view.code = msg.code;
+        view.started = msg.started;
+        view.error = null;
+        if (view.phase === 'connecting') view.phase = 'lobby';
+        if (view.role === 'guest') {
+          view.waiting = msg.started && !guest?.mirror;
+          try {
+            sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code: msg.code, token: msg.token }));
+          } catch {
+            // private mode
+          }
+        }
+        break;
+      case 'roster':
+        view.members = msg.members;
+        view.started = msg.started;
+        if (guest) guest.names = new Map(msg.members.map((m) => [m.id, m.name]));
+        break;
+      case 'joined':
+        host?.joined(msg.id, msg.name);
+        break;
+      case 'left':
+        host?.left(msg.id, msg.gone);
+        break;
+      case 'started':
+        view.started = true;
+        if (view.role === 'guest') view.waiting = !guest?.mirror;
+        break;
+      case 'hostLost':
+        view.hostLostUntil = performance.now() + msg.grace * 1000;
+        break;
+      case 'hostBack':
+        view.hostLostUntil = null;
+        break;
+      case 'closed':
+        view.ended = msg.reason;
+        break;
+      case 'pong':
+        break;
+    }
+    changed();
+  };
+
+  const onLink = (link: LinkState, reason?: RoomEndReason | 'network'): void => {
+    view.link = link;
+    if (link === 'closed') {
+      if (view.phase === 'connecting') {
+        // Never got in: back to the menu with the reason.
+        const err: NetError = reason === 'full' ? 'full' : reason === 'not-found' ? 'not-found' : 'network';
+        reset();
+        view.phase = 'menu';
+        view.error = err;
+      } else {
+        guest?.stop();
+        view.ended = view.ended ?? reason ?? 'network';
+        view.phase = 'ended';
+        view.hostLostUntil = null;
+      }
+    }
+    changed();
+  };
+
+  const connect = (code: string, name: string, token: string | null, role: 'host' | 'guest'): void => {
+    view.phase = 'connecting';
+    view.role = role;
+    view.code = code;
+    view.error = null;
+    view.ended = null;
+    const delay = Number(new URLSearchParams(location.search).get('netDelay') ?? 0);
+    client = new RoomClient({
+      base: serverBase(), code, name, token, delayMs: Number.isFinite(delay) && delay > 0 ? delay / 2 : 0,
+      onJson, onLink,
+      onBinary: (bytes) => {
+        if (host) host.binary(bytes);
+        else guest?.binary(bytes);
+      },
+    });
+    const send = (bytes: Uint8Array): void => client?.sendBinary(bytes);
+    if (role === 'host') {
+      host = new HostSession({ send }, () => view.selfId, deps.events, deps.applyCommand);
+    } else {
+      guest = new GuestSession({
+        send, selfId: () => view.selfId, events: deps.events,
+        world: (mirror) => {
+          if (view.phase === 'ended') return;
+          view.phase = 'playing';
+          view.waiting = false;
+          deps.guestWorld(mirror);
+          changed();
+        },
+      });
+    }
+    changed();
+  };
+
+  const net: Net = {
+    view,
+    active: () => view.phase !== 'off',
+    isHost: () => view.role === 'host' && host !== null,
+    isGuest: () => view.role === 'guest' && guest !== null && guest.mirror !== null,
+    openMenu() {
+      if (view.phase !== 'off') return;
+      view.phase = 'menu';
+      view.error = null;
+      changed();
+    },
+    closeMenu() {
+      if (view.phase !== 'menu') return;
+      view.phase = 'off';
+      changed();
+    },
+    async create(name) {
+      const n = saveName(name);
+      view.phase = 'connecting';
+      view.error = null;
+      changed();
+      try {
+        const room = await createRoom(serverBase());
+        connect(room.code, n, room.hostToken, 'host');
+      } catch (err) {
+        console.warn('[net] could not create a room', err);
+        reset();
+        view.phase = 'menu';
+        view.error = 'server';
+        changed();
+      }
+    },
+    join(code, name) {
+      const c = code.replace(/\D/g, '');
+      if (!validCode(c)) {
+        view.error = 'bad-code';
+        changed();
+        return;
+      }
+      const n = saveName(name);
+      let token: string | null = null;
+      try {
+        const seat = JSON.parse(sessionStorage.getItem(SEAT_KEY) ?? 'null') as { code: string; token: string } | null;
+        if (seat?.code === c) token = seat.token;
+      } catch {
+        // none
+      }
+      connect(c, n, token, 'guest');
+    },
+    ready(on) {
+      client?.send({ t: 'ready', ready: on });
+    },
+    async start(difficulty) {
+      if (view.role !== 'host' || !client) return;
+      if (!view.started) client.send({ t: 'start' });
+      await deps.startHostGame(difficulty);
+    },
+    leave() {
+      const was = view.phase;
+      client?.leave();
+      reset();
+      view.phase = 'off';
+      view.error = null;
+      try {
+        sessionStorage.removeItem(SEAT_KEY);
+      } catch {
+        // none
+      }
+      changed();
+      if (was !== 'off' && was !== 'menu') deps.left();
+    },
+    hostStarted(state) {
+      if (!host) return;
+      view.phase = 'playing';
+      host.restart();
+      host.frame(state, 0);
+      changed();
+    },
+    hostFrame(state, speed) {
+      if (!host) return;
+      host.frame(state, speed);
+      tickRates();
+    },
+    guestFrame(state, realDt, input, consumed) {
+      const g = guest;
+      if (!g) return 1;
+      const a = g.frame(state, realDt, input, consumed);
+      view.rtt = g.stats.rtt;
+      tickRates();
+      return a;
+    },
+    route(cmd) {
+      if (!guest) return false;
+      if (LOCAL_COMMANDS.has(cmd.type)) return false;
+      guest.command(cmd);
+      return true;
+    },
+    bodies(realDt) {
+      if (host) return host.bodies(realDt);
+      if (guest) return guest.bodies;
+      return [];
+    },
+    debug: {
+      host: () => host,
+      guest: () => guest,
+      client: () => client,
+      drop: () => client?.drop(),
+      totals: () => ({ up: client?.meter.totalUp ?? 0, down: client?.meter.totalDown ?? 0 }),
+    },
+  };
+
+  function tickRates(): void {
+    const now = performance.now();
+    if (!client || now - rateT < 1000) return;
+    rateT = now;
+    const r = client.meter.rate();
+    view.up = r.up;
+    view.down = r.down;
+    changed();
+  }
+
+  return net;
+}

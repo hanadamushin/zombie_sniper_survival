@@ -1,11 +1,20 @@
 // Cloudflare (Workers static assets): serves the built game in dist/ as a static site.
 // Build command: npm run build — Deploy command: npx wrangler deploy
+// MP1: the same Worker also hosts the multiplayer rooms (server/index.ts, one Durable Object per
+// room). Only /api/* reaches the Worker; everything else is the static game as before.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "mimi-no-kuni",
   "compatibility_date": "2026-11-01",
+  "main": "server/index.ts",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // SQLite-backed Durable Objects are the kind available on the Workers free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

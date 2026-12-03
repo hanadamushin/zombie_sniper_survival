@@ -38,6 +38,9 @@ import { createUi } from './ui/index.tsx';
 import { loadGrid, loadScenario } from './worldData.ts';
 import { createAudio } from './audio/index.ts';
 import { onSettings, settings } from './settings.ts';
+import { createNet } from './net/index.ts';
+import { createPeerRenderer } from './render/tactical/peers.ts';
+import type { Command } from './core/commands.ts';
 
 const FIXED = BALANCE.time.fixedStep;
 
@@ -52,7 +55,29 @@ const stepper = createStepper({ fixedStep: FIXED, ...BALANCE.loop });
 /** The running game, or null on the title screen. */
 let state: GameState | null = null;
 
-const input = createInput({ canvas, dispatch: sim.dispatch, getState: () => state, events: sim.events });
+/**
+ * MP1: every command from the input layer and the UI goes through here. Single-player: straight to
+ * the sim. In a multiplayer room: no speed changes (MP3 brings the agreement); a guest's commands
+ * go to the host, except those about its own view.
+ */
+function dispatch(cmd: Command): void {
+  if (net.active()) {
+    if (cmd.type === 'setSpeed') {
+      sim.events.emit({ type: 'commandRejected', command: 'mp', reason: 'mpSpeed' });
+      sim.events.flush();
+      return;
+    }
+    if (net.isGuest() && (cmd.type === 'travel' || cmd.type === 'resupply' || cmd.type === 'craft' || cmd.type === 'rackStore' || cmd.type === 'rackTake' || cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {
+      sim.events.emit({ type: 'commandRejected', command: 'mp', reason: 'mpHostOnly' });
+      sim.events.flush();
+      return;
+    }
+    if (net.route(cmd)) return;
+  }
+  sim.dispatch(cmd);
+}
+
+const input = createInput({ canvas, dispatch, getState: () => state, events: sim.events });
 // 08: synthesised sound; starts on the first key press or click.
 const audio = createAudio({ events: sim.events, getState: () => state, getGrid: () => grid });
 
@@ -67,6 +92,7 @@ function start(next: GameState): void {
   renderer.reset(next);
   ui.reset();
   ui.sync(state);
+  if (net.isHost()) net.hostStarted(next); // MP1: the guests get this world
 }
 
 /** Static map; loaded on first use and handed to the sim and the UI. */
@@ -130,6 +156,7 @@ let suspended: GameState | null = null;
  * `?range=1` opens it at boot. A running game is put aside (and autosaved), not ended.
  */
 function openRange(yard: boolean | 2 | 3 | 4 = false, region = 0): void {
+  if (net.active()) return; // MP1: not from a multiplayer game
   if (state && !state.flags.range) {
     void saveSlot(AUTO_SLOT);
     suspended = state;
@@ -162,6 +189,8 @@ function leaveRange(): void {
 
 async function saveSlot(slot: SlotId): Promise<boolean> {
   if (!state || state.flags.range) return false;
+  // MP1: a multiplayer game never touches the single-player saves (MP4 adds its own slot).
+  if (net.active()) return false;
   // 08: a lost game never overwrites the autosave, so the defeat screen can offer to pick up from it.
   if (state.flags.defeat && slot === AUTO_SLOT) return false;
   try {
@@ -174,6 +203,7 @@ async function saveSlot(slot: SlotId): Promise<boolean> {
 }
 
 async function loadSlot(slot: SlotId): Promise<boolean> {
+  if (net.active()) net.leave(); // MP1: a single-player save is played alone
   try {
     const loaded = await loadGame(store, slot);
     if (!loaded) return false;
@@ -189,6 +219,10 @@ async function loadSlot(slot: SlotId): Promise<boolean> {
 }
 
 function quitToTitle(): void {
+  if (net.active()) {
+    net.leave(); // comes back through endMultiplayer()
+    return;
+  }
   void saveSlot(AUTO_SLOT);
   suspended = null;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -196,8 +230,33 @@ function quitToTitle(): void {
   ui.sync(null);
 }
 
+/** MP1: the room was left or closed: back to the title (the single-player game is untouched). */
+function endMultiplayer(): void {
+  pending = null;
+  ui.setIntro(null);
+  if (document.pointerLockElement) document.exitPointerLock();
+  state = null;
+  ui.sync(null);
+}
+
+const net = createNet({
+  events: sim.events,
+  applyCommand: (cmd) => sim.dispatch(cmd),
+  startHostGame: (difficulty) => newGame(difficulty),
+  // The guest has not loaded the static map yet (no new game / load on its side).
+  guestWorld: (mirror) => {
+    void ensureGrid().then(
+      () => net.view.phase === 'playing' && start(mirror),
+      (err: unknown) => console.warn('[data] failed to load the map', err),
+    );
+  },
+  left: endMultiplayer,
+  changed: (view) => ui.setNet(view),
+});
+renderer.register(createPeerRenderer((dt) => net.bodies(dt)));
+
 const ui = createUi(uiRoot, {
-  dispatch: sim.dispatch,
+  dispatch,
   newGame,
   chooseStart,
   cancelIntro,
@@ -211,6 +270,15 @@ const ui = createUi(uiRoot, {
   togglePause: input.togglePause,
   audioTest: () => audio.test(),
   audioState: () => audio.status().state,
+  mp: {
+    open: () => net.openMenu(),
+    close: () => net.closeMenu(),
+    create: (name) => void net.create(name),
+    join: (code, name) => net.join(code, name),
+    ready: (on) => net.ready(on),
+    start: (difficulty) => void net.start(difficulty),
+    leave: () => net.leave(),
+  },
 }, { events: sim.events, click: () => audio.ui('click') });
 
 // 08: settings that the renderer applies (the input layer and the audio read theirs directly).
@@ -227,7 +295,7 @@ sim.events.on('modeChanged', (e) => audio.ui(e.mode === 'menu' ? 'open' : e.prev
 /** 08: a very short stop of the world when the player's round takes a head (never a slow motion). */
 let hitstop = 0;
 sim.events.on('zombieKilled', (e) => {
-  if (e.by !== 'player' || !e.headshot || e.knife || !state) return;
+  if (e.by !== 'player' || !e.headshot || e.knife || !state || net.isGuest()) return;
   const p = state.player.pos;
   const range = Math.hypot(e.pos[0] - p[0], e.pos[2] - p[2]);
   hitstop = Math.max(hitstop, range >= BALANCE.feel.hitstopFarRange ? BALANCE.feel.hitstopFar : BALANCE.feel.hitstop);
@@ -285,23 +353,38 @@ function runFrame(now: number): void {
 
   const inputFrame = debugInput ? { ...input.poll(), ...debugInput } : input.poll();
   sim.applyCommands(s); // commands must work while paused too
-  // Hit stop (08): the world holds still for a few hundredths of a second; drawing goes on.
-  const simDt = hitstop > 0 ? 0 : realDt;
-  hitstop = Math.max(0, hitstop - realDt);
-  const alpha = stepper.advance(simDt, effectiveSpeed(s), (first) => {
-    if (areaPending(s, grid)) return; // wait for the loading frames below
-    sim.tick(s, FIXED, first ? inputFrame : continuationFrame(inputFrame));
-    if (first) {
-      input.consume();
-      if (debugInput) for (const k of ONE_SHOT) delete debugInput[k];
-    }
-  });
-  if (state !== s) return; // a listener ended the session during the tick
+  let alpha: number;
+  if (net.isGuest()) {
+    // MP1: a guest does not run the world; it walks its own body and shows the host's snapshots.
+    alpha = areaPending(s, grid)
+      ? 0
+      : net.guestFrame(s, realDt, inputFrame, () => {
+          input.consume();
+          if (debugInput) for (const k of ONE_SHOT) delete debugInput[k];
+        });
+  } else {
+    // Hit stop (08): the world holds still for a few hundredths of a second; drawing goes on.
+    const simDt = hitstop > 0 ? 0 : realDt;
+    hitstop = Math.max(0, hitstop - realDt);
+    // MP1: the host's menu does not stop the others' world.
+    const speed = net.isHost() && s.mode === 'menu' ? effectiveSpeed({ ...s, mode: 'tactical' }) : effectiveSpeed(s);
+    alpha = stepper.advance(simDt, speed, (first) => {
+      if (areaPending(s, grid)) return; // wait for the loading frames below
+      sim.tick(s, FIXED, first ? inputFrame : continuationFrame(inputFrame));
+      if (first) {
+        input.consume();
+        if (debugInput) for (const k of ONE_SHOT) delete debugInput[k];
+      }
+    });
+    if (state !== s) return; // a listener ended the session during the tick
+    if (net.isHost()) net.hostFrame(s, speed);
+  }
 
   // Entering an operation area (new game, arrival, load): let the loading screen paint, then
   // generate the map. The sim would do the same inside its next tick, just without the notice.
   pumpRealLoads(); // R0: real-map areas the sim has asked for
-  if (areaPending(s, grid)) {
+  // MP1: a guest never makes an area of its own; it waits for the host's (the next keyframe).
+  if (areaPending(s, grid) && !(net.isGuest() && !s.tactical)) {
     if (areaFrames === 0) ui.sync(s);
     if (++areaFrames > 2) {
       ensureArea(s, grid);
@@ -408,6 +491,8 @@ declare global {
       sim: typeof sim;
       renderer: typeof renderer;
       debug: DebugApi;
+      /** MP1: the multiplayer layer (rooms, host / guest sessions). */
+      net: typeof net;
     };
   }
 }
@@ -418,9 +503,10 @@ window.__game = {
   get map() {
     return state ? mapOf(state) : null;
   },
-  dispatch: sim.dispatch,
+  dispatch,
   sim,
   renderer,
+  net,
   debug: {
     saves: () => listSaves(store),
     gotoCell(cell) {

@@ -1,0 +1,13 @@
+// Local rooms server for development and the e2e (MP1): only the multiplayer Worker, no static
+// assets, so it can run next to `npm run dev` / `vite preview` (the game finds it through the Vite
+// proxy on /api, or `?server=http://127.0.0.1:8787`). Deployment uses ../wrangler.jsonc.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "mimi-no-kuni-rooms-dev",
+  "compatibility_date": "2026-11-01",
+  "main": "index.ts",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

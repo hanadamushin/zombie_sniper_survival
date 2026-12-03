@@ -18,5 +18,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },
-  "include": ["src", "tests", "e2e", "tools", "*.ts"]
+  "include": ["src", "tests", "e2e", "tools", "server", "*.ts"]
 }

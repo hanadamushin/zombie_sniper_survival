@@ -55,3 +55,18 @@ npm run doors    # 全国の区域の「外から入れる扉」を歩いて数�
 
 にする。`main` に入るたびに自動で公開し直される。
 
+### マルチプレイの部屋（MP1）
+
+同じ `wrangler.jsonc` が、マルチプレイの「部屋」を同じ Worker に載せる（`server/index.ts`。`/api/*` だけを Worker が受け、
+ほかは今までどおりの静的配信）。部屋 1 つが Durable Object 1 つ（SQLite 型。Workers の無料プランで使える種類）。
+初めて公開するときに `migrations` の `v1` が適用され、Durable Object の `Room` が作られる（画面での操作は不要）。
+公開の手順・無料の範囲の目安は MP4 で README に足す。
+
+手元で試すとき:
+
+```bash
+npm run rooms
+```
+
+で部屋のサーバ（wrangler dev、8787 番）を立ててから `npm run dev`。開発サーバは `/api` を部屋のサーバへ通す。
+
