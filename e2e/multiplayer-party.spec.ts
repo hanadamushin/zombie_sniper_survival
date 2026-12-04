@@ -226,13 +226,16 @@ test('four players: one area, each their own fight, a fall and a return, a pack 
 
   // --- 4. guest 2 falls: the pack stays; guest 1 takes it; guest 2 comes back at the base ---
   const fallen = ids[1]!;
+  const takerEars = (await bodies())[ids[0]!]!.inv.ears ?? 0;
+  // Fill the pocket and fall in the same turn: no host frame in between (at the base, a minute
+  // boundary there would hand the ears in to the stores before the fall).
   await host.evaluate((id) => {
-    const p = window.__game!.state!.players![String(id)]!;
+    const g = window.__game!;
+    const p = g.state!.players![String(id)]!;
     p.inv.ears = 7;
     p.inv.medicine = 2;
+    g.sim.dispatch({ type: 'peerFall', pid: id, amount: 500 });
   }, fallen);
-  const takerEars = (await bodies())[ids[0]!]!.inv.ears ?? 0;
-  await host.evaluate((id) => window.__game!.sim.dispatch({ type: 'peerFall', pid: id, amount: 500 }), fallen);
   await expect(guests[1]!.getByTestId('hud-death')).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => host.evaluate((id) => (window.__game!.state!.tactical!.remains ?? []).filter((r) => r.pid === id).length, fallen), { timeout: 30_000 }).toBe(1);
   await expect(guests[1]!.getByTestId('hud-death')).toContainText('所持品はこの場に残る');
