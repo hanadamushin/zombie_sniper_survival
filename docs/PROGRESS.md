@@ -4736,7 +4736,7 @@ MP3 は描画を足していない（帯と速度の票は DOM）。ホストの
 
 - `e2e/multiplayer.spec.ts`（MP1）の「ホストが抜ける」の期待を、MP4 の「セーブして部屋を閉じた」の文言に直した（ゲーム中にホストが抜けるとセーブするようになったため。ロビーで抜けたときは今までの文言のまま）
 - `npm run check`: 45 ファイル・1427 件が通過（5 件は以前からの skip）。`npm run build`: 通過。`npx wrangler deploy --dry-run`: 通過（実際の Cloudflare への公開はこの環境からはしていない）
-- e2e（`pkill -f "vite preview"` の後）: `multiplayer-save`（MP4）・`multiplayer`（MP1）・`multiplayer-party`（MP2）・`multiplayer-world`（MP3）は通過。名所（`landmarks.spec.ts`）と `e2e/realmap*.spec.ts`: E2E_RESULT
+- e2e（`pkill -f "vite preview"` の後）: `multiplayer-save`（MP4）・`multiplayer`（MP1）・`multiplayer-party`（MP2）・`multiplayer-world`（MP3）は通過。名所（`landmarks.spec.ts` 9 件）と `e2e/realmap*.spec.ts`（13 件）: **22 件すべて通過**（1.6 時間。名所の spec だけで 1.1 時間）
 - 途中で 1 度、MP4 の e2e が「倒れた知らせ」の確認で落ちた（4 ページのソフトウェア描画で、3.6 秒の知らせが消えてから見に行った）。各ページが出た知らせを書き留める形にし（`MutationObserver`）、知らせ自体も 5 秒にした
 
 ### 性能（sim 1 ステップ（120 回平均）と描画発行（20 回の中央値）を直接測った合計。この版のコードで流した e2e）
