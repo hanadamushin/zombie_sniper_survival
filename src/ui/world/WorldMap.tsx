@@ -17,12 +17,17 @@ import { outpostLabel, requestOutpostScreen } from '../command/outposts.tsx';
 import { isPresent, outpostCap } from '../../sim/world/garrison.ts';
 import { tk } from '../command/format.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
+import { mateColour, mateViews } from '../../sim/tactical/party.ts';
+import { RENDER } from '../../data/render.ts';
 import type { UiActions } from '../store.ts';
 import { cellName, fmt, formatDuration, intelOf, knownCount, roughly, zBand, zBandValue } from './info.ts';
 import { LANDMARK_COLOR, MapCanvas, MARKER_COLOR, SUPPLY_COLOR, setSupplyGlyph, type MapFocus, type MapMarker } from './MapCanvas.tsx';
 import { allLandmarks } from '../../gen/real/landmarks.ts';
 import { legendGradient, lootColor, popColor, UNKNOWN, zColor } from './palette.ts';
 import type { Pin } from '../../net/index.ts';
+
+/** MP4: the players' colours as CSS (the figures' and the lobby's, RENDER.peers.colors). */
+const PLAYER_COLORS = RENDER.peers.colors.map((c) => `#${c.toString(16).padStart(6, '0')}`);
 
 type ViewMode = 'z' | 'loot' | 'pop';
 
@@ -151,7 +156,13 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
   if (travel) markers.push({ cell: travel.to, kind: 'target' });
   // MP2: the party's pins (on the ground of an area or on a cell of this map: shown on the cell either way).
   for (const p of pins ?? []) markers.push({ cell: p.cell, kind: 'pin', label: t('pin.label', { name: p.name, kind: t(`pin.${p.kind}` as TextKey) }) });
-  markers.push({ cell: here, kind: 'player', label: hereLabel });
+  // MP4: the party travels together: everyone's colour on the player's marker, the names under it.
+  const party = state.mp
+    ? [{ id: state.player.id ?? state.mp.host, name: state.player.name ?? '', down: state.player.aim.deadT > 0 }, ...mateViews(state).filter((m) => !m.away).map((m) => ({ id: m.id, name: m.name, down: m.dead }))]
+        .sort((a, b) => a.id - b.id)
+        .map((p) => ({ name: p.name, color: PLAYER_COLORS[mateColour(p.id)]!, down: p.down }))
+    : undefined;
+  markers.push({ cell: here, kind: 'player', label: hereLabel, ...(party ? { party } : {}) });
 
   const shown = hover ?? selected ?? here;
   pinCell = hover ?? selected;

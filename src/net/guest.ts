@@ -20,6 +20,7 @@ import { fallDamage } from '../sim/tactical/combat.ts';
 import { updateLoadout, weaponDef } from '../sim/tactical/loadout.ts';
 import { updatePlayer } from '../sim/tactical/player.ts';
 import { setCompanionMirror, type CompanionPose } from '../sim/tactical/companions.ts';
+import { presentIds, setMateMirror, type MateView } from '../sim/tactical/party.ts';
 import { lookScale, updateWeapon } from '../sim/tactical/weapon.ts';
 import { BIN, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
 import { jsonFrame, poseOf } from './host.ts';
@@ -137,6 +138,8 @@ export class GuestSession {
   /** The host's own body (and the other guests'): drawn. */
   readonly bodies: { pose: PeerPose; name: string }[] = [];
   names = new Map<number, string>();
+  /** MP4: when the fallen players come back (room id -> absolute game minute), from the slow state. */
+  private revive: Record<string, number> = {};
 
   private readonly deps: GuestDeps;
 
@@ -245,6 +248,7 @@ export class GuestSession {
 
   private applyState(p: StatePayload): void {
     if (this.stopped) return;
+    this.revive = p.revive ?? {};
     if (p.kind === 'key') {
       this.stats.keys++;
       this.applyKey(p);
@@ -576,6 +580,23 @@ export class GuestSession {
       sample(p.track, rt, v, [3]);
       const pose: PeerPose = { ...p.pose, pos: [v[0]!, v[1]!, v[2]!], yaw: v[3]!, pitch: v[4]! };
       this.bodies.push({ pose, name: this.names.get(id) ?? `P${id}` });
+    }
+    // --- MP4: the others for the HUD (compass, party list) ---
+    if (m.mp) {
+      const self = this.deps.selfId();
+      const list: MateView[] = [];
+      for (const id of [...presentIds(m), ...Object.keys(m.mp.members).map(Number).filter((id) => m.mp!.members[String(id)]!.away)]) {
+        if (id === self) continue;
+        const body = this.bodies.find((b) => b.pose.id === id);
+        const v: MateView = {
+          id, name: m.mp.members[String(id)]?.name ?? this.names.get(id) ?? `P${id}`,
+          pos: body ? body.pose.pos : null, hp: body?.pose.hp ?? 0, dead: body?.pose.dead ?? false, away: m.mp.members[String(id)]?.away === true,
+        };
+        const r = this.revive[String(id)];
+        if (r !== undefined) v.reviveAt = r;
+        list.push(v);
+      }
+      setMateMirror(m, list);
     }
     // --- events, when the picture reaches them ---
     if (this.pending.length) {

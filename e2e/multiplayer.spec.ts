@@ -273,11 +273,11 @@ test('two players: a room, one world, reconnecting, the host leaving', async ({ 
   await guest.screenshot({ path: 'test-results/mp-host-lost.png' });
   await expect(guest.getByTestId('mp-host-lost')).toBeHidden({ timeout: 30_000 });
 
-  // --- the host leaves: the room closes and the guest is told ---
+  // --- the host leaves: the game is saved (MP4), the room closes and the guest is told ---
   await host.evaluate(() => window.__game!.net.leave());
   await expect(host.getByTestId('title-screen')).toBeVisible();
   await expect(guest.getByTestId('mp-ended')).toBeVisible({ timeout: 15_000 });
-  await expect(guest.getByTestId('mp-ended-reason')).toHaveText('ホストが部屋を抜けたため、部屋は閉じました');
+  await expect(guest.getByTestId('mp-ended-reason')).toContainText('ホストがゲームをセーブして部屋を閉じました');
   await guest.screenshot({ path: 'test-results/mp-ended.png' });
   await guest.getByTestId('mp-ended').getByRole('button').click();
   await expect(guest.getByTestId('title-screen')).toBeVisible();

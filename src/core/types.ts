@@ -80,6 +80,12 @@ export interface MpState {
   proposal: PartyProposal | null;
   /** Next proposal id. */
   nextProposal: number;
+  /**
+   * MP4: bodies of the players saved with a continued game who have not come back yet (their old
+   * room id, name and mark). A guest who joins with the same mark (or, failing that, the same name)
+   * takes their body back (sim/tactical/peers.ts `mpPeer`). Absent in a game that was never saved.
+   */
+  resting?: PlayerState[];
 }
 
 /**
@@ -263,6 +269,11 @@ export interface PlayerState {
   reviveAt?: number;
   /** A guest whose connection is down: zombies leave the body alone, nothing happens to it. */
   away?: boolean;
+  // --- MP4 ---
+  /** The player's mark (a random id their browser keeps): who takes this body back in a continued game. */
+  mark?: string;
+  /** Joined a game under way: put down at the base (or where the road comes in), not beside the host. */
+  fromBase?: boolean;
 }
 
 /**

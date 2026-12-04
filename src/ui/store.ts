@@ -44,6 +44,10 @@ export interface MpActions {
   start(difficulty: Difficulty): void;
   /** Leave the room (back to the title). */
   leave(): void;
+  /** MP4: the multiplayer save of this browser (null: none). */
+  saved(): Promise<SaveMeta | null>;
+  /** MP4: make a room that continues the multiplayer save. */
+  resume(name: string, meta: SaveMeta): void;
 }
 
 /** The opening shown between "new game" and the first tick. */

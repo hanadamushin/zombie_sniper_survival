@@ -8,6 +8,7 @@
 // what the game does.
 
 import { emptyInputFrame, type GameState, type InputFrame, type PlayerState, type TacticalState } from '../../core/types.ts';
+import { BALANCE } from '../../data/balance.ts';
 import type { SimContext } from '../system.ts';
 
 const NO_INPUT: InputFrame = Object.freeze(emptyInputFrame());
@@ -35,6 +36,13 @@ export function presentIds(state: GameState): number[] {
 /** MP3: how many players are in the game now (1 in single-player). */
 export function partySize(state: GameState): number {
   return state.mp ? Math.max(1, presentIds(state).length) : 1;
+}
+
+/** MP4: a knob of BALANCE.multiplayer.byPlayers for the players present now (1 in single-player). */
+export function byPlayers(state: GameState, knob: keyof typeof BALANCE.multiplayer.byPlayers): number {
+  if (!state.mp) return 1;
+  const table = BALANCE.multiplayer.byPlayers[knob];
+  return table[Math.min(table.length - 1, partySize(state))] ?? 1;
 }
 
 /** MP3: a seated player's name (empty when unknown). */
@@ -126,6 +134,48 @@ export function nearestPlayerDist(state: GameState, x: number, z: number): numbe
     if (d < best) best = d;
   }
   return best;
+}
+
+// --- MP4: the other players as the HUD shows them (compass, party list, strategic map) ------------
+
+/** Another player of the room: where (in this area; null elsewhere or unknown), health, down or away. */
+export interface MateView {
+  id: number;
+  name: string;
+  pos: [number, number, number] | null;
+  hp: number;
+  dead: boolean;
+  /** Absolute game minute of their return when they are down (when known). */
+  reviveAt?: number;
+  away: boolean;
+}
+
+const mateMirror = new WeakMap<GameState, MateView[]>();
+
+/** A guest's page: the others as its mirror shows them (net/guest.ts, every frame). */
+export function setMateMirror(state: GameState, list: MateView[]): void {
+  mateMirror.set(state, list);
+}
+
+/**
+ * MP4: the other players, room id order (the host first). The host's sim has their bodies; a guest's
+ * mirror has what the snapshots and the slow state say. Empty in single-player.
+ */
+export function mateViews(state: GameState): MateView[] {
+  if (!state.players) return mateMirror.get(state) ?? [];
+  const t = state.tactical;
+  const out: MateView[] = [];
+  for (const p of others(state)) {
+    const v: MateView = { id: p.id ?? 0, name: p.name ?? '', pos: t && p.cell === t.cell ? p.pos : null, hp: p.hp, dead: p.aim.deadT > 0 || p.hp <= 0, away: p.away === true };
+    if (p.reviveAt !== undefined) v.reviveAt = p.reviveAt;
+    out.push(v);
+  }
+  return out;
+}
+
+/** MP4: the colour index of a player (lobby dot, figure, compass mark, map dot): by room id. */
+export function mateColour(id: number): number {
+  return (Math.max(1, id) - 1) % 4;
 }
 
 // --- C1: companions' bodies --------------------------------------------------------------------

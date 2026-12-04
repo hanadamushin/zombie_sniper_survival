@@ -58,14 +58,14 @@ export interface MemberInfo {
 }
 
 /** Why the room turned a client away or ended. */
-export type RoomEndReason = 'not-found' | 'full' | 'host-left' | 'host-lost' | 'bad-request';
+export type RoomEndReason = 'not-found' | 'full' | 'host-left' | 'host-lost' | 'bad-request' | 'host-saved';
 
 /** room -> client */
 export type ServerMsg =
   | { t: 'welcome'; id: number; token: string; code: string; host: boolean; started: boolean; rejoin: boolean }
   | { t: 'roster'; members: MemberInfo[]; started: boolean }
   /** to the host: a guest (re)connected and needs the world. */
-  | { t: 'joined'; id: number; name: string; rejoin: boolean }
+  | { t: 'joined'; id: number; name: string; rejoin: boolean; mark?: string }
   | { t: 'left'; id: number; name: string; gone: boolean }
   | { t: 'started' }
   | { t: 'hostLost'; grace: number }
@@ -77,7 +77,8 @@ export type ServerMsg =
 export type ClientMsg =
   | { t: 'ready'; ready: boolean }
   | { t: 'start' }
-  | { t: 'leave' }
+  /** MP4: `saved` — the host saved the game before leaving (the others are told so). */
+  | { t: 'leave'; saved?: boolean }
   | { t: 'ping'; c: number };
 
 // ---------------------------------------------------------------------------------------------
@@ -156,6 +157,11 @@ export interface PinMsg {
 /** True for a well-formed room code. */
 export function validCode(code: string): boolean {
   return /^[1-9][0-9]{5}$/.test(code);
+}
+
+/** MP4: a player's mark as the room keeps it (letters, digits and dashes; at most 40). Empty: none. */
+export function cleanMark(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 40);
 }
 
 /** Trim and shorten a player name; an empty one becomes `fallback`. */

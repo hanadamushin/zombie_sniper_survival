@@ -25,7 +25,7 @@ import type { SimContext } from '../system.ts';
 import { areaOf, type TacticalArea } from '../tactical/area.ts';
 import { isDead } from '../tactical/health.ts';
 import { addZombie } from '../tactical/zombies.ts';
-import { activeParty, partySize } from '../tactical/party.ts';
+import { activeParty, byPlayers, partySize } from '../tactical/party.ts';
 import { activeCap, kindMix, removeZombies } from '../world/derive.ts';
 import { baseCentre } from './blueprints.ts';
 import { activeTurrets, ammoPerShot, defenderSkill, defenderWeapon, killsPerShot, sniperIds, towers, TURRET_WEAPON } from './defense.ts';
@@ -107,13 +107,15 @@ export function raidMinute(state: GameState, ctx: Ctx): void {
     const size = Math.round(Math.min(world.hordeMeter, getMod(state, 'raid.hordeMax', R.hordeMax)));
     world.hordeMeter = Math.max(0, world.hordeMeter - size);
     const at = addMinutes({ day: state.time.day, minute }, R.leadHours * 60);
-    world.pendingHorde = { arrivesDay: at.day, arrivesMinute: at.minute, size, dir: rand(stream(state, 'build.raid')) * Math.PI * 2 };
+    // MP4: by the number of players (BALANCE.multiplayer.byPlayers.raid; 1 in single-player).
+    const mul = byPlayers(state, 'raid');
+    world.pendingHorde = { arrivesDay: at.day, arrivesMinute: at.minute, size: mul === 1 ? size : Math.round(size * mul), dir: rand(stream(state, 'build.raid')) * Math.PI * 2 };
   }
 
   // The nightly approach.
   if (minute === R.nightHour * 60 && !state.build.raid) {
     const z = Math.max(0, world.cells.Z[home] ?? 0);
-    const size = Math.min(z, Math.max(R.nightMin, Math.round(getMod(state, 'raid.nightSize', activeCap(z, BALANCE.world.nightActive) * R.nightShare * Math.min(1, population(state) / R.nightFullPop)))));
+    const size = Math.min(z, Math.max(R.nightMin, Math.round(getMod(state, 'raid.nightSize', activeCap(z, BALANCE.world.nightActive) * R.nightShare * Math.min(1, population(state) / R.nightFullPop)) * byPlayers(state, 'raid'))));
     // They come for people: an empty base draws nobody.
     if (size > 0 && (playerPresent(state) || population(state) > partySize(state))) startRaid(state, ctx, 'night', size, rand(stream(state, 'build.raid')) * Math.PI * 2);
   }
@@ -322,7 +324,7 @@ function collectEars(state: GameState, ctx: Ctx): void {
         corpse.ears = 0;
       }
     }
-    ears += build.pendingEars * C.perCorpse * R.earRate;
+    ears += build.pendingEars * C.perCorpse * byPlayers(state, 'ears') * R.earRate;
   }
   build.pendingEars = 0;
   ears = Math.floor(ears);

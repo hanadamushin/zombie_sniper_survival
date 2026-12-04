@@ -13,6 +13,8 @@ export interface RoomClientOptions {
   name: string;
   /** Host token (from createRoom) or a seat token from an earlier welcome; null for a first join. */
   token: string | null;
+  /** MP4: the player's mark (who they were in a saved game). */
+  mark?: string;
   /** Test hook: extra one-way delay (ms) on everything sent and received (?netDelay=). */
   delayMs?: number;
   onJson(msg: ServerMsg): void;
@@ -28,9 +30,14 @@ export class RateMeter {
   down = 0;
   totalUp = 0;
   totalDown = 0;
+  /** MP4: messages sent / received (the room's server bills incoming messages: README). */
+  msgsUp = 0;
+  msgsDown = 0;
   add(up: number, down: number): void {
     this.totalUp += up;
     this.totalDown += down;
+    if (up > 0) this.msgsUp++;
+    if (down > 0) this.msgsDown++;
     const now = performance.now();
     this.samples.push({ t: now, up, down });
   }
@@ -82,6 +89,7 @@ export class RoomClient {
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
     u.searchParams.set('name', this.o.name);
     if (this.token) u.searchParams.set('token', this.token);
+    if (this.o.mark) u.searchParams.set('mark', this.o.mark);
     return u.toString();
   }
 
@@ -179,15 +187,15 @@ export class RoomClient {
     this.ws?.close(4999, 'dropped');
   }
 
-  /** Leave on purpose (no reconnect). */
-  leave(): void {
+  /** Leave on purpose (no reconnect). MP4: `saved` — the host saved the game first (the others are told). */
+  leave(saved = false): void {
     if (this.ended) return;
     const ws = this.ws;
     this.ended = true;
     this.link = 'closed';
     if (this.timer) clearTimeout(this.timer);
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ t: 'leave' } satisfies ClientMsg));
+      ws.send(JSON.stringify((saved ? { t: 'leave', saved: true } : { t: 'leave' }) satisfies ClientMsg));
       ws.close(CLOSE_LEAVE, 'leave');
     } else ws?.close();
   }

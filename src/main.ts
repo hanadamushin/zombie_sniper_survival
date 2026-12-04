@@ -8,7 +8,8 @@
 import { ALL_TECH_IDS, grantTech, researchHour } from './sim/research/index.ts';
 import { debugFulfilVictory } from './sim/research/victory.ts';
 import { createStepper } from './core/loop.ts';
-import { AUTO_SLOT, createDefaultSaveStore, listSaves, loadGame, saveGame, type SlotId } from './core/save.ts';
+import { AUTO_SLOT, createDefaultSaveStore, createMpSaveStore, listSaves, loadGame, MP_SLOT, saveGame, type SaveMeta, type SlotId } from './core/save.ts';
+import { restForResume } from './sim/tactical/peers.ts';
 import { effectiveSpeed } from './core/time.ts';
 import { stream } from './core/rng.ts';
 import { continuationFrame, createInitialState, emptyInputFrame, type CellId, type Difficulty, type GameState, type StaticGrid } from './core/types.ts';
@@ -59,6 +60,8 @@ const uiRoot = document.getElementById('ui') as HTMLElement;
 
 const sim = createSim();
 const store = createDefaultSaveStore();
+/** MP4: the host's multiplayer save (a database of its own; one slot). */
+const mpStore = createMpSaveStore();
 const renderer = createRenderer(canvas, sim.events);
 const stepper = createStepper({ fixedStep: FIXED, ...BALANCE.loop });
 
@@ -234,10 +237,30 @@ function leaveRange(): void {
   start(back);
 }
 
+/**
+ * MP4: the host writes the multiplayer save (everyone's body, the room's state). The state is
+ * serialised before this returns (saveGame's first step is synchronous), so the game may end right
+ * after. A lost game does not overwrite it. True when a save was started.
+ */
+function saveMp(): boolean {
+  if (!state || !net.isHost() || state.flags.range || state.flags.defeat || !state.mp) return false;
+  void saveGame(mpStore, MP_SLOT, state, Date.now()).catch((err: unknown) => console.warn('[save] multiplayer save failed', err));
+  return true;
+}
+
 async function saveSlot(slot: SlotId): Promise<boolean> {
   if (!state || state.flags.range) return false;
-  // MP1: a multiplayer game never touches the single-player saves (MP4 adds its own slot).
-  if (net.active()) return false;
+  // MP1: a multiplayer game never touches the single-player saves. MP4: the host's go to the multiplayer save.
+  if (net.active()) {
+    if (!net.isHost() || !state.mp || state.flags.defeat) return false;
+    try {
+      await saveGame(mpStore, MP_SLOT, state, Date.now());
+      return true;
+    } catch (err) {
+      console.warn('[save] multiplayer save failed', err);
+      return false;
+    }
+  }
   // 08: a lost game never overwrites the autosave, so the defeat screen can offer to pick up from it.
   if (state.flags.defeat && slot === AUTO_SLOT) return false;
   try {
@@ -277,6 +300,38 @@ function quitToTitle(): void {
   ui.sync(null);
 }
 
+/** MP4: the multiplayer save's summary (null: none). */
+async function mpSaved(): Promise<SaveMeta | null> {
+  try {
+    const list = await mpStore.list();
+    return list.find((m) => m.slot === MP_SLOT) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * MP4, host: the room's game continues the multiplayer save. Everyone else's body waits for its owner
+ * (sim/tactical/peers.ts restForResume); the seats of this room are made by net.hostStarted.
+ */
+async function resumeMp(): Promise<boolean> {
+  try {
+    const loaded = await loadGame(mpStore, MP_SLOT);
+    if (!loaded?.mp) return false;
+    const g = await ensureGrid();
+    if (loaded.world.gridW !== g.gridW || loaded.world.cells.Z.length !== g.gridW * g.gridH) return false;
+    if (!net.isHost()) return false; // left the room meanwhile
+    restForResume(loaded);
+    pending = null;
+    ui.setIntro(null);
+    start(loaded);
+    return true;
+  } catch (err) {
+    console.warn('[save] multiplayer load failed', err);
+    return false;
+  }
+}
+
 /** MP1: the room was left or closed: back to the title (the single-player game is untouched). */
 function endMultiplayer(): void {
   pending = null;
@@ -290,6 +345,9 @@ const net = createNet({
   events: sim.events,
   applyCommand: (cmd) => sim.dispatch(cmd),
   startHostGame: (difficulty) => newGame(difficulty),
+  resumeHostGame: () => resumeMp(),
+  saveOnLeave: () => saveMp(),
+  pinned: (kind, mine) => audio.pin(kind, mine),
   // The guest has not loaded the static map yet (no new game / load on its side).
   guestWorld: (mirror) => {
     void ensureGrid().then(
@@ -329,6 +387,8 @@ const ui = createUi(uiRoot, {
     ready: (on) => net.ready(on),
     start: (difficulty) => void net.start(difficulty),
     leave: () => net.leave(),
+    saved: () => mpSaved(),
+    resume: (name, meta) => void net.create(name, meta),
   },
 }, { events: sim.events, click: () => audio.ui('click') });
 

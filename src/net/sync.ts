@@ -13,6 +13,8 @@ export interface StatePayload {
   /** The host's state without its moving parts; `world.cells` only when `cells` is true. */
   state: Partial<GameState>;
   cells: boolean;
+  /** MP4: when each fallen player comes back (room id -> absolute game minute; the guests' party list). */
+  revive?: Record<string, number>;
 }
 
 /** The host's state as a key (complete) or meta (no cell arrays unless asked, no player) payload. */
@@ -26,7 +28,9 @@ export function statePayload(state: GameState, kind: 'key' | 'meta', cells: bool
     delete out.player;
     delete out.players; // MP2: each guest's body comes in its own SelfMsg
   }
-  return { kind, state: out, cells: withCells };
+  const revive: Record<string, number> = {};
+  for (const p of [state.player, ...Object.values(state.players ?? {})]) if (p.reviveAt !== undefined && p.id !== undefined) revive[String(p.id)] = p.reviveAt;
+  return { kind, state: out, cells: withCells, revive };
 }
 
 async function pipe(data: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {

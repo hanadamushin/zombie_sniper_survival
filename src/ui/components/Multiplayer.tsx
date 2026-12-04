@@ -10,15 +10,26 @@ import { t, type TextKey } from '../i18n/ja.ts';
 import type { MpActions } from '../store.ts';
 import { memberName, presentIds } from '../../sim/tactical/party.ts';
 import { cellName, formatDuration } from '../world/info.ts';
+import type { SaveMeta } from '../../core/save.ts';
+import { formatClock } from '../i18n/ja.ts';
 
 const endKey = (reason: NetView['ended']): TextKey =>
-  reason === 'host-left' ? 'mp.end.hostLeft' : reason === 'host-lost' ? 'mp.end.hostLost' : reason === 'full' ? 'mp.end.full' : reason === 'not-found' ? 'mp.end.notFound' : 'mp.end.network';
+  reason === 'host-saved' ? 'mp.end.hostSaved' : reason === 'host-left' ? 'mp.end.hostLeft' : reason === 'host-lost' ? 'mp.end.hostLost' : reason === 'full' ? 'mp.end.full' : reason === 'not-found' ? 'mp.end.notFound' : 'mp.end.network';
 
 /** Title-screen side: menu (make / join), connecting, lobby, ended. */
 export function MultiplayerScreen({ net, actions }: { net: NetView; actions: MpActions }) {
   const [name, setName] = useState(net.name);
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('room') ?? '');
   const [difficulty, setDifficulty] = useState<Difficulty>(1);
+  // MP4: the multiplayer save of this browser, if any (the host continues it in a new room).
+  const [saved, setSaved] = useState<SaveMeta | null>(null);
+  useEffect(() => {
+    let alive = true;
+    if (net.phase === 'menu') actions.saved().then((m) => alive && setSaved(m), () => alive && setSaved(null));
+    return () => {
+      alive = false;
+    };
+  }, [actions, net.phase]);
 
   if (net.phase === 'ended') {
     return (
@@ -48,6 +59,12 @@ export function MultiplayerScreen({ net, actions }: { net: NetView; actions: MpA
             {t('mp.create')}
             <small> — {t('mp.createNote')}</small>
           </button>
+          {saved && (
+            <button class="primary" data-testid="mp-resume" disabled={busy} onClick={() => actions.resume(name, saved)}>
+              {t('mp.resume')}
+              <small> — {t('mp.resumeNote', { day: saved.day, clock: formatClock(saved.minute), names: (saved.names ?? []).join('・') })}</small>
+            </button>
+          )}
           <div class="mp-join">
             <input
               data-testid="mp-code" inputMode="numeric" maxLength={7} value={code} placeholder={t('mp.codePlaceholder')}
@@ -77,6 +94,21 @@ export function MultiplayerScreen({ net, actions }: { net: NetView; actions: MpA
           <strong data-testid="mp-room-code">{net.code}</strong>
         </div>
         <p class="mp-note">{net.role === 'host' ? t('mp.shareCode') : t('mp.joinedAs', { name: me?.name ?? net.name })}</p>
+        {net.resume && (
+          <div class="mp-resume" data-testid="mp-resume-info">
+            <p class="mp-note">{t('mp.resumeLobby', { day: net.resume.day, clock: formatClock(net.resume.minute) })}</p>
+            <ul class="mp-resume-mates">
+              {net.resume.names.slice(1).map((n) => {
+                const back = net.members.some((m) => !m.host && m.online && m.name === n);
+                return (
+                  <li key={n} data-testid="mp-resume-mate" data-back={back} class={back ? 'back' : ''}>
+                    {back ? '✓' : '…'} {n} <small>{t(back ? 'mp.resumeBack' : 'mp.resumeWait')}</small>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
         <ul class="mp-members" data-testid="mp-members">
           {net.members.map((m) => (
             <li key={m.id} class={m.online ? '' : 'offline'} data-ready={m.ready}>
@@ -91,21 +123,21 @@ export function MultiplayerScreen({ net, actions }: { net: NetView; actions: MpA
         </ul>
         {net.role === 'host' ? (
           <>
-            <div class="row" role="group" aria-label={t('title.difficulty')}>
+            {!net.resume && <div class="row" role="group" aria-label={t('title.difficulty')}>
               <span class="label">{t('title.difficulty')}</span>
               {([0, 1, 2] as const).map((d) => (
                 <button key={d} class={d === difficulty ? 'chip active' : 'chip'} onClick={() => setDifficulty(d)}>
                   {t(`difficulty.${d}` as TextKey)}
                 </button>
               ))}
-            </div>
+            </div>}
             <button class="primary" data-testid="mp-start" disabled={!allReady} onClick={() => actions.start(difficulty)}>
               {t('mp.start')}
               {!allReady && <small> — {t('mp.waitReady')}</small>}
             </button>
           </>
         ) : net.waiting ? (
-          <p class="mp-note" data-testid="mp-waiting">{net.started ? t('mp.waitWorld') : t('mp.waitHost')}</p>
+          <p class="mp-note" data-testid="mp-waiting">{net.late ? t('mp.waitJoin') : net.started ? t('mp.waitWorld') : t('mp.waitHost')}</p>
         ) : (
           <button class={me?.ready ? 'primary active' : 'primary'} data-testid="mp-ready" onClick={() => actions.ready(!me?.ready)}>
             {me?.ready ? t('mp.unready') : t('mp.readyButton')}

@@ -4,7 +4,11 @@
 //   - the player's rifle is a statistical model (`Skill`): engagements per game hour, hit and
 //     head-shot rates, ears picked up, a risk of dying that grows with the danger of the cell;
 //   - raids are fought by the game's own battle in numbers (sim/build/raids.ts resolveAway), which
-//     the modelled player joins through `awayPlayer.gun`.
+//     the modelled player joins through `awayPlayer.gun`;
+//   - MP4: a multiplayer game (`Policy.players`) seats the other players as real bodies of the host's
+//     sim (`state.players`, `state.mp`): each of them hunts, searches and defends with the same model
+//     (in turn, with `state.player` swapped), journeys are proposed and agreed by everyone, and the
+//     sim's own multiplayer rules apply (hire cost, returns from a fall, the knobs by player count).
 // A bot keeps no memory of its own: everything it decides follows from the GameState (its few
 // notes live in state.flags under `bot.*`, its dice in the `bot` random stream), so a game that
 // is saved, loaded and continued must come out exactly like one played in one go.
@@ -37,6 +41,8 @@ import { createSim, SYSTEMS, type Sim } from '../../src/sim/index.ts';
 import { startError } from '../../src/sim/research/index.ts';
 import { techDone } from '../../src/sim/research/modifiers.ts';
 import { victoryProgress } from '../../src/sim/research/victory.ts';
+import { byPlayers, others, withPlayer } from '../../src/sim/tactical/party.ts';
+import { newPeer } from '../../src/sim/tactical/peers.ts';
 import { weaponOf } from '../../src/sim/tactical/weapon.ts';
 import { cellTactical, dangerOf, isCleared, kindMix, removeZombies } from '../../src/sim/world/derive.ts';
 import { cellDistance, cellsWithin } from '../../src/sim/world/grid.ts';
@@ -117,6 +123,8 @@ export interface Policy {
    * left alone (the neglect test). Absent: the founding guard only.
    */
   grow?: { residents(d: number): number; homeShare: number; minHome: number; visitEvery: number; until?: number };
+  /** MP4: players in the room (2-4; the others play like the host). Absent: single-player. */
+  players?: number;
 }
 
 export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
@@ -187,6 +195,26 @@ const setFlag = (state: GameState, key: string, v: number): void => {
   if (v === 0) delete state.flags[`bot.${key}`];
   else state.flags[`bot.${key}`] = v;
 };
+
+/**
+ * MP4: a room of `n` players: the host's body is `state.player` (room id 1), the others are seated as
+ * the network layer would seat them (tactical/peers.ts mpSetup / mpPeer; the tactical system with those
+ * commands does not run headless), all asking for the same speed.
+ */
+export function seatPlayers(state: GameState, n: number): void {
+  const speed = state.time.speed === 0 ? 1 : state.time.speed;
+  state.player.id = 1;
+  state.player.name = 'P1';
+  state.players = {};
+  state.mp = { host: 1, members: { '1': { name: 'P1' } }, speeds: { '1': speed }, proposal: null, nextProposal: 1 };
+  for (let id = 2; id <= n; id++) {
+    const p = newPeer(state, id, `P${id}`);
+    p.cell = state.player.cell;
+    state.players[String(id)] = p;
+    state.mp.members[String(id)] = { name: `P${id}` };
+    state.mp.speeds[String(id)] = speed;
+  }
+}
 
 /** The headless system list: everything but the tactical layer. */
 export const HEADLESS = SYSTEMS.filter((s) => s.id !== 'tactical');
@@ -303,8 +331,8 @@ function cachesIn(g: Game, cell: CellId): number {
 
 const atHome = (state: GameState): boolean => state.player.cell === state.world.homeCell && !state.world.travel;
 
-/** One game hour of shooting where the player stands. */
-function huntHour(g: Game): void {
+/** One game hour of shooting where the player stands (MP4: `lead` false for the other players: no companions). */
+function huntHour(g: Game, lead = true): void {
   const { state, grid, policy } = g;
   const rng = stream(state, 'bot');
   const cell = state.player.cell;
@@ -349,9 +377,9 @@ function huntHour(g: Game): void {
     if (r.killed && spent >= r.shots * perShot) kills++;
   }
   kills = removeZombies(state, cell, kills);
-  const armed = mateHour(g, ct, onMap, pace);
+  const armed = lead ? mateHour(g, ct, onMap, pace) : 0;
   if (kills > 0) {
-    const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * policy.skill.collect);
+    const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * byPlayers(state, 'ears') * policy.skill.collect);
     state.player.inv.ears = (state.player.inv.ears ?? 0) + ears;
     state.player.stats.kills += kills;
     state.player.stats.earsCollected += ears;
@@ -535,30 +563,39 @@ function buySupplies(g: Game): void {
 function raidGun(g: Game): (state: GameState, seconds: number, alive: number) => number {
   return (state, seconds, alive) => {
     if (state !== g.state || !atHome(state) || state.flags.skipping === true || state.flags.defeat) return 0;
-    const mine = playerRaid(g, state, seconds);
+    let mine = playerRaid(g, state, seconds);
+    // MP4: the other players on the roof beside the host, each with their own rounds.
+    for (const p of fieldMates(state)) mine += withPlayer(state, p, () => playerRaid(g, state, seconds, `.${p.id}`));
+    mine = Math.min(alive, mine);
     return mine + mateRaid(g, state, seconds, alive - mine);
   };
 }
 
-function playerRaid(g: Game, state: GameState, seconds: number): number {
+/** MP4: the other players who are in the game and on their feet (none in single-player). */
+function fieldMates(state: GameState) {
+  return others(state).filter((p) => !p.away && p.aim.deadT <= 0);
+}
+
+/** `key`: the other players keep their fractions apart from the host's (MP4). */
+function playerRaid(g: Game, state: GameState, seconds: number, key = ''): number {
   const w = weaponOf(state);
   const perShot = Math.max(1, Math.round(w.ammoPerShot));
   const k = g.policy.skill;
   // Whole rounds only; the fractions wait in the state (a bot remembers nothing by itself).
-  const due = flag(state, 'shotCarry') + seconds / (RAID_AIM_SECONDS + w.boltTime);
+  const due = flag(state, `shotCarry${key}`) + seconds / (RAID_AIM_SECONDS + w.boltTime);
   const shots = Math.min(Math.floor(carried(state) / perShot), Math.floor(due));
-  setFlag(state, 'shotCarry', shots > 0 ? due - shots : Math.min(due, 1));
+  setFlag(state, `shotCarry${key}`, shots > 0 ? due - shots : Math.min(due, 1));
   if (shots <= 0) return 0;
   // A walker falls to a head shot, or to two in the body (one with the large calibre).
   const body = ZOMBIES.walker.torso * w.damageMul * w.torsoMul >= ZOMBIES.walker.hp ? 1 : 0.5;
-  const carry = flag(state, 'killCarry') + shots * k.hit * (k.head + (1 - k.head) * body) * 0.8; // night
+  const carry = flag(state, `killCarry${key}`) + shots * k.hit * (k.head + (1 - k.head) * body) * 0.8; // night
   state.player.inv.ammo = carried(state) - shots * perShot;
   state.player.stats.shots += shots;
   g.today.shots += shots;
   const kills = Math.floor(carry);
-  setFlag(state, 'killCarry', carry - kills);
+  setFlag(state, `killCarry${key}`, carry - kills);
   if (kills > 0) {
-    const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * k.collect);
+    const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * byPlayers(state, 'ears') * k.collect);
     state.player.inv.ears = (state.player.inv.ears ?? 0) + ears;
     state.player.stats.kills += kills;
     g.today.ears += ears;
@@ -1141,6 +1178,17 @@ function huntTarget(g: Game, why: 'cache' | 'ears' | 'loot'): CellId | null {
   return best;
 }
 
+/** Set out for `to`; MP4: the host proposes, everyone else agrees (sim/world/proposals.ts). */
+function travel(g: Game, to: CellId): void {
+  const { state } = g;
+  g.sim.dispatch({ type: 'travel', to });
+  g.sim.applyCommands(state);
+  const p = state.mp?.proposal;
+  if (!p) return;
+  for (const o of others(state)) if (!o.away) g.sim.dispatch({ type: 'mpVote', id: p.id, yes: true, pid: o.id });
+  g.sim.applyCommands(state);
+}
+
 function trips(g: Game): void {
   const { state, grid, policy } = g;
   if (state.world.travel || policy.idle) return;
@@ -1149,8 +1197,12 @@ function trips(g: Game): void {
   const d = dayOf(state);
   const go = (to: CellId, tripKind: number): void => {
     g.sim.dispatch({ type: 'resupply' });
-    g.sim.dispatch({ type: 'travel', to });
     g.sim.applyCommands(state);
+    for (const p of others(state)) withPlayer(state, p, () => {
+      g.sim.dispatch({ type: 'resupply' });
+      g.sim.applyCommands(state);
+    });
+    travel(g, to);
     if (state.world.travel) {
       setFlag(state, 'trip', tripKind);
       setFlag(state, 'tripDay', state.time.day);
@@ -1158,10 +1210,7 @@ function trips(g: Game): void {
   };
   const back = (): void => {
     setFlag(state, 'trip', 0);
-    if (state.player.cell !== home) {
-      g.sim.dispatch({ type: 'travel', to: home });
-      g.sim.applyCommands(state);
-    }
+    if (state.player.cell !== home) travel(g, home);
   };
   // A horde is coming (or about to form): the player belongs at home.
   const hordeNear = state.world.pendingHorde?.warned === true || state.world.hordeMeter >= hordeThreshold(state) * 0.75;
@@ -1234,21 +1283,32 @@ function botHour(g: Game): void {
   const travelling = state.world.travel !== null;
   // C1: the companions are wherever the player is (on the road: nowhere near the stores).
   for (const s of companionsOf(state)) s.party!.cell = travelling ? -1 : state.player.cell;
+  // MP4: so are the other players (on the map the tactical layer puts them beside the host).
+  for (const p of others(state)) p.cell = travelling ? -1 : state.player.cell;
   if (!travelling) {
-    if (hour >= 7 && hour < 7 + policy.huntHours) {
-      if (hour === 7) meetPeople(g);
-      huntHour(g);
-      // Searching is spread over the hunting hours.
-      const per = policy.searchPerDay / policy.huntHours;
-      const n = Math.floor(per) + (chance(stream(state, 'bot'), per - Math.floor(per)) ? 1 : 0);
-      for (let i = 0; i < n; i++) searchSpot(g);
-      // Away from home the caches are what the trip is for.
-      if (!atHome(state) && carried(state) < BALANCE.player.maxAmmo - 20) takeCache(g);
-    }
-    // Rounds for the night watch.
-    if (hour === 21 && atHome(state) && carried(state) < 60 && state.colony.stock.ammo >= 1) {
-      g.sim.dispatch({ type: 'resupply' });
-      g.sim.applyCommands(state);
+    // MP4: each player's own hour, the host first (the others without the companions, who follow the host).
+    const players = [null, ...fieldMates(state)];
+    for (const p of players) {
+      const turn = (): void => {
+        if (hour >= 7 && hour < 7 + policy.huntHours) {
+          if (hour === 7 && p === null) meetPeople(g);
+          huntHour(g, p === null);
+          // Searching is spread over the hunting hours.
+          const per = policy.searchPerDay / policy.huntHours;
+          const n = Math.floor(per) + (chance(stream(state, 'bot'), per - Math.floor(per)) ? 1 : 0);
+          for (let i = 0; i < n; i++) searchSpot(g);
+          // Away from home the caches are what the trip is for.
+          if (!atHome(state) && carried(state) < BALANCE.player.maxAmmo - 20) takeCache(g);
+        }
+        // Rounds for the night watch.
+        if (hour === 21 && atHome(state) && carried(state) < 60 && state.colony.stock.ammo >= 1) {
+          g.sim.dispatch({ type: 'resupply' });
+          g.sim.applyCommands(state);
+        }
+      };
+      if (p === null) {
+        if (state.player.aim.deadT <= 0 || !state.mp) turn(); // MP4: a fallen host waits for the return like the others
+      } else withPlayer(state, p, turn);
     }
   }
   hirePeople(g);

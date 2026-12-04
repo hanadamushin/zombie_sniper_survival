@@ -3,6 +3,7 @@
 import type { CellId, GameState, Land, StaticGrid, ZombieKind } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { getMod } from '../research/modifiers.ts';
+import { byPlayers } from '../tactical/party.ts';
 
 const W = BALANCE.world;
 
@@ -70,7 +71,8 @@ export function cellTactical(state: GameState, grid: StaticGrid, cell: CellId): 
     land: info.land,
     z,
     localZ,
-    active: Math.min(W.activeMax, Math.round(getMod(state, 'zombie.active', activeCap(localZ)) * W.activeMul)),
+    // MP4: by the number of players (BALANCE.multiplayer.byPlayers.active; 1 in single-player).
+    active: Math.min(W.activeMax, Math.round(getMod(state, 'zombie.active', activeCap(localZ)) * W.activeMul * byPlayers(state, 'active'))),
     danger: dangerOf(z),
     cleared: isCleared(z),
     kinds: kindMix(info.land),

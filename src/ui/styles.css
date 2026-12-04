@@ -377,6 +377,7 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .banner .sub b { color: var(--rust); }
 .banner::before, .banner::after { content: ''; display: block; height: 1px; margin: 6px auto; width: 70%; background: linear-gradient(90deg, transparent, var(--line-3), transparent); }
 .banner[data-kind='raid'] .title { color: #f0a08a; }
+.banner[data-kind='mate'] .title { color: #f0a08a; font-size: clamp(18px, 3.6vw, 28px); }
 .banner[data-kind='era'] { animation-duration: 5s; }
 .banner[data-kind='era'] .title { color: var(--khaki); font-size: clamp(24px, 5.4vw, 42px); }
 @keyframes banner {
@@ -438,6 +439,10 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .party-list .gauge { grid-area: hp; width: 100%; height: 4px; }
 .party-list .morder { grid-area: order; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--paper-2); font-size: var(--fs-xs); }
 .party-list .morder .hold { color: #f0b47a; font-weight: 700; }
+.party-list .mate.player .mname { display: flex; align-items: center; gap: 5px; }
+.party-list .mate.player .mp-dot { width: 8px; height: 8px; }
+.party-list .mate.player[data-state='down'] .mname, .party-list .mate.player[data-state='away'] .mname { color: var(--paper-dim); }
+.party-list .mate.player[data-state='down'] .morder { color: var(--blood-2); }
 .party-list .morder .hurt { color: var(--blood-2); font-weight: 700; }
 .party-list .morder i { font-style: normal; color: var(--khaki); }
 .party-list .mate[data-state='hurt'] .gauge.hp > span { background: #d9a64a; }
@@ -557,6 +562,13 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .raid-left .scatter { display: block; color: var(--paper-dim); font-size: var(--fs-xs); }
 .compass-marks { position: absolute; left: 50%; top: 100%; width: 200px; height: 14px; transform: translateX(-50%); pointer-events: none; }
 .compass-mark { position: absolute; top: 0; transform: translateX(-50%); color: var(--blood-2); font-size: 12px; line-height: 1; text-shadow: var(--shadow-text); }
+/* MP4: team-mates on the compass (their colour; under the raiders' marks) */
+.compass-mates { position: absolute; left: 50%; top: calc(100% + 14px); width: 200px; height: 14px; transform: translateX(-50%); pointer-events: none; }
+.compass-mate { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap; color: #7fa6dc; text-shadow: var(--shadow-text); }
+.compass-mate[data-color='1'] { color: #e0aa50; }
+.compass-mate[data-color='2'] { color: #79c47e; }
+.compass-mate[data-color='3'] { color: #d77079; }
+.compass-mate[data-dead='true'] { opacity: 0.55; text-decoration: line-through; }
 
 .guide { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); max-width: min(92%, 560px); padding: 5px 12px; border-radius: var(--r2); background: rgba(24, 22, 15, 0.86); border: 1px solid var(--khaki); font-size: var(--fs-m); text-align: center; }
 
@@ -1028,6 +1040,11 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .mp-members li { display: flex; align-items: center; gap: var(--s2); padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r1); font-size: var(--fs-m); }
 .mp-members li.offline, .mp-members li.empty { color: var(--paper-faint); border-style: dashed; }
 .mp-members li[data-ready='true'] .mp-member-state { color: var(--khaki); }
+/* MP4: a room that continues the multiplayer save: who of the last game is back */
+.mp-resume { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--line-2, var(--line)); border-radius: var(--r1); }
+.mp-resume-mates { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-s); color: var(--paper-dim); }
+.mp-resume-mates li.back { color: #8fd48a; }
+.mp-resume-mates small { color: var(--paper-faint); }
 .mp-member-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-member-state { font-size: var(--fs-s); color: var(--paper-dim); }
 .mp-dot { width: 10px; height: 10px; border-radius: 2px; background: #3d6fb0; flex: none; }

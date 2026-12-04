@@ -15,6 +15,8 @@ export interface MapMarker {
   supply?: boolean;
   label?: string;
   active?: boolean;
+  /** MP4 (the player's marker): everyone in the party — a dot of their colour round the ring, the names under it. */
+  party?: { name: string; color: string; down: boolean }[];
 }
 
 export interface MapFocus {
@@ -254,6 +256,31 @@ export function MapCanvas(props: Props) {
         ctx.beginPath();
         ctx.arc(x, y, 2.5, 0, Math.PI * 2);
         ctx.fill();
+      }
+      if (m.party && m.party.length > 0) {
+        // MP4: the party is always together: a dot per player on the ring, their names below it
+        // (labels to the right belong to the cell, G1's outposts among them).
+        const n = m.party.length;
+        m.party.forEach((p, i) => {
+          const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
+          ctx.fillStyle = p.color;
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        const names = m.party.map((p) => (p.down ? `✝${p.name}` : p.name)).join('・');
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(names, x, y + r + 4);
+        ctx.fillStyle = MARKER_COLOR.mate;
+        ctx.fillText(names, x, y + r + 4);
+        ctx.textAlign = 'left';
       }
       if (m.label) {
         ctx.font = 'bold 12px system-ui, sans-serif';

@@ -22,6 +22,8 @@ import { weaponOf } from './weapon.ts';
 import { hearShot } from './zombies.ts';
 import { applyAgreedSpeed } from '../time.ts';
 import { settleProposal } from '../world/proposals.ts';
+import { placePlayer } from './player.ts';
+import { clearZombiesNear } from './zombies.ts';
 
 const M = BALANCE.multiplayer;
 
@@ -33,6 +35,58 @@ export function newPeer(state: GameState, id: number, name: string): PlayerState
   p.cell = -1; // placed beside the host on the next step (syncPeers)
   p.warp = 0;
   return p;
+}
+
+/**
+ * MP4: a player who joined a game under way comes from the base: at its middle when this area is the
+ * base, otherwise where the road comes in (as a fallen player comes back, colony/party.ts). The
+ * zombies right there step aside.
+ */
+export function placeFromBase(state: GameState, p: PlayerState, area: TacticalArea): void {
+  const map = area.map;
+  const a = ((p.id ?? 1) * 2.1) % (Math.PI * 2);
+  const [sx, sz] = map.params.isHome ? map.spawn.home : map.spawn.edge;
+  const x = Math.min(map.size - 2, Math.max(2, sx + Math.cos(a) * M.joinOffset));
+  const z = Math.min(map.size - 2, Math.max(2, sz + Math.sin(a) * M.joinOffset));
+  placePlayer(p, map, x, z, map.params.isHome ? 0 : map.spawn.edgeYaw);
+  p.pos[1] = supportAt(map, x, z, p.pos[1] + 0.3);
+  p.aim.airPeak = null;
+  p.warp = (p.warp ?? 0) + 1;
+  clearZombiesNear(state, area, x, z, M.joinClear);
+}
+
+/**
+ * MP4: a saved multiplayer game is continued in a new room. The room ids of the old one mean nothing
+ * now: every other player's body waits in `mp.resting` until its owner joins again (by mark, or by
+ * name), the room's members, speeds and any open proposal start afresh. The host's own body stays
+ * `state.player`.
+ */
+export function restForResume(state: GameState): void {
+  const mp = state.mp;
+  const resting = [...(mp?.resting ?? [])];
+  for (const k in state.players ?? {}) {
+    const p = state.players![k]!;
+    delete p.away;
+    delete p.fromBase;
+    resting.push(p);
+  }
+  // The seats come back with the room's mpSetup / mpPeer (commands queued in the lobby before that are dropped).
+  delete state.players;
+  state.mp = { host: mp?.host ?? state.player.id ?? 0, members: {}, speeds: {}, proposal: null, nextProposal: mp?.nextProposal ?? 1 };
+  if (resting.length) state.mp.resting = resting;
+  state.time.speed = 1;
+}
+
+/** MP4: the body of a returning player, taken out of `mp.resting` (by mark first, then by name). */
+function takeResting(state: GameState, mark: string | undefined, name: string): PlayerState | null {
+  const list = state.mp?.resting;
+  if (!list?.length) return null;
+  let i = mark ? list.findIndex((p) => p.mark === mark) : -1;
+  if (i < 0) i = list.findIndex((p) => (p.name ?? '') === name);
+  if (i < 0) return null;
+  const [p] = list.splice(i, 1);
+  if (list.length === 0) delete state.mp!.resting;
+  return p!;
 }
 
 /** Put `p` on its feet beside `host` (a spot of its own by id), standing still. */
@@ -101,8 +155,11 @@ export function syncPeers(state: GameState, area: TacticalArea, ctx: SimContext)
   for (const p of others(state)) {
     if (p.cell !== t.cell) {
       // A new area (the party arrived, the host walked over the edge, a new player): beside the host.
+      // MP4: someone who joined a game under way comes from the base instead.
       p.cell = t.cell;
-      placeBeside(p, state.player, map);
+      if (p.fromBase) placeFromBase(state, p, area);
+      else placeBeside(p, state.player, map);
+      delete p.fromBase;
       continue;
     }
     const f = p.id !== undefined ? ctx.peers?.[String(p.id)] : undefined;
@@ -139,6 +196,7 @@ export const peerCommands: CommandHandlers = {
   mpSetup(state, cmd, ctx) {
     state.player.id = cmd.self;
     state.player.name = cmd.name;
+    if (cmd.mark) state.player.mark = cmd.mark;
     state.players ??= {};
     // MP3: the room's shared decisions (speed by agreement, proposals to move).
     const mp = (state.mp ??= { host: cmd.self, members: {}, speeds: {}, proposal: null, nextProposal: 1 });
@@ -153,13 +211,45 @@ export const peerCommands: CommandHandlers = {
     const key = String(cmd.peer);
     const mp = state.mp;
     if (cmd.gone) {
+      // MP4: their body waits with the saved game's others: coming back (to this room, or to a
+      // continued one) gives it back to them.
+      const p = ps[key];
+      if (p && mp) {
+        delete p.away;
+        delete p.fromBase;
+        p.cell = -1;
+        const list = (mp.resting ??= []);
+        list.push(p);
+        while (list.length > M.maxResting) list.shift();
+      }
       delete ps[key];
       if (mp) {
         delete mp.members[key];
         delete mp.speeds[key];
       }
     } else {
-      const p = (ps[key] ??= newPeer(state, cmd.peer, cmd.name));
+      let p = ps[key];
+      if (!p) {
+        // MP4: a player of the saved game takes their body back; anyone else starts with the kit of a new game.
+        const back = takeResting(state, cmd.mark, cmd.name);
+        if (back) {
+          p = back;
+          p.id = cmd.peer;
+          // Still in this area: where they stood when the game was saved. Otherwise beside the host.
+          if (!state.tactical || p.cell !== state.tactical.cell) p.cell = -1;
+        } else {
+          p = newPeer(state, cmd.peer, cmd.name);
+          // In an area: from the base. On the road: with the party (beside the host on arrival).
+          if (cmd.late && state.tactical && !state.world.travel) p.fromBase = true;
+        }
+        ps[key] = p;
+        if (back || cmd.late) {
+          const c = ctxNow(state, ctx.grid, ctx.emit);
+          logEntry(c, 'people', back ? 'log.mpReturned' : 'log.mpJoined', { name: cmd.name });
+          ctx.emit({ type: 'mateJoined', name: cmd.name, back: Boolean(back) });
+        }
+      }
+      if (cmd.mark) p.mark = cmd.mark;
       p.name = cmd.name;
       if (cmd.online) delete p.away;
       else p.away = true;

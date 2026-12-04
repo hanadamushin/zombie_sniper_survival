@@ -6,7 +6,7 @@
 
 import {
   CLAIM_SECONDS, CLOSE_LEAVE, CLOSE_REJECTED, CLOSE_REPLACED, CLOSE_ROOM_ENDED, HOST_GRACE_SECONDS, MAX_MEMBERS, ROUTE_ALL,
-  cleanName, type ClientMsg, type MemberInfo, type RoomEndReason, type ServerMsg,
+  cleanMark, cleanName, type ClientMsg, type MemberInfo, type RoomEndReason, type ServerMsg,
 } from '../src/net/protocol.ts';
 
 export interface Member {
@@ -19,6 +19,8 @@ export interface Member {
   online: boolean;
   /** Serial of the socket that currently holds the seat (an older socket closing later is ignored). */
   serial: number;
+  /** MP4: the player's mark (kept by their browser): a continued game gives them their body back. */
+  mark?: string;
 }
 
 /** Everything the room persists (small; written on every change). */
@@ -55,6 +57,8 @@ export interface RoomIo {
 
 export type ConnectResult = { ok: true; member: Member; rejoin: boolean; serial: number } | { ok: false; reason: RoomEndReason };
 
+const joinedMsg = (m: Member, rejoin: boolean): ServerMsg => (m.mark ? { t: 'joined', id: m.id, name: m.name, rejoin, mark: m.mark } : { t: 'joined', id: m.id, name: m.name, rejoin });
+
 const info = (m: Member): MemberInfo => ({ id: m.id, name: m.name, host: m.host, ready: m.ready, online: m.online });
 
 export class RoomCore {
@@ -81,15 +85,17 @@ export class RoomCore {
   }
 
   /** A socket wants a seat. `token` is the host token or a seat token from an earlier welcome. */
-  connect(rawName: string | null, token: string | null): ConnectResult {
+  connect(rawName: string | null, token: string | null, rawMark: string | null = null): ConnectResult {
     const d = this.data;
     if (!d) return { ok: false, reason: 'not-found' };
     const serial = d.nextSerial++;
+    const mark = cleanMark(rawMark) || undefined;
     if (token && token === d.hostToken) {
       let host = d.members.find((m) => m.host);
       const rejoin = Boolean(host);
       if (!host) {
         host = { id: d.nextId++, name: cleanName(rawName, 'host'), token, host: true, ready: true, online: true, serial };
+        if (mark) host.mark = mark;
         d.members.unshift(host);
       }
       host.online = true;
@@ -113,6 +119,7 @@ export class RoomCore {
     if (d.members.length >= MAX_MEMBERS) return { ok: false, reason: 'full' };
     const id = d.nextId++;
     const member: Member = { id, name: cleanName(rawName, `P${id}`), token: this.io.token(), host: false, ready: false, online: true, serial };
+    if (mark) member.mark = mark;
     d.members.push(member);
     this.persist();
     return { ok: true, member, rejoin: false, serial };
@@ -130,10 +137,10 @@ export class RoomCore {
     if (member.host) {
       if (rejoin) this.broadcast({ t: 'hostBack' }, member.id);
       // The host needs the world for every guest that is online (after its own reconnect too).
-      for (const m of d.members) if (!m.host && m.online) this.sendTo(conn, { t: 'joined', id: m.id, name: m.name, rejoin: true });
+      for (const m of d.members) if (!m.host && m.online) this.sendTo(conn, joinedMsg(m, true));
     } else {
       const host = this.hostConn();
-      if (host) this.sendTo(host, { t: 'joined', id: member.id, name: member.name, rejoin });
+      if (host) this.sendTo(host, joinedMsg(member, rejoin));
       if (d.hostLostAt !== null) this.sendTo(conn, { t: 'hostLost', grace: Math.max(0, Math.ceil((d.hostLostAt + HOST_GRACE_SECONDS * 1000 - this.io.now()) / 1000)) });
     }
     this.roster();
@@ -167,7 +174,7 @@ export class RoomCore {
         this.roster();
         return;
       case 'leave':
-        this.leave(conn, me);
+        this.leave(conn, me, me.host && msg.saved === true);
         return;
     }
   }
@@ -236,11 +243,11 @@ export class RoomCore {
     return this.data?.members.find((m) => m.serial === conn.serial) ?? null;
   }
 
-  private leave(conn: Conn, me: Member): void {
+  private leave(conn: Conn, me: Member, saved = false): void {
     const d = this.data;
     if (!d) return;
     if (me.host) {
-      this.end('host-left');
+      this.end(saved ? 'host-saved' : 'host-left');
       return;
     }
     d.members = d.members.filter((m) => m !== me);

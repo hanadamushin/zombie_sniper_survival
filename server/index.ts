@@ -2,7 +2,8 @@
 // (wrangler.jsonc: `assets` serves dist/, `main` is this file and only sees /api/*).
 //
 //   POST /api/rooms                 -> { code, hostToken }   claim a free six-digit room code
-//   GET  /api/rooms/<code>/ws?name=&token=   WebSocket into the room (token: host token or seat token)
+//   GET  /api/rooms/<code>/ws?name=&token=&mark=   WebSocket into the room (token: host token or seat
+//                                   token; mark: the player's mark, MP4 — who they were in a saved game)
 //
 // One Durable Object per room code (`Room`, server/core.ts holds the logic). The Hibernation API
 // lets an idle room sleep without being billed for wall time.
@@ -111,7 +112,7 @@ export class Room {
     }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    const result = this.core.connect(url.searchParams.get('name'), url.searchParams.get('token'));
+    const result = this.core.connect(url.searchParams.get('name'), url.searchParams.get('token'), url.searchParams.get('mark'));
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ serial: result.ok ? result.serial : -1 } satisfies Attachment);
     const conn = this.conn(server);

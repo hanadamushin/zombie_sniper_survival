@@ -148,6 +148,7 @@ export interface GameState {
   player: PlayerState;
   players?: Record<string, PlayerState>;   // MP2: マルチのホストだけ。部屋の id → 他のプレイヤーの体（自分は常に player）。一人用では無い
   mp?: MpState;   // MP3: マルチのときだけ。部屋の参加者・速度の選択・移動の提案（§11 MP3）。一人用では無い
+                  // MP4: mp.resting? = 持ち主を待つ体（抜けた人・続きのセーブの人）。PlayerState.mark? = ブラウザの印、fromBase? = 途中参加（本拠から）
   tactical: TacticalState | null;     // 現在いるセルの作戦区域（保存時は差分のみ）
   colony: ColonyState;
   build: BuildState;                  // 本拠の建築物
@@ -487,7 +488,7 @@ MP3 が追加: コマンド `mpVote{id, yes}`（world。`travel` と同じく差
 - Playwright（`npm run e2e`、`e2e/`）: 起動 → 新規ゲーム → 速度・モード切替 → セーブ → リロードして続きから → エラーなし。射撃実装後に「1発撃つ」を足す
 - `npm run check` = 型検査 + lint + vitest。**各セッションは終了前に必ず通す**
 
-## 11. マルチプレイ（MP1: 通信の土台と部屋、MP2: 同じ区域で戦う、MP3: 一緒に移動・合意・共同体）
+## 11. マルチプレイ（MP1: 通信の土台と部屋、MP2: 同じ区域で戦う、MP3: 一緒に移動・合意・共同体、MP4: セーブ・途中参加）
 
 一人用とは別のモード。一人用の道筋は変えず、マルチのときだけ `src/net/` の層が入る（`main.ts` の `dispatch` と `runFrame` の分岐、`net.active()` が偽なら一人用と同じ）。
 
@@ -507,7 +508,7 @@ MP3 が追加: コマンド `mpVote{id, yes}`（world。`travel` と同じく差
 - **スナップショット**: 時刻、ホストの区域（セル・マップのシード）、全プレイヤーの姿勢、ゾンビ（前回から量子化した値が変わったものだけ 17 バイト／体。プレイヤーから 200m より遠く追跡中でないものは 2 回に 1 回）、消えた id、死体、本拠の生存者の位置、飛んでいる弾すべて、見せる・聞かせるイベント（`FORWARDED_EVENTS`。撃った本人の反動・画面の揺れは送らない。ホストの `zombieKilled.by` は `-ホストid` に変える）
 - **参加者**（`src/net/guest.ts`）: 世界を計算しない。キーフレームから **鏡の `GameState`** を作り、`main.start` に渡すので描画・UI は一人用と同じものがそのまま動く。地形・建物は同じシードと区域データから手元で生成（送らない）。スナップショットの値は「ホストの時計で今から 150ms 前（`NET.interpDelayMs`）」の位置に補間して鏡に書く（ホストの時計との差は、届いた中でいちばん速かったスナップショットで見積もる）。自分の体は `updatePlayer` で手元の地図の上を歩き、20Hz で姿勢と `InputFrame` をホストへ
 - **コマンドの行き先**: 参加者の `setMode` / `markSeen` は手元、共同体の操作（`GUEST_COMMANDS`）はホストへ送ってホストの sim が実行、移動・補給・速度など本人や全員にかかわるものは MP1 では断る（トースト）。MP3 から `travel`（提案）・`mpVote`・`setSpeed`（投票）もホストへ送る。参加者が断られるのは `foundOutpost`・`dismissEnding` だけ。ホストがメニューを開いても世界は止まらない
-- **セーブ**: マルチでは一人用のセーブ（オート含む）に一切書かない（MP4 が別のスロットを作る）
+- **セーブ**: マルチでは一人用のセーブ（オート含む）に一切書かない。MP4 からホストはマルチ用の別の保存先に書く（下の MP4 の節）
 - **描画**: 他のプレイヤーは `render/tactical/peers.ts`（人の形の箱＋名前の札。2＋札の数のドローコール、一人用では 0）
 - **MP2 の戦闘**（下の節）が入ってから、上の「参加者は見学」「`zombieKilled.by` を `-ホストid` に」は置き換わった
 - **開発**: `npm run rooms`（`server/wrangler.rooms.jsonc` で部屋だけを wrangler dev、8787 番）。`npm run dev` / `vite preview` は `/api` をそこへ通す。`?server=<origin>` で別の部屋サーバ、`?netDelay=<ms>` で往復の遅れを足して試せる。本番は `wrangler.jsonc` が静的配信と同じ Worker に部屋を載せる（`/api/*` だけ Worker が先に受ける）
@@ -557,3 +558,21 @@ MP3 が追加: コマンド `mpVote{id, yes}`（world。`travel` と同じく差
 - **通信**: `GUEST_COMMANDS` に `travel`・`mpVote`・`setSpeed`。ホストは毎フレーム `JSON.stringify(state.mp)` を前と比べ、変わったら meta をすぐ送る（`metaSoon`）。ホスト自身のコマンドの後も（`net.hostCommand`）。`proposalMade` / `proposalEnded` は `FORWARDED_EVENTS`（音）
 - **UI**: `ui/components/Multiplayer.tsx` の `MpProposal`（どの層でも上部中央。同意した人に ✓、O / N のボタン）と `MpSpeedVotes`（上部の速度の横に全員の選択）。戦略地図の移動ボタンは「移動を提案する」。キーは O 同意・N 反対（`input/bindings.ts`）
 
+### MP4: セーブ・続き・途中参加
+
+```
+ ホスト: save-mp / 06:00 / メニュー / 抜けるとき        続きから（新しい部屋）                     参加者が入る
+ saveGame(mpStore, 'mp') ──▶ IndexedDB『…-mp』 ──▶ loadGame → restForResume ──▶ start ──▶ mpSetup / mpPeer(mark, late)
+   meta.names = 全員の名前                           players → mp.resting           takeResting（印 → 名前）か newPeer
+```
+
+- **保存先**: `core/save.ts` の `createMpSaveStore()`（IndexedDB `zombie-sniper-survival-mp`、スロット `MP_SLOT` = `'mp'` の 1 つ）。形は一人用と同じ `serialize` / `validate`（`players` と `mp.resting` の体も一人用の `player` と同じ検査、`mp` の形も確かめる）。`SaveMeta.names`（ホスト・参加者・待っている人の名前）を続きの案内に使う。`main.ts`: 部屋にいる間 `saveSlot` はホストならマルチの保存先へ（参加者は書かない）、`saveMp()` は抜けるとき（`NetDeps.saveOnLeave`。`serialize` は同期なので、部屋を閉じる前に中身が確定する）
+- **抜ける**: `net.leave()` がホストで遊んでいる最中なら `saveOnLeave()` のあと `{ t: 'leave', saved: true }`。部屋（`server/core.ts`）は `closed` の理由を `host-saved` にする
+- **印**: `net/index.ts` の `playerMark()`（localStorage `mimi.mp.mark`、`crypto.randomUUID`）を WebSocket の `mark=` で送る。部屋は `cleanMark`（英数字とハイフン 40 字まで）で受け、`joined` に載せてホストへ。ホストは `mpPeer.mark` で sim に渡し、`PlayerState.mark` に残る
+- **続き**（`sim/tactical/peers.ts`）: `restForResume(state)` が他の全員の体を `mp.resting` に移し（`away` / `fromBase` を外す）、`players` を消し（ロビーで溜まった `mpPeer` は捨てられ、`HostSession.seat` が出し直す）、`mp` を作り直す（members・speeds は空、提案なし、速度 1）。`main.resumeMp` が読み込み・グリッド確認・`restForResume`・`start`。`net.hostStarted` は `seat`（`mpSetup` と全員の `mpPeer`）を溜めて `watch(state)` だけにし、キーフレームは次のフレームでコマンドを適用した後に送る（先に送ると参加者が新しい体を受け取って手元の武器を上書きする）
+- **体を返す**: `mpPeer`（新しい id）で `takeResting(state, mark, name)` が印、無ければ名前で探す。見つかればその体に新しい id を付け、同じ区域にいたら位置のまま、違えば `cell = -1`（ホストの横）。抜けた人（`gone`）の体は消さずに `mp.resting` へ（同じ部屋に入り直しても戻る）。どちらでもない人は `newPeer`
+- **途中参加**: ホストは `HostSession.playing` の間の `joined` を `mpPeer.late` にする。`late` の新しい人は `PlayerState.fromBase`、次の `syncPeers` で `placeFromBase`（本拠の区域なら `spawn.home`、ほかは `spawn.edge`、id の角度で 2.5m ずらす、`warp` を上げる、`clearZombiesNear(joinClear)`）。日誌と `mateJoined` イベント（音・トースト）。参加者の側は `welcome` が「始まっている・入り直しでない」なら `NetView.late`（待ちの文言）
+- **仲間の様子**: `sim/tactical/party.ts` の `mateViews(state)`（ホスト: `others`。参加者: `guest.ts` が毎フレーム `setMateMirror` に名前・姿勢・体力・倒れ・戻る時刻を書く。体力と戻る時刻は `StatePayload.revive` と meta から）と `mateColour(id)`。コンパス（`Tactical.tsx`、同じ方向の名前は段を下げる）・「仲間」欄（`PlayerRow`、`settings.companionPanel` に従う）・戦略地図（`MapMarker.party`）。倒れた知らせは `ui/notify.ts` の `mateDown`（`pid` 付き）→ 中央の `banner`（`data-kind="mate"`）。ピンの音は `NetDeps.pinned` → `audio.pin(kind, mine)`
+- **人数のつまみ**: `byPlayers(state, knob)`（`state.mp` が無ければ 1）を `world/derive.ts` の `cellTactical().active`、`build/raids.ts` の夜の襲来と大群の大きさ・壁際の耳、`tactical/zombies.ts` の死体の耳（1 でなければ `mp.ears` の乱数）に掛ける
+- **ボット**（`tests/balance/bot.ts`）: `Policy.players` で `seatPlayers`（`state.players` と `state.mp` を作る）。他のプレイヤーは `withPlayer` で順に同じ腕前の狩り・調べる・夜の補給・襲来の射撃（端数は人ごとの `bot.*` の印）をする。移動は提案と全員の同意。死と復帰は sim の `updatePartyDeath`
+- **共有型・コマンド・イベント（追加のみ）**: `PlayerState.mark?`・`PlayerState.fromBase?`・`MpState.resting?`、`mpSetup.mark?`・`mpPeer.mark?`・`mpPeer.late?`、イベント `mateJoined{name, back}`。通信: `joined.mark?`、`leave.saved?`、`closed` の理由 `host-saved`、`StatePayload.revive?`（id → 戻る時刻）

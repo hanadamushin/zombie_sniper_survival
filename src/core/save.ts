@@ -8,7 +8,9 @@ import { OUTPOST } from '../data/outposts.ts';
 import { createInitialState, defaultAim, defaultLoadout, initialColony, STATE_VERSION, type GameState } from './types.ts';
 
 export const AUTO_SLOT = 'auto';
-export type SlotId = string; // 'auto' | 'slot1' | 'slot2' | 'slot3'
+/** MP4: the one multiplayer save of the host's browser (its own database: the single-player list never sees it). */
+export const MP_SLOT = 'mp';
+export type SlotId = string; // 'auto' | 'slot1' | 'slot2' | 'slot3' (MP4: 'mp' in the multiplayer store)
 
 export interface SaveMeta {
   slot: SlotId;
@@ -18,6 +20,8 @@ export interface SaveMeta {
   day: number;
   minute: number;
   difficulty: number;
+  /** MP4: a multiplayer save — the names of everyone in it (the host first). */
+  names?: string[];
 }
 
 export interface SaveRecord {
@@ -156,10 +160,25 @@ export function validate(state: GameState): GameState {
   if (!Array.isArray(w.outposts) || !Array.isArray(w.expeditions)) bad('world.outposts');
   if (w.homeCell !== null && !(num(w.homeCell, 'world.homeCell') >= 0 && w.homeCell < Math.max(1, size))) bad('world.homeCell');
   num(w.hordeMeter, 'world.hordeMeter');
-  const p = state.player;
-  if (!Array.isArray(p.pos) || p.pos.length !== 3 || !isObj(p.inv) || !isObj(p.weapon) || !isObj(p.stats) || !isObj(p.aim) || !isObj(p.loadout) || !Array.isArray((p.loadout as { slots?: unknown }).slots)) bad('player');
-  for (const v of p.pos) num(v, 'player.pos');
-  num(p.hp, 'player.hp');
+  const body = (p: GameState['player'], what: string): void => {
+    if (!isObj(p) || !Array.isArray(p.pos) || p.pos.length !== 3 || !isObj(p.inv) || !isObj(p.weapon) || !isObj(p.stats) || !isObj(p.aim) || !isObj(p.loadout) || !Array.isArray((p.loadout as { slots?: unknown }).slots)) bad(what);
+    for (const v of p.pos) num(v, `${what}.pos`);
+    num(p.hp, `${what}.hp`);
+  };
+  body(state.player, 'player');
+  // MP4: a multiplayer save carries everyone's body and the room's state.
+  if (state.players !== undefined) {
+    if (!isObj(state.players)) bad('players');
+    for (const k in state.players) body(state.players[k]!, 'players');
+  }
+  if (state.mp !== undefined) {
+    const mp = state.mp as unknown as Record<string, unknown>;
+    if (!isObj(mp) || !isObj(mp.members) || !isObj(mp.speeds)) bad('mp');
+    if (mp.resting !== undefined) {
+      if (!Array.isArray(mp.resting)) bad('mp.resting');
+      for (const r of mp.resting as GameState['player'][]) body(r, 'mp.resting');
+    }
+  }
   const c = state.colony;
   if (!isObj(c.stock) || !isObj(c.capacity) || !isObj(c.market) || !isObj(c.work) || !isObj(c.policy)) bad('colony');
   for (const r of RESOURCES) {
@@ -283,6 +302,7 @@ export async function saveGame(store: SaveStore, slot: SlotId, state: GameState,
     minute: state.time.minute,
     difficulty: state.difficulty,
   };
+  if (state.mp) meta.names = mpNames(state);
   // Serialise synchronously (a consistent snapshot between ticks), then write asynchronously.
   const json = serialize(state);
   await store.put({ meta, json });
@@ -292,6 +312,14 @@ export async function saveGame(store: SaveStore, slot: SlotId, state: GameState,
 export async function loadGame(store: SaveStore, slot: SlotId): Promise<GameState | null> {
   const record = await store.get(slot);
   return record ? deserialize(record.json) : null;
+}
+
+/** MP4: everyone in a multiplayer game, the host first, then the others (seated or waiting to come back). */
+export function mpNames(state: GameState): string[] {
+  const out = [state.player.name ?? ''];
+  for (const k in state.players ?? {}) out.push(state.players![k]!.name ?? '');
+  for (const p of state.mp?.resting ?? []) out.push(p.name ?? '');
+  return out.filter((n) => n);
 }
 
 /** Newest first. */
@@ -321,6 +349,8 @@ export class MemorySaveStore implements SaveStore {
 // ---------------------------------------------------------------------------------------------
 
 const DB_NAME = 'zombie-sniper-survival';
+/** MP4: the multiplayer save lives in a database of its own (the single-player saves never list it). */
+const MP_DB_NAME = 'zombie-sniper-survival-mp';
 const DB_VERSION = 1;
 const STORE = 'saves';
 
@@ -333,11 +363,16 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 
 export class IndexedDbSaveStore implements SaveStore {
   private db: Promise<IDBDatabase> | null = null;
+  private readonly name: string;
+
+  constructor(name = DB_NAME) {
+    this.name = name;
+  }
 
   private open(): Promise<IDBDatabase> {
     if (!this.db) {
       this.db = new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        const req = indexedDB.open(this.name, DB_VERSION);
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'meta.slot' });
         };
@@ -379,4 +414,9 @@ export class IndexedDbSaveStore implements SaveStore {
 /** IndexedDB when available (browser), otherwise a volatile in-memory store. */
 export function createDefaultSaveStore(): SaveStore {
   return typeof indexedDB !== 'undefined' ? new IndexedDbSaveStore() : new MemorySaveStore();
+}
+
+/** MP4: the host's multiplayer save (a store of its own, slot MP_SLOT). */
+export function createMpSaveStore(): SaveStore {
+  return typeof indexedDB !== 'undefined' ? new IndexedDbSaveStore(MP_DB_NAME) : new MemorySaveStore();
 }

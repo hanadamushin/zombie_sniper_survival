@@ -34,7 +34,7 @@ import { GROUND } from '../../gen/index.ts';
 import { hurtPlayer, isDead } from './health.ts';
 import { RANGE_SPOTS } from './range.ts';
 import { segmentCapsule, segmentSphere } from './shapes.ts';
-import { activeParty, companionBodies, ctxFor, nearestPlayerDist } from './party.ts';
+import { activeParty, byPlayers, companionBodies, ctxFor, nearestPlayerDist } from './party.ts';
 import { recordHistory } from './rewind.ts';
 
 const Z = BALANCE.zombie;
@@ -716,13 +716,22 @@ function pickWanderGoal(map: TacticalMap, z: Zombie, rng: RngState, radius: numb
   }
 }
 
+/** Ears on a body: BALANCE.combat.ears.perCorpse; MP4: × the knob for the number of players, a fraction as a chance. */
+function earsOnBody(state: GameState): number {
+  const per = BALANCE.combat.ears.perCorpse;
+  const mul = byPlayers(state, 'ears');
+  if (mul === 1) return per;
+  const e = per * mul;
+  return Math.floor(e) + (rand(stream(state, 'mp.ears')) < e - Math.floor(e) ? 1 : 0);
+}
+
 function toCorpse(state: GameState, z: Zombie): void {
   const t = state.tactical!;
   if (z.corpseId < 0) return; // fell into a moat
   const C = BALANCE.combat;
   const until = addMinutes({ day: state.time.day, minute: state.time.minute }, C.corpse.hours * 60);
   t.corpses.push({
-    id: z.corpseId, pos: [z.pos[0], z.pos[1], z.pos[2]], ears: C.ears.perCorpse, expiresDay: until.day, expiresMinute: until.minute,
+    id: z.corpseId, pos: [z.pos[0], z.pos[1], z.pos[2]], ears: earsOnBody(state), expiresDay: until.day, expiresMinute: until.minute,
     kind: z.kind, yaw: z.yaw, headshot: z.headshot, crippled: isProne(z),
   });
   if (t.corpses.length > C.corpse.max) t.corpses.splice(0, t.corpses.length - C.corpse.max);

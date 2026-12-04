@@ -22,6 +22,8 @@ export interface Audio {
   frame(state: GameState | null, realDt: number): void;
   /** Button clicks and the like. */
   ui(kind: 'click' | 'open' | 'close' | 'notice' | 'warn'): void;
+  /** MP4: a pin was set (`mine`: by this player — a softer click). */
+  pin(kind: 'here' | 'enemy' | 'rally' | 'supply' | 'clear', mine: boolean): void;
   /** True once the AudioContext is running. */
   running(): boolean;
   /** State of the AudioContext ('none' before it exists) and the current output peak (0..1). */
@@ -353,6 +355,7 @@ export function createAudio(deps: Deps): Audio {
       case 'companionShot': defenderShot(e.pos[0], e.pos[2]); break;
       case 'companionHurt': if (tactical) low(e.infected ? 0.3 : 0.18); break;
       case 'mateDown': if (e.pid !== undefined) low(0.3); break;
+      case 'mateJoined': chime([523.3, 784], 0.22, 0.12, 'triangle'); break;
       // MP3: a proposal to move the party (everyone is asked), and how it ended.
       case 'proposalMade': chime([659.3, 523.3], 0.2, 0.12, 'triangle'); break;
       case 'proposalEnded': if (e.outcome === 'agreed') chime([523.3, 659.3], 0.2, 0.12, 'triangle'); else low(0.15); break;
@@ -489,8 +492,19 @@ export function createAudio(deps: Deps): Audio {
     for (let i = 0; i < n; i++) synth.tone(out, { at: synth.now + i * rand(0.09, 0.16), freq: f, to: f * rand(0.75, 1.3), decay: 0.08, gain: 0.5 });
   };
 
+  /** MP4: a pin — a short sonar-like ping, its notes by kind (the enemy's sharper, the rally's rising). */
+  function pin(kind: 'here' | 'enemy' | 'rally' | 'supply' | 'clear', mine: boolean): void {
+    if (!synth || kind === 'clear') return;
+    const out = synth.out('ui', mine ? AUDIO.pin.mine : AUDIO.pin.level);
+    if (!out) return;
+    const notes = AUDIO.pin.notes[kind];
+    const enemy = kind === 'enemy';
+    notes.forEach((f, i) => synth!.tone(out, { at: synth!.now + i * AUDIO.pin.gap, type: enemy ? 'square' : 'triangle', freq: f, decay: 0.35, gain: enemy ? 0.18 : 0.3, ...(enemy ? { filter: { type: 'lowpass' as BiquadFilterType, freq: 2400 } } : {}) }));
+  }
+
   return {
     ui,
+    pin,
     running: () => synth?.ctx.state === 'running',
     status: () => ({ state: synth ? synth.ctx.state : 'none', peak: synth ? synth.peak() : 0 }),
     test() {

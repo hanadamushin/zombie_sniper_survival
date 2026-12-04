@@ -29,6 +29,8 @@ import { cellsWithin } from '../../sim/world/grid.ts';
 import { cacheInReach, nearestSupply, outpostAt } from '../../sim/world/outposts.ts';
 import { roundsHeld } from '../../sim/colony/pack.ts';
 import { companionGun, companionPoses, companionsOf, usesRounds } from '../../sim/tactical/companions.ts';
+import { mateColour, mateViews, type MateView } from '../../sim/tactical/party.ts';
+import { MAX_MEMBERS } from '../../net/protocol.ts';
 import { settings } from '../../settings.ts';
 import { tk } from '../command/format.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
@@ -106,6 +108,7 @@ function Compass({ state }: { state: GameState }) {
   const deg = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLDivElement>(null);
+  const mates = useRef<HTMLDivElement>(null);
   const heading0 = Math.round(headingDeg(state.player.yaw)) % 360;
   useLive((s) => {
     const h = Math.round(headingDeg(s.player.yaw)) % 360;
@@ -114,6 +117,43 @@ function Compass({ state }: { state: GameState }) {
       deg.current.textContent = text;
       if (point.current) point.current.textContent = t(`compass.${COMPASS[Math.round(h / 45) % 8]!}` as TextKey);
       box.current?.setAttribute('data-heading', String(h));
+    }
+    // MP4: the team-mates in this area: their colour and name across the view, at the edge beyond it.
+    const row = mates.current;
+    if (row) {
+      const me = s.player.pos;
+      const heading = (headingDeg(s.player.yaw) * Math.PI) / 180;
+      const list = s.mp ? mateViews(s).filter((m) => m.pos && !m.away) : [];
+      row.setAttribute('data-n', String(list.length));
+      const lines: number[][] = []; // labels in the same direction go one under the other
+      for (let i = 0; i < row.children.length; i++) {
+        const el = row.children[i] as HTMLElement;
+        const m = list[i];
+        if (!m?.pos) {
+          setStyle(el, 'display', 'none');
+          continue;
+        }
+        const dx = m.pos[0] - me[0];
+        const dz = m.pos[2] - me[2];
+        const bearing = Math.atan2(dx, -dz);
+        const rel = Math.atan2(Math.sin(bearing - heading), Math.cos(bearing - heading));
+        const x = Math.max(-1, Math.min(1, rel / (Math.PI / 2)));
+        const short = m.name.slice(0, 3);
+        const text = Math.abs(rel) > Math.PI / 2 ? (rel < 0 ? `◀${short}` : `${short}▶`) : `${short}`;
+        const left = 50 + x * 50;
+        let line = lines.findIndex((xs) => xs.every((o) => Math.abs(o - left) > 22));
+        if (line < 0) line = lines.push([]) - 1;
+        lines[line]!.push(left);
+        setStyle(el, 'display', 'block');
+        setStyle(el, 'left', `${left.toFixed(1)}%`);
+        setStyle(el, 'top', `${line * 13}px`);
+        if (el.textContent !== text) el.textContent = text;
+        el.setAttribute('data-id', String(m.id));
+        el.setAttribute('data-color', String(mateColour(m.id)));
+        el.setAttribute('data-dead', String(m.dead));
+        el.setAttribute('data-rel', String(Math.round((rel * 180) / Math.PI)));
+        el.setAttribute('data-dist', String(Math.round(Math.hypot(dx, dz))));
+      }
     }
     // P1: the last few raiders on the compass — a mark across the view (±90°), an arrow at the edge beyond it.
     const strip = marks.current;
@@ -144,6 +184,11 @@ function Compass({ state }: { state: GameState }) {
       <div class="compass-marks" ref={marks} data-testid="hud-compass-marks" data-n="0">
         {Array.from({ length: BUILD.raid.lastFew }, (_, i) => <span key={i} class="compass-mark" style={{ display: 'none' }} />)}
       </div>
+      {state.mp && (
+        <div class="compass-mates" ref={mates} data-testid="hud-compass-mates" data-n="0">
+          {Array.from({ length: MAX_MEMBERS - 1 }, (_, i) => <span key={i} class="compass-mate" data-testid="hud-compass-mate" style={{ display: 'none' }} />)}
+        </div>
+      )}
     </div>
   );
 }
@@ -222,18 +267,50 @@ function KillMark() {
   );
 }
 
-/** C1: the companions at the left edge — name, health, rounds, the standing order (and what they are doing). */
+/** MP4: one of the other players in the party list — name in their colour, health, and where / how they are. */
+function PlayerRow({ state, m }: { state: GameState; m: MateView }) {
+  const p = state.player.pos;
+  const now = toAbsMinutes(state.time);
+  let doing: string;
+  if (m.away) doing = t('mp.mate.away');
+  else if (m.dead) doing = m.reviveAt !== undefined ? t('mp.mate.downFor', { min: Math.max(0, Math.ceil(m.reviveAt - now)) }) : t('mp.mate.down');
+  else if (!m.pos) doing = t('mp.mate.elsewhere');
+  else {
+    const dx = m.pos[0] - p[0];
+    const dz = m.pos[2] - p[2];
+    const bearing = (Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2);
+    doing = t('mp.mate.at', { dir: t(`compass.${COMPASS[Math.round((bearing * 180) / Math.PI / 45) % 8]!}` as TextKey), dist: fmtDist(Math.hypot(dx, dz)) });
+  }
+  const look = m.away ? 'away' : m.dead ? 'down' : m.hp < RENDER.companions.hurtBelow ? 'hurt' : 'ok';
+  return (
+    <div class="mate player" data-testid="hud-player" data-id={m.id} data-state={look} data-hp={Math.round(m.hp)}>
+      <span class="mname"><span class="mp-dot" data-color={mateColour(m.id)} />{m.name}</span>
+      <span class="gauge hp"><span style={{ transform: `scaleX(${m.dead || m.away ? 0 : Math.max(0, Math.min(1, m.hp / BALANCE.player.hp)).toFixed(3)})` }} /></span>
+      <span class="mammo">{m.dead || m.away ? '' : Math.round(m.hp)}</span>
+      <span class="morder"><i>{doing}</i></span>
+    </div>
+  );
+}
+
+/** C1: the companions at the left edge — name, health, rounds, the standing order (and what they are doing). MP4: the other players above them. */
 function PartyList({ state }: { state: GameState }) {
   const mates = companionsOf(state).sort((a, b) => a.party!.slot - b.party!.slot);
-  if (mates.length === 0 || !settings.companionPanel) return null;
+  const players = state.mp ? mateViews(state) : [];
+  if ((mates.length === 0 && players.length === 0) || !settings.companionPanel) return null;
   const poses = new Map(companionPoses(state).map((q) => [q.id, q]));
   const here = state.tactical?.cell;
   return (
-    <div class="hud-box party-list" data-testid="hud-party" data-n={mates.length}>
-      <div class="party-head">
+    <div class="hud-box party-list" data-testid="hud-party" data-n={mates.length} data-players={players.length}>
+      {players.length > 0 && (
+        <>
+          <div class="party-head"><span>{t('mp.mates')}</span></div>
+          {players.map((m) => <PlayerRow key={`p${m.id}`} state={state} m={m} />)}
+        </>
+      )}
+      {mates.length > 0 && <div class="party-head">
         <span>{t('cmp.title')}</span>
         <small>{t('cmp.keys')}</small>
-      </div>
+      </div>}
       {mates.map((s) => {
         const cp = s.party!;
         const pose = poses.get(s.id);

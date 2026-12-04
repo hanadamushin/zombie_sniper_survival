@@ -8,7 +8,7 @@ import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPON_ORDER } from '../../data/weapons.ts';
 import { resetSettings, settings, SETTINGS_LIMITS, updateSettings, type Settings } from '../../settings.ts';
 import { tk } from '../command/format.ts';
-import { t, type TextKey } from '../i18n/ja.ts';
+import { formatClock, t, type TextKey } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
 import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
@@ -24,7 +24,7 @@ export function MenuOverlay({ state, actions }: { state: GameState; actions: UiA
   return (
     <div class="mode-layer menu" data-testid="mode-menu">
       <div class="panel menu-panel">
-        <h2>{t('menu.title')}<small class="note"> — {t('menu.paused')}</small></h2>
+        <h2>{t('menu.title')}<small class="note"> — {t(state.mp ? 'menu.notPaused' : 'menu.paused')}</small></h2>
         <div class="menu-tabs" role="tablist">
           {(['game', 'settings', 'help', 'credits'] as const).map((x) => (
             <button key={x} class={x === tab ? 'active' : ''} data-testid={`menu-tab-${x}`} onClick={() => setTab(x)}>{t(`menu.tab.${x}` as TextKey)}</button>
@@ -54,7 +54,8 @@ function GameTab({ actions, range, state }: { state: GameState; actions: UiActio
   return (
     <>
       <button class="primary" data-testid="menu-resume" onClick={() => actions.toggleMode('menu')}>{t('menu.resume')}</button>
-      {!range && !state.flags.defeat && (
+      {state.mp && !state.flags.defeat && <MpSave state={state} actions={actions} />}
+      {!range && !state.flags.defeat && !state.mp && (
         <>
           <h3>{t('menu.save')}</h3>
           <div class="slots">
@@ -73,13 +74,49 @@ function GameTab({ actions, range, state }: { state: GameState; actions: UiActio
       )}
       <p class="status" data-testid="menu-status">{message}</p>
       {/* Firing range (07b): from a game it is a detour — the game waits and is resumed afterwards. */}
-      {!range && <button data-testid="menu-range" onClick={() => actions.openRange()}>{t('menu.range')}</button>}
+      {!range && !state.mp && <button data-testid="menu-range" onClick={() => actions.openRange()}>{t('menu.range')}</button>}
       {range && state.flags.rangeReturn === true && <button data-testid="menu-leave-range" onClick={() => actions.leaveRange()}>{t('menu.leaveRange')}</button>}
       <button data-testid="menu-title" onClick={() => actions.quitToTitle()}>{t('menu.toTitle')}</button>
       <h3>{t('help.title')}</h3>
       <ul class="help keys" data-testid="menu-help">
         {HELP_KEYS.map((k) => <li key={k}>{t(k)}</li>)}
       </ul>
+    </>
+  );
+}
+
+/** MP4: the multiplayer save — the host writes it (one per browser); a guest is told where it lives. */
+function MpSave({ state, actions }: { state: GameState; actions: UiActions }) {
+  const host = state.player.id === state.mp?.host;
+  const [last, setLast] = useState<SaveMeta | null>(null);
+  const [note, setNote] = useState('');
+  const refresh = (): void => void actions.mp?.saved().then(setLast, () => setLast(null));
+  useEffect(refresh, [actions]);
+  if (!host) {
+    return (
+      <>
+        <h3>{t('mp.saveTitle')}</h3>
+        <p class="note" data-testid="mp-save-guest">{t('mp.saveGuestNote')}</p>
+      </>
+    );
+  }
+  const save = (): void => {
+    void actions.saveSlot('mp').then((ok) => {
+      setNote(t(ok ? 'menu.saved' : 'menu.saveFailed'));
+      refresh();
+    });
+  };
+  return (
+    <>
+      <h3>{t('mp.saveTitle')}</h3>
+      <div class="slots">
+        <button data-testid="save-mp" onClick={save}>
+          <b>{t('mp.saveHost')}</b>
+          {last && <small>{t('mp.saveLast', { day: last.day, clock: formatClock(last.minute) })}</small>}
+        </button>
+      </div>
+      <p class="note">{t('mp.saveAuto')}</p>
+      {note && <p class="status" data-testid="mp-save-status">{note}</p>}
     </>
   );
 }

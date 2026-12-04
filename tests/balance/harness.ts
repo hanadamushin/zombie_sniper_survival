@@ -11,7 +11,7 @@ import { ammoCap, outpostCap, storeCap } from '../../src/sim/world/garrison.ts';
 import { parseGrid, type GridFile } from '../../src/sim/world/grid.ts';
 import { decodeScenario, initWorld, type ScenarioData } from '../../src/sim/world/scenario.ts';
 import { beginAt, findStartCandidates, type StartCandidate } from '../../src/sim/world/start.ts';
-import { attach, BRANCH_A, SKILLS, type Game, type Policy } from './bot.ts';
+import { attach, BRANCH_A, seatPlayers, SKILLS, type Game, type Policy } from './bot.ts';
 
 const DATA = new URL('../../public/data/', import.meta.url);
 let gridCache: StaticGrid | null = null;
@@ -102,6 +102,7 @@ export function newGame(policy: Policy, o: NewGame): Game {
   const cell = o.cell ?? candidates[Math.min(o.start ?? 0, candidates.length - 1)]!.cell;
   beginAt(state, grid, cell);
   state.mode = 'command';
+  if (policy.players && policy.players > 1) seatPlayers(state, policy.players); // MP4
   return attach(state, grid, policy);
 }
 
@@ -134,7 +135,7 @@ export function checkInvariants(state: GameState, deep = true): string[] {
     const cap = (colony.capacity as Record<string, number>)[res] ?? Infinity;
     if (v > cap + 1e-6) out.push(`stock.${res} = ${v} over capacity ${cap}`);
   }
-  for (const [res, v] of Object.entries(state.player.inv)) if (!((v ?? 0) >= 0)) out.push(`player.inv.${res} = ${v}`);
+  for (const p of [state.player, ...Object.values(state.players ?? {})]) for (const [res, v] of Object.entries(p.inv)) if (!((v ?? 0) >= 0)) out.push(`player ${p.id ?? 0} inv.${res} = ${v}`);
   if (!(colony.market.food >= -1e-6)) out.push(`market.food = ${colony.market.food}`);
   // People: one entry each, nobody dead on the list, everyone where the world says they are.
   const ids = new Set<number>();

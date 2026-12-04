@@ -42,4 +42,11 @@ export const AUDIO = {
   },
 
   alarm: { level: 0.5, rings: 3 },
+  /** MP4: a pin's ping (Hz per note, seconds between them); someone else's is louder than one's own. */
+  pin: {
+    level: 0.32,
+    mine: 0.16,
+    gap: 0.09,
+    notes: { here: [880, 1174.7], enemy: [987.8, 740], rally: [659.3, 880, 1046.5], supply: [784, 1046.5] },
+  },
 } as const;

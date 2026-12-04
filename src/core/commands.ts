@@ -74,9 +74,12 @@ export type Command = { pid?: number } & (
   | { type: 'markSeen'; key: string }
   // --- multiplayer (MP2; given by the host's network layer, never by the UI) ---
   /** The host's own seat: makes the game a multiplayer one (`state.players`). */
-  | { type: 'mpSetup'; self: number; name: string }
-  /** A guest joined / dropped / came back (`gone`: left the room for good). */
-  | { type: 'mpPeer'; peer: number; name: string; online: boolean; gone?: boolean }
+  | { type: 'mpSetup'; self: number; name: string; mark?: string }
+  /**
+   * A guest joined / dropped / came back (`gone`: left the room for good). MP4: `mark` — the player's
+   * mark (a continued game gives a returning player their body back); `late` — joined a game under way.
+   */
+  | { type: 'mpPeer'; peer: number; name: string; online: boolean; gone?: boolean; mark?: string; late?: boolean }
   /** A guest fired (pid): the rounds as they left its barrel, and the steps it saw the world behind the host. */
   | { type: 'peerShot'; weapon: string; origin: Vec3; dirs: Vec3[]; rewind: number }
   /** A guest's body fell and landed hard (pid; worked out on the guest, which walks it). */

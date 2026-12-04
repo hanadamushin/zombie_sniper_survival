@@ -111,6 +111,8 @@ export type GameEvent = { pid?: number } & (
   /** A team-mate fell / is back (pid: who); `name` for the notices. */
   | { type: 'mateDown'; name: string }
   | { type: 'mateBack'; name: string }
+  /** MP4: a player joined a game under way (`back`: took back their body from the saved game). */
+  | { type: 'mateJoined'; name: string; back: boolean }
   /** The player took what a fallen player (`owner`, their name) carried. */
   | { type: 'remainsLooted'; owner: string; items: string }
   // --- companions (C1) ---

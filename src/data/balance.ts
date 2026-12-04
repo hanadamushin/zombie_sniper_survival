@@ -437,6 +437,26 @@ export const BALANCE = {
     // --- MP3 (docs/02_systems_spec.md §11 MP3) ---
     /** Signing fees and wages in a multiplayer game (the client's rule: more players gather ears faster). The pedlar and the village keep their prices. */
     hireCostMul: 2,
+    // --- MP4 (docs/02_systems_spec.md §11 MP4) ---
+    /** Someone who joins a game under way comes from the base: the zombies within this many m of where they appear step aside. */
+    joinClear: 25,
+    /** Bodies of players who left kept for their return (the oldest go). */
+    maxResting: 12,
+    /**
+     * Knobs by the number of players present (index = players; [1] is a room of one and [0] is not
+     * used). A single-player game never reads them. All 1 = the game as MP3 made it: the hire cost
+     * (`hireCostMul`) and what the sim already counts per head (the horde threshold, the night raid's
+     * population, the pull on the zombies) carry the difference. docs/balance_log.md §14 has what
+     * the bot found and the proposals; changing them is the client's decision.
+     */
+    byPlayers: {
+      /** Zombies about in an area (× the cell's `active`; the cap of 600 stays). */
+      active: [1, 1, 1, 1, 1],
+      /** Night raids and hordes (× their size when they set out). */
+      raid: [1, 1, 1, 1, 1],
+      /** Ears on a body (× `combat.ears.perCorpse`; a fraction is a chance of one more). */
+      ears: [1, 1, 1, 1, 1],
+    },
   },
 } as const;
 

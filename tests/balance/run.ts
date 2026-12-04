@@ -10,6 +10,11 @@
 //   party      the solid bot taking 1-4 companions along (C1; 0 is the solid bot of `bots`)
 //   sweep      the solid and expand bots without sweep parties (E1; with them: their games in `bots`)
 //   outposts   the grow bot that stops looking after its outposts on day 60 (G1: do they shrink?)
+//   players    the solid and expand bots in a multiplayer room of 2-4 (MP4; 1 is their games in `bots`),
+//              and the solid bot hiring whoever it can pay for in rooms of 1-4 (how fast people are hired)
+// BALANCE_MP='active=1,1,1.2,1.4,1.6;raid=...;ears=...;hire=1,1,1.3,1.6,1.8' plays `players` with other
+// knobs (BALANCE.multiplayer.byPlayers; `hire` stands in for hireCostMul by player count) for trying
+// a proposal; the tables say which were used.
 // BALANCE_BOTS=grow,expand narrows the bots of `bots` (for trying a change; the tables want all five).
 // Per game a CSV with one row per day goes to <out>/<suite>/<name>.csv; the summary of every game
 // to <out>/summary.json and, as tables, to <out>/summary.md. Games run in parallel worker processes.
@@ -21,6 +26,7 @@ import { cpus } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from '../../src/core/save.ts';
+import { BALANCE } from '../../src/data/balance.ts';
 import { cellDistance, cellsWithin } from '../../src/sim/world/grid.ts';
 import { attach, BRANCH_A, play, SKILLS, type BranchId, type Game, type Milestones, type Policy, type Skill } from './bot.ts';
 import { checkInvariants, newGame, POLICIES, startCandidates } from './harness.ts';
@@ -43,6 +49,11 @@ export interface Job {
   noSweep?: boolean;
   /** G1: the grow bot leaves its outposts alone from this day on (no more people, no visits). */
   neglectFrom?: number;
+  /** MP4: players in the room (2-4), and the knobs by player count when not the data's. */
+  players?: number;
+  knobs?: Partial<Record<Knob | 'hire', number[]>>;
+  /** MP4: hires whoever it meets as soon as the ears allow (no plan for the number of people). */
+  hireAll?: boolean;
   /** Save, load and continue on this day, and compare with the game played in one go. */
   reloadDay?: number;
 }
@@ -68,6 +79,41 @@ export interface Result {
   saveMs: number;
   /** G1: the outposts on some days (`residents60`, `facilities150`, ...; missing when the game ended before). */
   at?: Record<string, number>;
+  /** MP4: people on days 10 / 20 / 30 / 60 (`pop10`...) and the first day with 10 / 20 / 30 of them (`to10`...). */
+  hires?: Record<string, number | null>;
+}
+
+type Knob = keyof typeof BALANCE.multiplayer.byPlayers;
+const KNOBS = BALANCE.multiplayer.byPlayers as unknown as Record<Knob, number[]>;
+
+/** MP4: play with other knobs by player count (BALANCE_MP), the data's back afterwards. */
+function withKnobs<T>(job: Job, fn: () => T): T {
+  const knobs = job.knobs;
+  if (!knobs) return fn();
+  const M = BALANCE.multiplayer as { hireCostMul: number };
+  const hireMul = M.hireCostMul;
+  const saved = Object.fromEntries(Object.entries(KNOBS).map(([k, v]) => [k, [...v]])) as Record<Knob, number[]>;
+  try {
+    for (const [k, v] of Object.entries(knobs) as [Knob | 'hire', number[]][]) {
+      if (k === 'hire') M.hireCostMul = v[job.players ?? 1] ?? hireMul;
+      else KNOBS[k].splice(0, v.length, ...v);
+    }
+    return fn();
+  } finally {
+    M.hireCostMul = hireMul;
+    for (const k of Object.keys(saved) as Knob[]) KNOBS[k].splice(0, saved[k].length, ...saved[k]);
+  }
+}
+
+function knobsFromEnv(): Job['knobs'] {
+  const raw = process.env.BALANCE_MP;
+  if (!raw) return undefined;
+  const out: Partial<Record<Knob | 'hire', number[]>> = {};
+  for (const part of raw.split(';')) {
+    const [k, v] = part.split('=');
+    if (k && v && (k in KNOBS || k === 'hire')) out[k as Knob] = v.split(',').map(Number);
+  }
+  return out;
 }
 
 function policyOf(job: Job): Policy {
@@ -77,6 +123,8 @@ function policyOf(job: Job): Policy {
   if (job.companions !== undefined) p = { ...p, companions: job.companions };
   if (job.noSweep) p = { ...p, sweep: undefined };
   if (job.neglectFrom !== undefined && p.grow) p = { ...p, grow: { ...p.grow, until: job.neglectFrom } };
+  if (job.players) p = { ...p, players: job.players };
+  if (job.hireAll) p = { ...p, pop: () => 999 };
   return p;
 }
 
@@ -93,6 +141,10 @@ function begin(job: Job): Game {
 }
 
 export function runJob(job: Job, outDir: string | null): Result {
+  return withKnobs(job, () => playJob(job, outDir));
+}
+
+function playJob(job: Job, outDir: string | null): Result {
   const t0 = performance.now();
   const invariants: string[] = [];
   let g = begin(job);
@@ -133,7 +185,20 @@ export function runJob(job: Job, outDir: string | null): Result {
     income10: [sum('income', 0, 10), sum('income', 10, 20), sum('income', 20, 30), sum('income', 30, 40)],
     startZ, startLand, invariants, reloadSame, ms: Math.round(performance.now() - t0), saveBytes: json.length, saveMs: Math.round(saveMs * 10) / 10,
     at: outpostsAt(g.rows),
+    hires: hiresOf(g.rows),
   };
+}
+
+/** MP4: how fast the colony grows (people on some days, first day with 10 / 20 / 30). */
+function hiresOf(rows: Record<string, number | string>[]): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  for (const day of [10, 20, 30, 60]) {
+    const r = rows.find((x) => Number(x.day) === day);
+    out[`pop${day}`] = r ? Number(r.pop) : null;
+  }
+  for (const n of [10, 20, 30]) out[`to${n}`] = Number(rows.find((x) => Number(x.pop) >= n)?.day ?? NaN) || null;
+  out.wages30 = rows.reduce((s, r) => s + (Number(r.day) <= 30 ? Number(r.wages) : 0), 0);
+  return out;
 }
 
 /** G1: residents, room, facilities and tiers of all the outposts on days 30 / 60 / 100 / 150 / 240. */
@@ -150,6 +215,9 @@ function outpostsAt(rows: Record<string, number | string>[]): Record<string, num
 // ---------------------------------------------------------------------------------------------
 
 const DIFF = ['低', '標準', '高'];
+
+/** MP4: the hire cost multiplier a game was played with (1 alone; BALANCE_MP's `hire` when tried). */
+const hireMulOf = (r: Result): number => (r.job.players ? (r.job.knobs?.hire?.[r.job.players] ?? BALANCE.multiplayer.hireCostMul) : 1);
 
 function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
   const jobs: Job[] = [];
@@ -188,6 +256,19 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
   }
   if (want('sweep')) {
     for (const bot of ['solid', 'expand']) for (const seed of seeds) jobs.push({ suite: 'sweep', name: `${bot}_nosweep_s${seed}`, bot, seed, difficulty: 1, days, noSweep: true });
+  }
+  if (want('players')) {
+    const knobs = knobsFromEnv();
+    for (const bot of ['solid', 'expand']) {
+      for (const players of [2, 3, 4]) {
+        for (const seed of seeds) {
+          jobs.push({ suite: 'players', name: `${bot}_p${players}_s${seed}`, bot, seed, difficulty: 1, days, players, knobs, reloadDay: bot === 'solid' && players === 4 && seed === seeds[0] ? 40 : undefined });
+        }
+      }
+    }
+    for (const players of [1, 2, 3, 4]) {
+      for (const seed of seeds) jobs.push({ suite: 'players', name: `hireall_p${players}_s${seed}`, bot: 'solid', seed, difficulty: 1, days: Math.min(days, 60), players: players > 1 ? players : undefined, knobs: players > 1 ? knobs : undefined, hireAll: true });
+    }
   }
   if (want('outposts')) {
     // Through the winter (game days 184-274): the fields and the hunting give least.
@@ -293,6 +374,44 @@ function summarise(results: Result[], days: number): string {
       if (rs.length === 0) continue;
       const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
       out.push(`| ${name} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${cell(rs, 'residents60')} | ${cell(rs, 'residents100')} | ${cell(rs, 'residents150')} | ${cell(rs, 'residents240')} | ${cell(rs, 'outpostCap150')} | ${cell(rs, 'facilities150')} | ${cell(rs, 'outpostTiers150')} | ${cell(rs, 'homePop150')} | ${med((r) => r.m.withdrew ?? 0)} | ${med((r) => r.m.outpostFalls ?? 0)} | ${med((r) => r.m.outpostsLost)} | ${cell(rs, 'ears150')} |`);
+    }
+    out.push('');
+  }
+  // MP4: the solid and expand bots in rooms of 1-4 (1: their games in `bots` at the standard difficulty).
+  if (results.some((r) => r.job.suite === 'players')) {
+    const knobs = results.find((r) => r.job.suite === 'players')?.job.knobs;
+    out.push(`### 人数ごと（標準、${days} 日。1 人は「ボット × 難易度」の標準。雇用の費用は 2 人以上で × ${knobs?.hire ? knobs.hire.slice(2).join(' / ') : BALANCE.multiplayer.hireCostMul}。つまみ: ${knobs ? JSON.stringify(knobs) : 'データのまま'}）`, '',
+      '| ボット | 人数 | 建国 | 建国到達 | 崩壊 | 最初の雇用 | 10 人の日 | 20 人 | 30 人 | 人口 10 日 | 20 日 | 30 日 | 60 日 | 最大人口 | 30 日の耳の収入 | 耳 ÷ 雇用費の倍率（1 人比） | 30 日の賃金 | 撃破（全員） | 死者 | 大群 | 壁の損失 | 弾切れの日数 | プレイヤー死亡（全員） | 150 日目の耳 |',
+      '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const bot of ['solid', 'expand']) {
+      const solo = results.filter((r) => r.job.suite === 'bots' && r.job.bot === bot && r.job.difficulty === 1);
+      const soloIncome = median(solo.map((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!));
+      for (const n of [1, 2, 3, 4]) {
+        const rs = n === 1 ? solo : results.filter((r) => r.job.suite === 'players' && !r.job.hireAll && r.job.bot === bot && r.job.players === n);
+        if (rs.length === 0) continue;
+        const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
+        const income = median(rs.map((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!));
+        const ratio = income !== null && soloIncome ? income / hireMulOf(rs[0]!) / soloIncome : null;
+        const h = (key: string) => med((r) => r.hires?.[key] ?? null);
+        out.push(`| ${bot} | ${n} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.firstHire)} | ${h('to10')} | ${h('to20')} | ${h('to30')} | ${h('pop10')} | ${h('pop20')} | ${h('pop30')} | ${h('pop60')} | ${med((r) => r.peakPop)} | ${fmt(income)} | ${ratio === null ? '—' : `× ${ratio.toFixed(2)}`} | ${h('wages30')} | ${med((r) => r.kills)} | ${med((r) => r.m.dead)} | ${med((r) => r.m.hordes)} | ${med((r) => r.m.wallsLost)} | ${med((r) => r.m.dryDays)} | ${med((r) => r.m.playerDeaths)} | ${med((r) => Number(r.end.ears))} |`);
+      }
+    }
+    out.push('');
+    // How fast people are hired when the plan does not hold them back: the ears and whoever turns up.
+    const all = results.filter((r) => r.job.hireAll);
+    const base = all.filter((r) => !r.job.players);
+    const baseIncome = median(base.map((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!));
+    out.push('#### 雇用の早さ（堅実型が、出会った人を耳が足りる限りすぐ雇う。標準、60 日。日数・人数はシードごとの中央値）', '',
+      '| 人数 | 最初の雇用 | 10 人の日 | 20 人の日 | 30 人の日 | 人口 10 日 | 20 日 | 30 日 | 60 日 | 30 日の耳の収入 | 1 人比 | 耳 ÷ 雇用費（1 人比） | 30 日の賃金 | 死者 | 崩壊 |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const n of [1, 2, 3, 4]) {
+      const rs = all.filter((r) => (r.job.players ?? 1) === n);
+      if (rs.length === 0) continue;
+      const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
+      const h = (key: string) => med((r) => r.hires?.[key] ?? null);
+      const income = median(rs.map((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!));
+      const rel = income !== null && baseIncome ? income / baseIncome : null;
+      const afford = rel === null ? null : rel / hireMulOf(rs[0]!);
+      out.push(`| ${n} | ${med((r) => r.m.firstHire)} | ${h('to10')} | ${h('to20')} | ${h('to30')} | ${h('pop10')} | ${h('pop20')} | ${h('pop30')} | ${h('pop60')} | ${fmt(income)} | ${rel === null ? '—' : `× ${rel.toFixed(2)}`} | ${afford === null ? '—' : `× ${afford.toFixed(2)}`} | ${h('wages30')} | ${med((r) => r.m.dead)} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} |`);
     }
     out.push('');
   }

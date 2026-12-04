@@ -4,6 +4,7 @@
 // entry (infection, rejected orders, the kill confirmation) are added from their events.
 // Zombie kills are never toasted one by one — there can be a hundred in view.
 
+import { BALANCE } from '../data/balance.ts';
 import type { EventBus, GameEvent } from '../core/events.ts';
 import type { GameState, LogEntry, StaticGrid } from '../core/types.ts';
 import { cellTactical } from '../sim/world/derive.ts';
@@ -29,7 +30,7 @@ export interface Notice {
 }
 
 export interface Banner {
-  kind: 'cell' | 'era' | 'raid';
+  kind: 'cell' | 'era' | 'raid' | 'mate';
   title: string;
   sub: string;
   at: number;
@@ -167,6 +168,14 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         onChange();
         break;
       }
+      // MP4: a team-mate fell (one's own fall has its own screen): across the middle, as a raid is announced.
+      case 'mateDown':
+        if (e.pid !== undefined) {
+          banner = { kind: 'mate', title: t('banner.mateDown', { name: e.name }), sub: t('banner.mateDownSub', { min: BALANCE.multiplayer.reviveMinutes }), at: performance.now() };
+          rev++;
+          onChange();
+        }
+        break;
       case 'eraAdvanced':
         banner = { kind: 'era', title: t('banner.era', { era: tk(`tech.era.${e.era}`) }), sub: tk(`banner.era.${e.era}`), at: performance.now() };
         rev++;
@@ -196,7 +205,7 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
     history: () => all,
     banner(now = performance.now()) {
       if (!banner) return null;
-      return now - banner.at < (banner.kind === 'era' ? 5000 : 3600) ? banner : null;
+      return now - banner.at < (banner.kind === 'era' || banner.kind === 'mate' ? 5000 : 3600) ? banner : null;
     },
     kill(now = performance.now()) {
       return kill && now - kill.at < 1400 ? kill : null;

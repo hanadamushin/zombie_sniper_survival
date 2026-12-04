@@ -43,8 +43,8 @@ class Harness {
     now: () => this.now,
     token: () => `tok${++this.tokens}`,
   });
-  connect(name: string, token: string | null): FakeConn {
-    const r = this.core.connect(name, token);
+  connect(name: string, token: string | null, mark: string | null = null): FakeConn {
+    const r = this.core.connect(name, token, mark);
     const c = new FakeConn(r.ok ? r.serial : -1, this);
     this.open.add(c);
     if (r.ok) this.core.opened(c, r.member, r.rejoin);
@@ -183,5 +183,20 @@ describe('room (server/core.ts)', () => {
     h.core.alarm();
     expect(a.last('closed')).toMatchObject({ reason: 'host-lost' });
     expect(h.saved).toBeNull();
+  });
+
+  it('MP4: passes a guest\'s mark on to the host (also after the host comes back); a host that saved closes the room saying so', () => {
+    const { h, host, hostToken } = room();
+    h.connect('A', null, 'mark-a');
+    h.connect('B', null, '<bad>&mark');
+    const joined = host.json.filter((m): m is Extract<ServerMsg, { t: 'joined' }> => m.t === 'joined');
+    expect(joined.map((m) => m.mark)).toEqual(['mark-a', 'badmark']);
+    h.drop(host);
+    const back = h.connect('ホスト', hostToken);
+    expect(back.json.filter((m) => m.t === 'joined').map((m) => (m as { mark?: string }).mark)).toEqual(['mark-a', 'badmark']);
+    const g = [...h.open].find((c) => c !== back)!;
+    h.core.text(back, JSON.stringify({ t: 'leave', saved: true }));
+    expect(g.last('closed')).toEqual({ t: 'closed', reason: 'host-saved' });
+    expect(h.core.data).toBeNull();
   });
 });

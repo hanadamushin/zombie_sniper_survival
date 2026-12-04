@@ -3,6 +3,7 @@
 // player opens the multiplayer screen. The sim does not import src/net.
 
 import type { Command } from '../core/commands.ts';
+import type { SaveMeta } from '../core/save.ts';
 import type { EventBus } from '../core/events.ts';
 import type { Difficulty, GameState, InputFrame, PeerFrame } from '../core/types.ts';
 import { NET } from '../data/net.ts';
@@ -32,12 +33,16 @@ export interface NetView {
   error: NetError | null;
   /** Guest after the start: waiting for the host to choose the start / for the world to arrive. */
   waiting: boolean;
+  /** MP4, guest: the game was already under way when this player came in. */
+  late: boolean;
   rtt: number;
   /** MP2: everyone's pins (the newest of each player; faded ones are dropped by pins()). */
   pins: readonly Pin[];
   /** Bytes per second sent / received over the last few seconds. */
   up: number;
   down: number;
+  /** MP4, host: the room was made to continue the saved game (its day and who was in it). */
+  resume: { day: number; minute: number; names: string[] } | null;
 }
 
 export interface Body {
@@ -54,6 +59,12 @@ export interface NetDeps {
   applyCommand(cmd: Command, from: number): void;
   /** Host: prepare a new world and show the opening (main.newGame). */
   startHostGame(difficulty: Difficulty): Promise<boolean>;
+  /** MP4, host: start the room's game from the multiplayer save. */
+  resumeHostGame(): Promise<boolean>;
+  /** MP4, host: write the multiplayer save now (the host is leaving). True when it was written. */
+  saveOnLeave(): boolean;
+  /** MP4: a pin was set (a sound; `mine`: by this player). */
+  pinned?(kind: PinKind | 'clear', mine: boolean): void;
   /** Guest: the host's world arrived (main.start). */
   guestWorld(mirror: GameState): void;
   /** The player left the room (back to the title). */
@@ -64,6 +75,21 @@ export interface NetDeps {
 
 const NAME_KEY = 'mimi.mp.name';
 const SEAT_KEY = 'mimi.mp.seat';
+/** MP4: this browser's mark: who the player was in a saved game (kept for good, never shown). */
+const MARK_KEY = 'mimi.mp.mark';
+
+function playerMark(): string {
+  try {
+    let mark = localStorage.getItem(MARK_KEY);
+    if (!mark) {
+      mark = crypto.randomUUID();
+      localStorage.setItem(MARK_KEY, mark);
+    }
+    return mark;
+  } catch {
+    return '';
+  }
+}
 
 function storedName(): string {
   try {
@@ -88,7 +114,8 @@ export interface Net {
   isGuest(): boolean;
   openMenu(): void;
   closeMenu(): void;
-  create(name: string): Promise<void>;
+  /** MP4: `resume` — the room continues the multiplayer save (its meta). */
+  create(name: string, resume?: SaveMeta | null): Promise<void>;
   join(code: string, name: string): void;
   ready(on: boolean): void;
   start(difficulty: Difficulty): Promise<void>;
@@ -117,14 +144,14 @@ export interface Net {
     guest(): GuestSession | null;
     client(): RoomClient | null;
     drop(): void;
-    totals(): { up: number; down: number };
+    totals(): { up: number; down: number; msgsUp: number; msgsDown: number };
   };
 }
 
 export function createNet(deps: NetDeps): Net {
   const view: NetView = {
     phase: 'off', role: null, code: null, selfId: 0, name: storedName(), members: [], started: false, link: 'closed',
-    hostLostUntil: null, ended: null, error: null, waiting: false, rtt: NaN, up: 0, down: 0, pins: [],
+    hostLostUntil: null, ended: null, error: null, waiting: false, rtt: NaN, up: 0, down: 0, pins: [], resume: null, late: false,
   };
   let client: RoomClient | null = null;
   let host: HostSession | null = null;
@@ -135,6 +162,7 @@ export function createNet(deps: NetDeps): Net {
     pinList = pinList.filter((p) => p.from !== pin.from);
     if (pin.kind !== 'clear') pinList.push({ ...pin, at: performance.now(), mine });
     view.pins = pinList;
+    deps.pinned?.(pin.kind, mine);
     changed();
   };
   const changed = (): void => deps.changed({ ...view, members: [...view.members] });
@@ -146,7 +174,7 @@ export function createNet(deps: NetDeps): Net {
     host?.dispose();
     host = null;
     guest = null;
-    Object.assign(view, { role: null, code: null, selfId: 0, members: [], started: false, link: 'closed', hostLostUntil: null, ended: null, waiting: false, rtt: NaN, up: 0, down: 0 });
+    Object.assign(view, { role: null, code: null, selfId: 0, members: [], started: false, link: 'closed', hostLostUntil: null, ended: null, waiting: false, rtt: NaN, up: 0, down: 0, resume: null, late: false });
   };
 
   const saveName = (name: string): string => {
@@ -170,6 +198,7 @@ export function createNet(deps: NetDeps): Net {
         if (view.phase === 'connecting') view.phase = 'lobby';
         if (view.role === 'guest') {
           view.waiting = msg.started && !guest?.mirror;
+          if (msg.started && !msg.rejoin) view.late = true;
           try {
             sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code: msg.code, token: msg.token }));
           } catch {
@@ -183,7 +212,7 @@ export function createNet(deps: NetDeps): Net {
         if (guest) guest.names = new Map(msg.members.map((m) => [m.id, m.name]));
         break;
       case 'joined':
-        host?.joined(msg.id, msg.name);
+        host?.joined(msg.id, msg.name, msg.mark);
         break;
       case 'left':
         host?.left(msg.id, msg.gone);
@@ -234,7 +263,7 @@ export function createNet(deps: NetDeps): Net {
     view.ended = null;
     const delay = Number(new URLSearchParams(location.search).get('netDelay') ?? 0);
     client = new RoomClient({
-      base: serverBase(), code, name, token, delayMs: Number.isFinite(delay) && delay > 0 ? delay / 2 : 0,
+      base: serverBase(), code, name, token, mark: playerMark(), delayMs: Number.isFinite(delay) && delay > 0 ? delay / 2 : 0,
       onJson, onLink,
       onBinary: (bytes) => {
         if (host) host.binary(bytes);
@@ -276,7 +305,7 @@ export function createNet(deps: NetDeps): Net {
       view.phase = 'off';
       changed();
     },
-    async create(name) {
+    async create(name, resume) {
       const n = saveName(name);
       view.phase = 'connecting';
       view.error = null;
@@ -284,6 +313,7 @@ export function createNet(deps: NetDeps): Net {
       try {
         const room = await createRoom(serverBase());
         connect(room.code, n, room.hostToken, 'host');
+        view.resume = resume ? { day: resume.day, minute: resume.minute, names: resume.names ?? [] } : null;
       } catch (err) {
         console.warn('[net] could not create a room', err);
         reset();
@@ -315,11 +345,14 @@ export function createNet(deps: NetDeps): Net {
     async start(difficulty) {
       if (view.role !== 'host' || !client) return;
       if (!view.started) client.send({ t: 'start' });
-      await deps.startHostGame(difficulty);
+      if (view.resume) await deps.resumeHostGame();
+      else await deps.startHostGame(difficulty);
     },
     leave() {
       const was = view.phase;
-      client?.leave();
+      // MP4: the host's leaving ends the room; the game is saved first, and the others are told so.
+      const saved = view.role === 'host' && host !== null && was === 'playing' && deps.saveOnLeave();
+      client?.leave(saved);
       reset();
       view.phase = 'off';
       view.error = null;
@@ -333,10 +366,12 @@ export function createNet(deps: NetDeps): Net {
     },
     hostStarted(state) {
       if (!host) return;
-      host.seat(view.name); // MP2: the host's own seat and the guests' bodies in the sim
+      host.seat(view.name, playerMark()); // MP2: the host's own seat and the guests' bodies in the sim
       view.phase = 'playing';
       host.restart();
-      host.frame(state, 0);
+      // MP4: the first keyframe waits for the next frame, after the seats above are in the sim (a
+      // continued game gives the guests their saved bodies there).
+      host.watch(state);
       changed();
     },
     hostFrame(state, speed) {
@@ -390,7 +425,7 @@ export function createNet(deps: NetDeps): Net {
       guest: () => guest,
       client: () => client,
       drop: () => client?.drop(),
-      totals: () => ({ up: client?.meter.totalUp ?? 0, down: client?.meter.totalDown ?? 0 }),
+      totals: () => ({ up: client?.meter.totalUp ?? 0, down: client?.meter.totalDown ?? 0, msgsUp: client?.meter.msgsUp ?? 0, msgsDown: client?.meter.msgsDown ?? 0 }),
     },
   };
 

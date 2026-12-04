@@ -28,6 +28,8 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
   'survivorDied', 'expeditionReturned', 'outpostFounded', 'outpostLost', 'travelStarted', 'travelArrived',
   // MP2
   'peerShot', 'mateDown', 'mateBack', 'colonyLog', 'gunshotHeard',
+  // MP4: someone joined (or came back): everyone hears it
+  'mateJoined',
   // C1: the host's companions are seen and heard by everyone
   'companionShot', 'companionHurt', 'companionChanged',
   // MP3: proposals to move the party
@@ -58,6 +60,8 @@ const gearSig = (p: PlayerState): string => `${p.loadout.active}|${p.loadout.slo
 export interface RemotePeer {
   id: number;
   name: string;
+  /** MP4: the player's mark (who they were in a saved game). */
+  mark?: string;
   online: boolean;
   /** Latest pose received, and the pose drawn (eased towards it). */
   pose: PeerPose | null;
@@ -128,6 +132,8 @@ export class HostSession {
   private state: GameState | null = null;
   private remainsSig = '';
   private mpSig = '';
+  /** MP4: the host's game is under way (a guest who joins now is a late one). */
+  private playing = false;
   /** Pins of everyone (shown by the UI and the renderers; MP2). */
   readonly pins: PinMsg[] = [];
   /** Bytes of the last messages of each kind (stats, e2e). */
@@ -177,22 +183,23 @@ export class HostSession {
     return n;
   }
 
-  /** A guest (re)connected: it gets a keyframe and a full snapshot. */
-  joined(id: number, name: string): void {
+  /** A guest (re)connected: it gets a keyframe and a full snapshot. MP4: `mark` — who it was in a saved game. */
+  joined(id: number, name: string, mark?: string): void {
     const p = this.peers.get(id);
     if (p) {
       p.online = true;
       p.name = name;
+      if (mark) p.mark = mark;
     } else {
       this.peers.set(id, {
-        id, name, online: true, pose: null, shown: null, input: null, inputs: 0, knife: false, interact: false, warp: 0,
+        id, name, mark, online: true, pose: null, shown: null, input: null, inputs: 0, knife: false, interact: false, warp: 0,
         gear: null, spent: 0, spentArrows: 0, ack: 0, ackArrows: 0, rev: 0, sig: '', events: [], selfT: -Infinity, shots: 0, holdUntil: 0,
       });
     }
     // A guest that comes back starts its counters again (a fresh page).
     Object.assign(this.peers.get(id)!, { spent: 0, spentArrows: 0, ack: 0, ackArrows: 0, gear: null, warp: 0, events: [] });
     this.keysFor.add(id);
-    this.apply({ type: 'mpPeer', peer: id, name, online: true }, 0);
+    this.apply({ type: 'mpPeer', peer: id, name, online: true, mark: mark || undefined, late: this.playing }, 0);
     for (const pin of this.pins) this.sendPin(pin, id);
   }
 
@@ -206,9 +213,15 @@ export class HostSession {
   }
 
   /** The host's game started: its own seat in the sim and everyone already in the room. */
-  seat(name: string): void {
-    this.apply({ type: 'mpSetup', self: this.selfId(), name }, 0);
-    for (const p of this.peers.values()) this.apply({ type: 'mpPeer', peer: p.id, name: p.name, online: p.online }, 0);
+  seat(name: string, mark?: string): void {
+    this.playing = true;
+    this.apply({ type: 'mpSetup', self: this.selfId(), name, mark: mark || undefined }, 0);
+    for (const p of this.peers.values()) this.apply({ type: 'mpPeer', peer: p.id, name: p.name, online: p.online, mark: p.mark }, 0);
+  }
+
+  /** MP4: the game to watch from now on (its first messages go out with the next frame). */
+  watch(state: GameState): void {
+    this.state = state;
   }
 
   /**
