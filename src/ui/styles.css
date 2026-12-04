@@ -1057,7 +1057,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; max-width: calc(100% - 16px);
   font-size: var(--fs-xs); color: var(--paper-dim); pointer-events: none;
 }
-.mp-pins .hint { opacity: 0.8; }
+.mp-pins .hint { position: static; padding: 0; opacity: 0.8; } /* not the tactical hint line's .hint (absolute) */
 .mp-pins .pin { padding: 1px 6px; border-radius: var(--r1); background: rgba(16, 18, 13, 0.72); border: 1px solid var(--line); }
 .mp-pins .pin-here { color: #7fd4ff; }
 .mp-pins .pin-enemy { color: #ff7a6a; }
