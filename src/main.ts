@@ -69,11 +69,37 @@ const stepper = createStepper({ fixedStep: FIXED, ...BALANCE.loop });
 let state: GameState | null = null;
 
 /**
+ * Single-player (client's request): opening the command layer from the field stops the clock, and
+ * leaving it starts the clock again at the speed it had — unless the player chose a speed meanwhile.
+ * A setting (`pauseInCommand`), not game state: the sim only sees the ordinary setSpeed commands.
+ */
+let pausedFrom: GameState['time']['speed'] | null = null;
+function pauseForCommand(cmd: Command): void {
+  const s = state;
+  if (!s || s.mp || net.active()) { pausedFrom = null; return; }
+  if (cmd.type === 'setSpeed') { pausedFrom = null; return; }
+  if (cmd.type !== 'setMode' || cmd.mode === s.mode) return;
+  // Commands are queued (sim.dispatch), so the speed change lands right after the mode change.
+  if (cmd.mode === 'command' && s.mode === 'tactical' && settings.pauseInCommand && s.time.speed !== 0) {
+    const from = s.time.speed;
+    queueMicrotask(() => {
+      sim.dispatch({ type: 'setSpeed', speed: 0 });
+      pausedFrom = from;
+    });
+  } else if (s.mode === 'command' && cmd.mode !== 'menu' && pausedFrom !== null) {
+    const back = pausedFrom;
+    pausedFrom = null;
+    if (s.time.speed === 0) queueMicrotask(() => sim.dispatch({ type: 'setSpeed', speed: back }));
+  }
+}
+
+/**
  * MP1: every command from the input layer and the UI goes through here. Single-player: straight to
  * the sim. In a multiplayer room a guest's commands go to the host, except those about its own view.
  * MP3: speed is a vote and travel a proposal (the host's sim works them out for everyone).
  */
 function dispatch(cmd: Command): void {
+  pauseForCommand(cmd);
   if (net.active()) {
     // MP2: resupply, crafting and the rack act on the guest's own pack and go to the host like the rest.
     if (net.isGuest() && (cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {

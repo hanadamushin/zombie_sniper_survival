@@ -1428,6 +1428,7 @@ export const ja = {
   'cmd.arm.rack': '棚: {gun}',
   'cmd.cmpAmmo': '弾 {n}',
   'set.companionPanel': '画面端に仲間の一覧',
+  'set.pauseInCommand': '指揮層を開いたら時間を止める（一人用）',
   'tut.tip.party': '仲間: T で「待て／ついて来い」、Y で視線の先へ行かせる、U で「撃て／撃つな」。E で探索すると近くの棚も手分けして探す。負傷すると後ろへ下がる。倒れた仲間の荷物は E で拾える',
 } as const;
 

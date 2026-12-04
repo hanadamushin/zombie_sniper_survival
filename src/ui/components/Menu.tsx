@@ -203,6 +203,8 @@ export function SettingsPanel({ actions }: { actions?: UiActions }) {
       <div class="ctl"><input type="checkbox" data-testid="set-perf" checked={s.showPerf} onChange={(e) => set({ showPerf: (e.target as HTMLInputElement).checked })} /></div>
       <label>{t('set.companionPanel')}</label>
       <div class="ctl"><input type="checkbox" data-testid="set-companions" checked={s.companionPanel} onChange={(e) => set({ companionPanel: (e.target as HTMLInputElement).checked })} /></div>
+      <label>{t('set.pauseInCommand')}</label>
+      <div class="ctl"><input type="checkbox" data-testid="set-pause-command" checked={s.pauseInCommand} onChange={(e) => set({ pauseInCommand: (e.target as HTMLInputElement).checked })} /></div>
 
       <h3>{t('set.keys')}</h3>
       <ul class="help keys" style={{ gridColumn: '1 / -1' }}>

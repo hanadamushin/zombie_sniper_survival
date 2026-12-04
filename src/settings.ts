@@ -26,6 +26,8 @@ export interface Settings {
   showPerf: boolean;
   /** C1: the list of companions at the screen's edge (names, health, rounds, orders). */
   companionPanel: boolean;
+  /** Single-player: opening the command layer from the field pauses the clock (resumed on leaving it). */
+  pauseInCommand: boolean;
 }
 
 export const SETTINGS_LIMITS = {
@@ -49,6 +51,7 @@ export function defaultSettings(): Settings {
     hints: true,
     showPerf: false,
     companionPanel: true,
+    pauseInCommand: true,
   };
 }
 
@@ -82,6 +85,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     hints: typeof r.hints === 'boolean' ? r.hints : d.hints,
     showPerf: typeof r.showPerf === 'boolean' ? r.showPerf : d.showPerf,
     companionPanel: typeof r.companionPanel === 'boolean' ? r.companionPanel : d.companionPanel,
+    pauseInCommand: typeof r.pauseInCommand === 'boolean' ? r.pauseInCommand : d.pauseInCommand,
   };
 }
 
