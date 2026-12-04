@@ -33,6 +33,7 @@
 | MP3 | [MP3_multiplayer_world.md](MP3_multiplayer_world.md) | マルチプレイ: 一緒に移動・早送りの合意・共同体 | — | 中 |
 | MP4 | [MP4_multiplayer_save_polish.md](MP4_multiplayer_save_polish.md) | マルチプレイ: セーブ・途中参加・仕上げ | — | 中 |
 | 09b | [09b_fixes_after_balance.md](09b_fixes_after_balance.md) | 09 の積み残し（入口の段差・耳の使い道・e2e の通し） | M7 | 中 |
+| I1 | [I1_gamepad.md](I1_gamepad.md) | コントローラ（Xbox 360 互換）対応と、キーボード・コントローラの割り当て変更 | — | 中 |
 | 10 | [10_mobile.md](10_mobile.md) | スマホ対応（任意） | M8 | 小 |
 
 ## 実在の地図（R0〜R8）
