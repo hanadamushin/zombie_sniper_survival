@@ -8,10 +8,10 @@ import type { CellId, GameState, StaticGrid } from '../../core/types.ts';
 import { isBuilt } from '../build/structures.ts';
 import { foodNeedPerDay, villageNear } from '../colony/economy.ts';
 import { logEntry, moveEars, moveStock, type ColonyCtx } from '../colony/stock.ts';
-import { addCandidates, isHome, populationCap } from '../colony/survivors.ts';
+import { addCandidates, homePopulation, isHome, populationCap } from '../colony/survivors.ts';
 import { removeZombies } from '../world/derive.ts';
 import { cellsWithin } from '../world/grid.ts';
-import { outpostDefense } from '../world/outposts.ts';
+import { outpostDefense, watchRange } from '../world/garrison.ts';
 import { hasFlag } from './modifiers.ts';
 
 const stands = (state: GameState, def: string): boolean => state.build.structures.some((s) => s.def === def && isBuilt(s));
@@ -34,8 +34,8 @@ export function updateIntel(state: GameState, grid: StaticGrid): void {
   // Observation records (S2): rough numbers around the base. Scouts (C6b): everything, far out, around every post.
   if (hasFlag(state, 'intel.zombies')) mark(state, grid, home, RESEARCH.surveyRadius, 1);
   if (hasFlag(state, 'intel.scout')) for (const cell of heldCells(state)) mark(state, grid, cell, RESEARCH.scoutRadius, 2);
-  // Outposts watch their surroundings (spec §8): tier 2 one cell around, tier 3 two.
-  for (const o of state.world.outposts) if (o.tier >= 2 && o.garrison.length > 0) mark(state, grid, o.cell, o.tier - 1, 2);
+  // Outposts watch their surroundings (spec §8): tier 2 one cell around, tier 3 two, a watchtower one more.
+  for (const o of state.world.outposts) if (o.garrison.length > 0 && watchRange(o) > 0) mark(state, grid, o.cell, watchRange(o), 2);
 }
 
 export function dailyEffects(c: ColonyCtx): void {
@@ -91,7 +91,7 @@ export function dailyEffects(c: ColonyCtx): void {
   }
 
   // --- radio broadcasts (C6a): someone out there hears it and walks in ---
-  if (grid && hasFlag(state, 'radio') && stands(state, 'radio') && state.colony.survivors.length + state.colony.candidates.length < populationCap(state)) {
+  if (grid && hasFlag(state, 'radio') && stands(state, 'radio') && homePopulation(state) + state.colony.candidates.length < populationCap(state)) {
     let best: CellId | null = null;
     for (const id of cellsWithin(grid, home, RESEARCH.radioRadius)) {
       const h = world.cells.H[id] ?? 0;

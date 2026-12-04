@@ -13,6 +13,8 @@ import { BUILD } from '../../data/buildings.ts';
 import { isFit } from '../../sim/colony/survivors.ts';
 import { foundError, garrisonOf, isStation, outpostAt, outpostDefense, supplyPoints, upgradeError } from '../../sim/world/outposts.ts';
 import { costText } from '../command/build.tsx';
+import { outpostLabel, requestOutpostScreen } from '../command/outposts.tsx';
+import { isPresent, outpostCap } from '../../sim/world/garrison.ts';
 import { tk } from '../command/format.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
@@ -130,7 +132,8 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
   for (const sp of supplyPoints(state)) {
     const o = sp.kind === 'outpost' ? outpostAt(state, sp.cell) : undefined;
     const name = sp.kind === 'home' ? t('world.home') : t(`world.outpost.tier.${o?.tier ?? 1}` as TextKey);
-    const label = t('world.supplyLabel', { name, n: sp.ammo });
+    // G1: an outpost's marker also says how many live there (of how many it holds) and how long its food lasts.
+    const label = o ? `${t('world.supplyLabel', { name, n: sp.ammo })}・${outpostLabel(state, o)}` : t('world.supplyLabel', { name, n: sp.ammo });
     if (sp.cell === here) hereLabel = t('world.hereAt', { place: label });
     markers.push({ cell: sp.cell, kind: sp.kind === 'outpost' ? 'outpost' : 'home', label: sp.cell === here ? undefined : label, supply: true });
   }
@@ -260,6 +263,17 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
             <span>
               {t('world.outpost.info', { tier: t(`world.outpost.tier.${outpost.tier}` as TextKey), ammo: Math.floor(outpost.ammo), cap: O.tiers[outpost.tier - 1]!.ammoCap, n: outpost.garrison.length, def: Math.round(outpostDefense(state, outpost)) })}
             </span>
+            <span class="help" data-testid="outpost-label" data-n={outpost.garrison.length} data-cap={outpostCap(outpost)}>{outpostLabel(state, outpost)}</span>
+            <button
+              data-testid="outpost-open"
+              onClick={() => {
+                requestOutpostScreen(outpost.id);
+                actions.toggleMode('command');
+              }}
+            >
+              {t('outpost.open')}
+            </button>
+            {!isPresent(state, outpost) && <span class="help">{t('outpost.notPresent')}</span>}
             {outpost.convoy && <span class="help">{t('world.outpost.convoy', { day: outpost.convoy.day, ammo: outpost.convoy.ammo })}</span>}
             {garrisonOf(state, outpost).map((s) => (
               <span class="who" key={s.id}>

@@ -62,6 +62,11 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   defeat: { sound: '低い下降音', notice: '敗北画面（直前のオートセーブから再開できる）' },
   outpostFounded: { sound: '3 音の和音', notice: 'ログのトースト' },
   outpostLost: { sound: '鐘 1 回＋低い音', notice: 'ログのトースト（危険）' },
+  // G1: outposts that run themselves
+  outpostBuilt: { notice: 'ログのトースト' },
+  residentMoving: { none: '人の欄の「移動中」で見える' },
+  residentArrived: { notice: 'ログのトースト' },
+  outpostWithdrew: { notice: 'ログのトースト（注意）' },
   travelStarted: { notice: '戦略地図の移動表示' },
   cellEntered: { notice: 'バナー「地名・土地区分・危険度」（歩いて越えたときも）' },
   travelArrived: { none: 'cellEntered のバナーで足りる' },

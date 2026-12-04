@@ -29,6 +29,7 @@ import { dailyMorale, healthHour, infectionMinute, unpaidMorale, updatePlayerDea
 import { ctxNow, ledgerOf, logEntry, type ColonyCtx } from './stock.ts';
 import { dismiss, expireCandidates, hire } from './survivors.ts';
 import { techUnlocked } from '../build/structures.ts';
+import { transitMinute } from '../world/autonomy.ts';
 
 /** Jobs that need a technology before anyone can be put on them (data/techs.ts `unlock job`). */
 export const JOB_TECH: Partial<Record<JobId, string>> = { medical: 'S4' };
@@ -66,6 +67,7 @@ export function colonyMinute(c: ColonyCtx): void {
   if (m % 60 === 30) gardenHour(c); // half past: never on the day boundary
   craftMinute(c);
   expeditionsMinute(c);
+  transitMinute(c); // G1: people on the road between the base and the outposts
   infectionMinute(c);
 }
 

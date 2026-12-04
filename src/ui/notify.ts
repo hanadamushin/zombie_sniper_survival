@@ -56,6 +56,10 @@ const LEVEL_OF: Record<string, NoticeLevel> = {
   'log.hired': 'good', 'log.built': 'good', 'log.techDone': 'good', 'log.eraAdvanced': 'good', 'log.raidRepelled': 'good',
   'log.outpostFounded': 'good', 'log.outpostGrew': 'good', 'log.outpostUpgraded': 'good', 'log.victory': 'good', 'log.cured': 'good',
   'log.playerCured': 'good', 'log.met': 'good', 'log.expBack': 'good', 'log.expHaul': 'good', 'log.expRescue': 'good', 'log.radioVisitor': 'good',
+  // G1: outposts that run themselves
+  'log.outpostRuined': 'danger', 'log.outpostDanger': 'danger', 'log.outpostHungry': 'warn', 'log.outpostWithdrew': 'warn',
+  'log.outpostAttackHeld': 'warn', 'log.residentLeft': 'warn', 'log.residentHurt': 'warn',
+  'log.outpostBuilt': 'good', 'log.hiredAtOutpost': 'good',
 };
 /** Seconds a toast stays up, by level. */
 const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, danger: 9 };
@@ -63,7 +67,7 @@ const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, dange
 /** MP2: kinds of colony log lines that are news for every player, whoever's doing they were. */
 const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health']);
 
-const SAY_NO = new Set(['mp', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'companion', 'companionOrder', 'companionWeapon']);
+const SAY_NO = new Set(['mp', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'outpostRoles', 'outpostPriority', 'outpostHire', 'companion', 'companionOrder', 'companionWeapon']);
 
 export interface Notifier {
   /** Toasts still on screen, oldest first. */

@@ -75,7 +75,15 @@ export type GameEvent = { pid?: number } & (
   | { type: 'defeat'; reason: string }
   // --- world (02/06) ---
   | { type: 'outpostFounded'; id: EntityId; cell: CellId }
-  | { type: 'outpostLost'; id: EntityId; cell: CellId }
+  /** G1: `ruin` — it fell but some facilities still stand (it stays, empty, to be manned again). */
+  | { type: 'outpostLost'; id: EntityId; cell: CellId; ruin?: boolean }
+  // --- outposts that run themselves (G1) ---
+  | { type: 'outpostBuilt'; id: EntityId; facility: string }
+  /** Someone set off for (or came to) an outpost or the base (`to` null). */
+  | { type: 'residentMoving'; id: EntityId; to: EntityId | null; minutes: number }
+  | { type: 'residentArrived'; id: EntityId; to: EntityId | null }
+  /** Residents walked off for want of food (to the base / another outpost / away for good). */
+  | { type: 'outpostWithdrew'; id: EntityId; n: number }
   // --- world: travel and infection (02) ---
   | { type: 'travelStarted'; from: CellId; to: CellId; minutes: number }
   /** `walked` (07c): crossed the edge of the operation area on foot rather than on the road. */

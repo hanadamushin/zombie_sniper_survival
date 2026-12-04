@@ -2,45 +2,31 @@
 // daily supply run from the base, resupplying the player, attacks decided in numbers, and the
 // little prefab compound that stands in the middle of an outpost cell's operation area.
 
-import { rand, stream } from '../../core/rng.ts';
 import type { CellId, GameState, Outpost, ResourceId, StaticGrid, Survivor } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { BUILD, type Cost } from '../../data/buildings.ts';
+import { FACILITY_IDS, OUTPOST, type FacilityId } from '../../data/outposts.ts';
 import { mapSeedFor, type TacticalMap } from '../../gen/index.ts';
 import { cacheAmmo } from '../../gen/caches.ts';
 import { techUnlocked } from '../build/structures.ts';
-import { getMod, hasFlag } from '../research/modifiers.ts';
-import { aptitude } from '../colony/jobs.ts';
-import { killSurvivor } from '../colony/morale.ts';
+import { mealPerDay } from '../colony/jobs.ts';
 import { logEntry, moveEars, moveStock, type ColonyCtx } from '../colony/stock.ts';
 import { isFit, statSum } from '../colony/survivors.ts';
-import { isCleared, removeZombies } from './derive.ts';
+import { isCleared } from './derive.ts';
 import { stashSite, stashSupply } from './stash.ts';
 import { cellDistance } from './grid.ts';
+import { garrisonOf, isPresent, moveOutpostStock, outpostAt, outpostDefense, tierOf } from './garrison.ts';
+
+// G1: the outposts' numbers and their daily life live in garrison.ts and autonomy.ts.
+export { garrisonOf, outpostAt, outpostDefense, supplyDelay } from './garrison.ts';
+export { assignGarrison, outpostsDay } from './autonomy.ts';
 
 const O = BUILD.outpost;
 type Res = Exclude<ResourceId, 'ears'>;
 
-export function outpostAt(state: GameState, cell: CellId): Outpost | undefined {
-  return state.world.outposts.find((o) => o.cell === cell);
-}
-
 /** The base or an outpost: where convoys start and fast travel works. */
 export function isStation(state: GameState, cell: CellId): boolean {
   return cell === state.world.homeCell || outpostAt(state, cell) !== undefined;
-}
-
-const tierOf = (tier: number) => O.tiers[tier - 1]!;
-
-export function garrisonOf(state: GameState, o: Outpost): Survivor[] {
-  return o.garrison.map((id) => state.colony.survivors.find((s) => s.id === id)).filter((s): s is Survivor => s !== undefined);
-}
-
-/** Defence value: the works of its tier plus what the garrison adds. */
-export function outpostDefense(state: GameState, o: Outpost): number {
-  let d: number = tierOf(o.tier).defense;
-  for (const s of garrisonOf(state, o)) d += (O.defensePerGuard * aptitude(s, 'defense')) / 5;
-  return d;
 }
 
 function canPay(state: GameState, ears: number, cost: Cost): string | null {
@@ -82,9 +68,15 @@ export function foundOutpost(c: ColonyCtx, cell: CellId): string | null {
   const T = tierOf(1);
   pay(c, T.ears, T.cost);
   const guard = pickGuard(state)!;
-  const o: Outpost = { id: state.nextId++, cell, tier: 1, ammo: 0, garrison: [guard.id], defense: 0, foundedDay: state.time.day, convoy: null };
+  const o: Outpost = {
+    id: state.nextId++, cell, tier: 1, ammo: 0, garrison: [guard.id], defense: 0, foundedDay: state.time.day, convoy: null,
+    stock: {}, roles: { ...OUTPOST.defaultRoles }, facilities: {}, building: null, priority: [], hungryDays: 0, threat: 0, held: null,
+  };
   guard.location = { kind: 'outpost', id: o.id };
   guard.task = null;
+  guard.role = 'defense'; // the first one keeps watch
+  // G1: the guard takes a few days' food along (the supply line brings more when it runs low).
+  moveOutpostStock(o, 'food', moveStock(c, 'food', -Math.min(state.colony.stock.food, OUTPOST.supplyFoodDays * mealPerDay(guard))));
   o.defense = outpostDefense(state, o);
   state.world.outposts.push(o);
   logEntry(c, 'outpost', 'log.outpostFounded', { cell, name: guard.name });
@@ -94,6 +86,8 @@ export function foundOutpost(c: ColonyCtx, cell: CellId): string | null {
 
 export function upgradeError(state: GameState, o: Outpost): string | null {
   if (o.tier >= 3) return 'maxTier';
+  // G1: only someone standing in the outpost's cell decides that.
+  if (!isPresent(state, o)) return 'notPresent';
   const T = tierOf(o.tier + 1);
   if (!techUnlocked(state, (T as { tech?: string }).tech)) return 'locked';
   if (garrisonOf(state, o).length < T.garrison) return 'noGuard';
@@ -112,103 +106,6 @@ export function upgradeOutpost(c: ColonyCtx, id: number): string | null {
   logEntry(c, 'outpost', 'log.outpostUpgraded', { cell: o.cell, tier: o.tier });
   c.emit({ type: 'outpostUpgraded', id: o.id, tier: o.tier });
   return null;
-}
-
-/** Post a survivor from the base to an outpost, or call one back (outpost null). */
-export function assignGarrison(c: ColonyCtx, survivorId: number, outpostId: number | null): string | null {
-  const { state } = c;
-  const s = state.colony.survivors.find((x) => x.id === survivorId);
-  if (!s) return 'unknownSurvivor';
-  if (outpostId === null) {
-    if (s.location.kind !== 'outpost') return 'notPosted';
-    const from = state.world.outposts.find((o) => o.id === (s.location as { id: number }).id);
-    if (from) {
-      from.garrison = from.garrison.filter((id) => id !== s.id);
-      from.defense = outpostDefense(state, from);
-    }
-    s.location = { kind: 'home' };
-    s.task = null;
-    return null;
-  }
-  const o = state.world.outposts.find((x) => x.id === outpostId);
-  if (!o) return 'unknownOutpost';
-  if (!isFit(s)) return 'notAvailable';
-  s.location = { kind: 'outpost', id: o.id };
-  s.task = null;
-  o.garrison.push(s.id);
-  o.defense = outpostDefense(state, o);
-  logEntry(c, 'outpost', 'log.outpostPosted', { cell: o.cell, name: s.name });
-  return null;
-}
-
-/** Days a convoy from the nearest supplied point takes (0 = same day). */
-export function supplyDelay(state: GameState, grid: StaticGrid, o: Outpost): number {
-  if (hasFlag(state, 'supply.noDelay')) return 0; // vehicles (S7b)
-  const home = state.world.homeCell;
-  let dist = home === null ? 0 : cellDistance(grid, home, o.cell);
-  // Other outposts that already hold ammunition can pass it on.
-  for (const other of state.world.outposts) if (other !== o && other.ammo > 0) dist = Math.min(dist, cellDistance(grid, other.cell, o.cell));
-  return Math.floor(dist / O.delayCells);
-}
-
-/**
- * Once a day, after the infection step. `inflow[i]` is the number of zombies that walked into
- * outpost i's cell today: the attack. Then the supply convoys.
- */
-export function outpostsDay(c: ColonyCtx, inflow: readonly number[]): void {
-  const { state, grid } = c;
-  if (!grid) return;
-  const rng = stream(state, 'world.outposts');
-  const list = [...state.world.outposts];
-  list.forEach((o, i) => {
-    // Garrison members who died or left elsewhere.
-    o.garrison = o.garrison.filter((id) => state.colony.survivors.some((s) => s.id === id));
-    o.defense = outpostDefense(state, o);
-    const attack = inflow[i] ?? 0;
-    if (attack > o.defense * O.fallFactor) {
-      // Overrun: the garrison runs for the base, not everyone makes it.
-      let dead = 0;
-      for (const s of garrisonOf(state, o)) {
-        if (rand(rng) < O.deathChance) {
-          killSurvivor(c, s, 'outpost');
-          dead++;
-        } else {
-          s.location = { kind: 'home' };
-          s.task = null;
-        }
-      }
-      state.world.outposts = state.world.outposts.filter((x) => x !== o);
-      logEntry(c, 'outpost', 'log.outpostLost', { cell: o.cell, n: Math.round(attack), dead });
-      c.emit({ type: 'outpostLost', id: o.id, cell: o.cell });
-      return;
-    }
-    if (attack >= 1 && o.garrison.length > 0) {
-      const killed = removeZombies(state, o.cell, Math.round(attack * O.killShare));
-      if (killed > 0) {
-        moveEars(c, 'income', Math.floor(killed * BALANCE.combat.ears.perCorpse * BUILD.raid.earRate));
-        logEntry(c, 'outpost', 'log.outpostHeld', { cell: o.cell, n: killed });
-      }
-    }
-    // Supply.
-    if (o.convoy && state.time.day >= o.convoy.day) {
-      o.ammo = Math.min(tierOf(o.tier).ammoCap, o.ammo + o.convoy.ammo);
-      c.emit({ type: 'outpostSupplied', id: o.id, ammo: o.convoy.ammo });
-      o.convoy = null;
-    }
-    if (!o.convoy && o.garrison.length > 0) {
-      const short = tierOf(o.tier).ammoCap - o.ammo;
-      const rate = getMod(state, 'outpost.supply', O.supplyBase + O.supplyPerTier * o.tier);
-      const want = Math.floor(Math.min(short, rate, state.colony.stock.ammo));
-      if (want > 0) {
-        const sent = moveStock(c, 'ammo', -want);
-        const delay = supplyDelay(state, grid, o);
-        if (delay <= 0) {
-          o.ammo += sent;
-          c.emit({ type: 'outpostSupplied', id: o.id, ammo: sent });
-        } else o.convoy = { day: state.time.day + delay, ammo: sent };
-      }
-    }
-  });
 }
 
 /** The player takes ammunition from the outpost they are standing in. */
@@ -239,7 +136,7 @@ export interface PrefabBox {
   z1: number;
   /** Height above the ground and what it looks like. `solid` boxes collide. */
   h: number;
-  look: 'wood' | 'cloth' | 'crate' | 'flag' | 'steel';
+  look: 'wood' | 'cloth' | 'crate' | 'flag' | 'steel' | 'soil' | 'crop' | 'fire';
   solid: boolean;
 }
 export interface Prefab {
@@ -286,16 +183,34 @@ export function outpostSite(map: TacticalMap): [number, number] | null {
   return found;
 }
 
-/** Fence with a gap to the south, tents, ammunition crates and a flag; more of each with the tier. */
-export function outpostPrefab(map: TacticalMap, tier: number): Prefab | null {
+/** What the compound looks like changes with the tier and the facilities: one number for both (the solids' cache key). */
+export function prefabRev(o: Pick<Outpost, 'tier' | 'facilities'>): number {
+  let rev: number = o.tier;
+  let mul = 4;
+  for (const id of FACILITY_IDS) {
+    rev += (o.facilities?.[id] ?? 0) * mul;
+    mul *= 5;
+  }
+  return rev;
+}
+
+/**
+ * Fence with a gap to the south, shelters, ammunition crates and a flag; more of each with the tier.
+ * G1: what the residents built shows — huts instead of tents (bunks), a taller fence (walls, steel from
+ * the second), a watchtower in the south-east corner, a storehouse and a workshop inside, fields with
+ * their rows of crops outside the west and east fences (the site search keeps 14 m around flat and clear).
+ */
+export function outpostPrefab(map: TacticalMap, tier: number, facilities: Partial<Record<FacilityId, number>> = {}): Prefab | null {
   const site = outpostSite(map);
   if (!site) return null;
   const [cx, cz] = site;
   const boxes: PrefabBox[] = [];
+  const count = (id: FacilityId): number => facilities[id] ?? 0;
   const half = 9;
   const t = 0.25;
-  const fenceH = tier >= 2 ? 2.2 : 1.6;
-  const look = tier >= 3 ? 'steel' : 'wood';
+  const walls = count('wall');
+  const fenceH = (tier >= 2 ? 2.2 : 1.6) + 0.8 * walls;
+  const look = tier >= 3 || walls >= 2 ? 'steel' : 'wood';
   const add = (x0: number, z0: number, x1: number, z1: number, h: number, l: PrefabBox['look'], solid = true): void => {
     boxes.push({ x0, z0, x1, z1, h, look: l, solid });
   };
@@ -304,10 +219,30 @@ export function outpostPrefab(map: TacticalMap, tier: number): Prefab | null {
   add(cx + half - t, cz - half, cx + half, cz + half, fenceH, look); // east
   add(cx - half, cz + half - t, cx - 1.6, cz + half, fenceH, look); // south, with the entrance in the middle
   add(cx + 1.6, cz + half - t, cx + half, cz + half, fenceH, look);
-  for (let i = 0; i < tier + 1; i++) add(cx - 7 + i * 4.2, cz - 7, cx - 3.8 + i * 4.2, cz - 3.5, 2, 'cloth');
+  // Shelters along the north fence: the bunks are huts, the rest tents.
+  const huts = count('bunk');
+  for (let i = 0; i < Math.min(4, Math.max(tier + 1, huts)); i++) {
+    if (i < huts) add(cx - 7 + i * 4.2, cz - 7.4, cx - 3.6 + i * 4.2, cz - 3.4, 2.6, 'wood');
+    else add(cx - 7 + i * 4.2, cz - 7, cx - 3.8 + i * 4.2, cz - 3.5, 2, 'cloth');
+  }
   for (let i = 0; i < tier * 2; i++) add(cx + 4 + (i % 2) * 1.1, cz + 2 + Math.floor(i / 2) * 1.1, cx + 5 + (i % 2) * 1.1, cz + 3 + Math.floor(i / 2) * 1.1, 0.8, 'crate');
   add(cx - 0.08, cz + 3, cx + 0.08, cz + 3.16, 6, 'wood', false); // flag pole
   add(cx + 0.08, cz + 3.04, cx + 1.5, cz + 3.1, 0.9, 'flag', false); // (drawn at the top of the pole)
+  add(cx - 2.7, cz + 4.3, cx - 2.1, cz + 4.9, 0.4, 'fire', false); // G1: the residents' fire
+  // Storehouses in the south-west, a workshop by the east fence, the watchtower in the south-east corner.
+  for (let i = 0; i < count('store'); i++) add(cx - 8.2, cz + 0.6 + i * 3.8, cx - 4.6, cz + 3.8 + i * 3.8, 2.4, 'wood');
+  if (count('workshop') > 0) add(cx + 5.4, cz - 2.6, cx + 8.4, cz + 0.8, 2.3, 'steel');
+  if (count('watchtower') > 0) {
+    add(cx + 6.6, cz + 6.4, cx + 8.4, cz + 8.4, 6.5, 'wood');
+    add(cx + 7.45, cz + 7.35, cx + 7.55, cz + 7.45, 8.5, 'steel', false); // the lookout's pole
+  }
+  // Fields: soil and three rows of crops, west and east of the compound.
+  for (let i = 0; i < count('field'); i++) {
+    const x0 = i % 2 === 0 ? cx - 13.6 : cx + 9.7;
+    const z0 = Math.floor(i / 2) === 0 ? cz - 8.4 : cz + 0.4;
+    add(x0, z0, x0 + 3.9, z0 + 8, 0.12, 'soil', false);
+    for (let r = 0; r < 3; r++) add(x0 + 0.5 + r * 1.2, z0 + 0.4, x0 + 0.9 + r * 1.2, z0 + 7.6, 0.45, 'crop', false);
+  }
   return { site, boxes };
 }
 

@@ -163,7 +163,9 @@ export function payWages(c: ColonyCtx): void {
   const colony = c.state.colony;
   // C1: companions are paid (danger money, COMPANION.wageMul) whatever their job at home.
   const out = (s: Survivor): boolean => s.location.kind === 'party';
-  const due = colony.survivors.filter((s) => isAlive(s) && (s.job !== 'farming' || out(s))).sort((a, b) => statSum(a) - statSum(b) || a.id - b.id);
+  // G1: so are the residents of the outposts and those on the road (they sell no produce at the base).
+  const posted = (s: Survivor): boolean => s.location.kind === 'outpost' || s.location.kind === 'transit';
+  const due = colony.survivors.filter((s) => isAlive(s) && (s.job !== 'farming' || out(s) || posted(s))).sort((a, b) => statSum(a) - statSum(b) || a.id - b.id);
   let total = 0;
   const unpaid: string[] = [];
   for (const s of due) {
@@ -179,7 +181,7 @@ export function payWages(c: ColonyCtx): void {
       unpaid.push(s.name);
     }
   }
-  for (const s of colony.survivors) if (s.job === 'farming' && !out(s)) s.unpaidDays = 0;
+  for (const s of colony.survivors) if (s.job === 'farming' && !out(s) && !posted(s)) s.unpaidDays = 0;
   if (unpaid.length > 0) logEntry(c, 'economy', 'log.unpaid', { n: unpaid.length, names: unpaid.slice(0, 3).join('、'), ears: Math.floor(colony.stock.ears) });
   if (due.length > 0) c.emit({ type: 'wagesPaid', total, unpaid: unpaid.length });
 }

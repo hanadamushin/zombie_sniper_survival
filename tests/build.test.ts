@@ -738,12 +738,18 @@ describe('outposts and sea crossings', () => {
     sim.dispatch({ type: 'travel', to: grid.landIds.find((id) => cellDistance(grid, id, cell) === 1 && id !== home && !outpostAt(state, id))!, fast: true });
     r.run(1);
     expect(rejected).toEqual(['notStation']);
-    // Overrun.
+    // Overrun. G1: while the player stands in the cell the attack waits for the next day (they fight it there)...
+    cells.Z[cell] = 526;
     outpostsDay(ctx, [500]);
+    expect(outpostAt(state, cell)).toBeTruthy();
+    expect(o.held?.n).toBe(500);
+    // ...and falls on the place once they have gone. With nothing built there, nothing is left of it.
+    state.player.cell = home;
+    outpostsDay(ctx, [0]);
     expect(outpostAt(state, cell)).toBeUndefined();
     expect(r.events.some((e) => e.type === 'outpostLost')).toBe(true);
     const back = state.colony.survivors.find((s) => s.id === guard.id);
-    if (back) expect(back.location.kind).toBe('home');
+    if (back) expect(back.location).toMatchObject({ kind: 'transit', to: null });
     else expect(state.colony.memorial.some((m) => m.cause === 'outpost')).toBe(true);
   });
 

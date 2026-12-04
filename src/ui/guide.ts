@@ -20,7 +20,7 @@ import { t, type TextKey } from './i18n/ja.ts';
 
 export type StepId = 'move' | 'scope' | 'shoot' | 'ears' | 'meet' | 'hire' | 'job' | 'fence' | 'research' | 'map' | 'expedition' | 'outpost';
 /** Hints that are not part of the sequence: shown once, when the situation comes up. */
-export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party';
+export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party' | 'outpostHere';
 
 export interface Hint {
   id: StepId | TipId;
@@ -138,6 +138,8 @@ function tipFor(s: GameState): Hint | null {
   if (!seen(s, 'weapons') && s.player.loadout.slots.filter(Boolean).length >= 2) return tip('weapons', 'tut.tip.weapons', 'tactical');
   // C1: the first companion out: the three order keys.
   if (!seen(s, 'party') && s.colony.survivors.some((x) => x.location.kind === 'party')) return tip('party', 'tut.tip.party', 'tactical');
+  // G1: the first time the player stands in one of their outposts: what can be decided only there.
+  if (!seen(s, 'outpostHere') && s.world.outposts.some((o) => o.cell === s.player.cell && o.garrison.length > 0)) return tip('outpostHere', 'tut.tip.outpostHere');
   if (!seen(s, 'hq') && s.build.raid) return tip('hq', 'tut.tip.hq');
   if (!seen(s, 'tower') && (isUnlocked('tower', s) || hasStructure(s, (d) => d === 'tower')) && people(s) > 0) return tip('tower', 'tut.tip.tower');
   if (!seen(s, 'moat') && isUnlocked('moat', s)) return tip('moat', 'tut.tip.moat');

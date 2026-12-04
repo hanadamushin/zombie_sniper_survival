@@ -20,7 +20,7 @@ import { cancelStructure, foundBase, placeBlueprint, setPriority } from './bluep
 import { updateDefenders } from './defense.ts';
 import { playerPresent, raidAbandoned, raidMinute, raidStep } from './raids.ts';
 import { heightAt } from '../tactical/collision.ts';
-import { outpostAt, outpostPrefab } from '../world/outposts.ts';
+import { outpostAt, outpostPrefab, prefabRev } from '../world/outposts.ts';
 import { getMod } from '../research/modifiers.ts';
 import { defOf, isBuilt, maxHp, syncMap, syncSolids } from './structures.ts';
 
@@ -35,8 +35,8 @@ function syncOutpost(state: GameState): void {
   if (!area || state.flags.range) return;
   const o = outpostAt(state, state.tactical!.cell);
   if (!o) return syncSolids(area.map, null, 0, () => {});
-  syncSolids(area.map, o, o.tier, (solids) => {
-    const prefab = outpostPrefab(area.map, o.tier);
+  syncSolids(area.map, o, prefabRev(o), (solids) => {
+    const prefab = outpostPrefab(area.map, o.tier, o.facilities);
     if (!prefab) return;
     for (const b of prefab.boxes) {
       if (!b.solid) continue;

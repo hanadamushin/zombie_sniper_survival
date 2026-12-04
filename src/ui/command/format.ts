@@ -33,7 +33,7 @@ export function itemsText(items: string): string {
     .join('、');
 }
 
-const PREFIX: Record<string, string> = { land: 'land.', job: 'job.', trait: 'trait.', weapon: 'xweapon.', cause: 'cause.', reason: 'reason.', def: 'bld.', dir: 'dir.', tech: 'tech.', gun: 'weapon.' };
+const PREFIX: Record<string, string> = { land: 'land.', job: 'job.', trait: 'trait.', weapon: 'xweapon.', cause: 'cause.', reason: 'reason.', def: 'bld.', dir: 'dir.', tech: 'tech.', gun: 'weapon.', facility: 'outpost.fac.', role: 'outpost.role.' };
 
 export function logText(entry: LogEntry, grid: StaticGrid | null): string {
   const params: Record<string, string | number> = {};
@@ -63,6 +63,12 @@ export function statusText(state: GameState, s: Survivor): string {
     const order = t(`cmp.order.${s.party.order}` as TextKey);
     const health = s.status === 'infected' ? t('status.infected', { time: s.infectedUntil ? formatDuration(toAbsMinutes(s.infectedUntil) - now) : '?' }) : s.status === 'injured' ? t('status.injured', { hp: Math.round(s.hp) }) : '';
     return health ? `${t('status.party', { order })}・${health}` : t('status.party', { order });
+  }
+  // G1: on the road between the base and an outpost, or living at one.
+  if (s.location.kind === 'transit') return t('status.transit', { time: formatDuration(Math.max(0, s.location.arrive - now)) });
+  if (s.location.kind === 'outpost') {
+    const role = t(`outpost.role.${s.role ?? 'defense'}` as TextKey);
+    return s.status === 'injured' ? `${t('status.outpost', { role })}・${t('status.injured', { hp: Math.round(s.hp) })}` : t('status.outpost', { role });
   }
   if (s.status === 'infected' && s.infectedUntil) return t('status.infected', { time: formatDuration(toAbsMinutes(s.infectedUntil) - now) });
   if (s.status === 'injured') return t('status.injured', { hp: Math.round(s.hp) });

@@ -3,6 +3,7 @@
 // A system implements a command by listing a handler in its `commands` map (see sim/system.ts).
 
 import type { CellId, EntityId, ExpeditionPurpose, JobId, Mode, Speed, TechCategory } from './types.ts';
+import type { FacilityId, OutpostRole } from '../data/outposts.ts';
 
 type Vec3 = [number, number, number];
 
@@ -33,8 +34,18 @@ export type Command = { pid?: number } & (
   // --- added by 06 ---
   | { type: 'setStructurePriority'; id: EntityId; priority: 0 | 1 | 2 }
   | { type: 'upgradeOutpost'; id: EntityId }
-  /** Post a survivor to an outpost (null: call them back to the base). */
+  /**
+   * Post a survivor to an outpost (null: call them back to the base). G1: from the base or another
+   * outpost, along the road (`findRoute`), which takes its time; allowed from anywhere.
+   */
   | { type: 'assignGarrison'; survivor: EntityId; outpost: EntityId | null }
+  // --- outposts that run themselves (G1): only a player standing in the outpost's cell may give these ---
+  /** The split of the residents by role (percent, any total; normalised to 100). */
+  | { type: 'outpostRoles'; id: EntityId; roles: Record<OutpostRole, number> }
+  /** Facilities to build first, in this order (empty: the residents choose). */
+  | { type: 'outpostPriority'; id: EntityId; order: FacilityId[] }
+  /** Hire a candidate found near the outpost: they live there. */
+  | { type: 'outpostHire'; id: EntityId; candidate: EntityId }
   // --- research (07) ---
   | { type: 'startResearch'; id: string }
   | { type: 'setAllocation'; allocation: Record<TechCategory, number> }

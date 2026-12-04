@@ -52,6 +52,25 @@ export function populationCap(state: GameState): number {
   return getMod(state, 'colony.popCap', RESEARCH.popCap);
 }
 
+/**
+ * G1: people the base holds against its limit: those at home, the companions out with the player, the
+ * expeditions (they left from the base) and those on their way home. The residents of the outposts
+ * are not counted (each outpost has its own limit); the victory still counts everyone.
+ */
+export function homePopulation(state: GameState): number {
+  let n = 0;
+  for (const s of state.colony.survivors) {
+    const k = s.location.kind;
+    if (k === 'home' || k === 'party' || k === 'expedition' || (k === 'transit' && s.location.to === null)) n++;
+  }
+  return n;
+}
+
+/** Places left at the base. */
+export function homeRoom(state: GameState): number {
+  return populationCap(state) - homePopulation(state);
+}
+
 /** A new person from a cell of the given land class. Not yet part of any list. */
 export function generateSurvivor(state: GameState, land: Land, rng: RngState): Survivor {
   const bias = S.landBias[land];
@@ -148,24 +167,36 @@ export function arrivalPos(state: GameState): [number, number] {
   return [c + COLONY.camp.gate[0] + (n % 5) * 1.2, c + COLONY.camp.gate[1] + Math.floor(n / 5) * 1.2];
 }
 
-export function hire(c: ColonyCtx, candidateId: number): string | null {
+/** The signing fee: from the stores, or out of the player's pocket when they cannot. The fee paid, or null when there is not enough. */
+export function payFee(c: ColonyCtx, s: Survivor): number | null {
   const colony = c.state.colony;
-  const s = colony.candidates.find((x) => x.id === candidateId);
-  if (!s) return 'unknownCandidate';
-  if (colony.survivors.length >= populationCap(c.state)) return 'popCap';
   const fee = signingFee(s, c.state);
-  // The player pays out of pocket when the stores cannot.
   const pocket = c.state.player.inv.ears ?? 0;
-  if (colony.stock.ears + pocket < fee) return 'noEars';
+  if (colony.stock.ears + pocket < fee) return null;
   if (colony.stock.ears < fee) {
     const need = fee - colony.stock.ears;
     c.state.player.inv.ears = pocket - need;
     moveEars(c, 'income', need);
   }
   moveEars(c, 'other', fee);
-  colony.candidates = colony.candidates.filter((x) => x !== s);
+  return fee;
+}
+
+/** Off the list of candidates (they are about to join). */
+export function takeCandidate(state: GameState, s: Survivor): void {
+  state.colony.candidates = state.colony.candidates.filter((x) => x !== s);
   delete s.fromCell;
   delete s.waitsUntilDay;
+}
+
+export function hire(c: ColonyCtx, candidateId: number): string | null {
+  const colony = c.state.colony;
+  const s = colony.candidates.find((x) => x.id === candidateId);
+  if (!s) return 'unknownCandidate';
+  if (homePopulation(c.state) >= populationCap(c.state)) return 'popCap';
+  const fee = payFee(c, s);
+  if (fee === null) return 'noEars';
+  takeCandidate(c.state, s);
   s.pos = arrivalPos(c.state);
   s.task = null;
   colony.survivors.push(s);

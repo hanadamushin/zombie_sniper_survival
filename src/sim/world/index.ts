@@ -12,7 +12,8 @@ import type { System } from '../system.ts';
 import { dangerOf, removeZombies } from './derive.ts';
 import { stepInfection, type InfectionExtras } from './infection.ts';
 import { ctxNow } from '../colony/stock.ts';
-import { assignGarrison, foundOutpost, isStation, outpostsDay, upgradeOutpost } from './outposts.ts';
+import { foundOutpost, isStation, upgradeOutpost } from './outposts.ts';
+import { assignGarrison, hireAtOutpost, outpostsDay, setPriority, setRoles } from './autonomy.ts';
 import { getMod } from '../research/modifiers.ts';
 import { advanceTravel, findRoute, travelFactor } from './travel.ts';
 
@@ -61,6 +62,19 @@ export const worldSystem: System = {
     },
     assignGarrison(state, cmd, ctx) {
       const reason = assignGarrison(ctxNow(state, ctx.grid, ctx.emit), cmd.survivor, cmd.outpost);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    // G1: given only by a player standing in the outpost's cell ('notPresent' otherwise).
+    outpostRoles(state, cmd, ctx) {
+      const reason = setRoles(ctxNow(state, ctx.grid, ctx.emit), cmd.id, cmd.roles);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    outpostPriority(state, cmd, ctx) {
+      const reason = setPriority(ctxNow(state, ctx.grid, ctx.emit), cmd.id, cmd.order);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    outpostHire(state, cmd, ctx) {
+      const reason = hireAtOutpost(ctxNow(state, ctx.grid, ctx.emit), cmd.id, cmd.candidate);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
   },

@@ -13,6 +13,9 @@ import { cellOffset, neighbourMap } from './neighbours.ts';
 import { standHeight } from '../../sim/build/defense.ts';
 import { heightAt, supportAt } from '../../sim/tactical/collision.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
+import { outpostAt } from '../../sim/world/garrison.ts';
+import { COLONY } from '../../data/colony.ts';
+import { residentSpots } from './residents.ts';
 
 const R = RENDER.survivors;
 const PARTS = 8; // body (6) + up to two props (W1: a defender's rifle is barrel + stock)
@@ -217,6 +220,36 @@ export function createSurvivorRenderer(): SubRenderer {
       }
       ox = 0;
       oz = 0;
+      // G1: the residents of the outpost the player stands in, walking between their spots.
+      const outpost = !map.params.isHome ? outpostAt(state, t.cell) : undefined;
+      if (outpost && outpost.garrison.length > 0) {
+        const step = COLONY.camp.walkSpeed * frame.realDt * (state.time.speed === 0 ? 0 : Math.min(8, state.time.speed));
+        for (const spot of residentSpots(state, outpost, map)) {
+          if (nb >= R.max) break;
+          const s = spot.s;
+          let look = looks.get(s.id);
+          if (!look) looks.set(s.id, (look = { x: spot.x, z: spot.z, yaw: spot.yaw, walk: 0 }));
+          const dx = spot.x - look.x, dz = spot.z - look.z;
+          const d = Math.hypot(dx, dz);
+          let kind = spot.kind;
+          if (d > 30 || spot.lift > 0) {
+            look.x = spot.x;
+            look.z = spot.z;
+          } else if (d > 0.05) {
+            const k = Math.min(1, step / d);
+            look.x += dx * k;
+            look.z += dz * k;
+            look.walk += d * k;
+            if (kind !== 'sleep' && kind !== 'rest') kind = 'walk';
+          }
+          const want = kind === 'walk' ? Math.atan2(-dx, -dz) : spot.yaw;
+          const diff = Math.atan2(Math.sin(want - look.yaw), Math.cos(want - look.yaw));
+          look.yaw += diff * Math.min(1, frame.realDt * 10);
+          const y = heightAt(map, look.x, look.z) + spot.lift;
+          figure(look.x, y, look.z, look.yaw, kind, spot.job, s.id * 7 + 3, look.walk * 4.4, clock);
+          blob(look.x, y, look.z, kind === 'sleep' || kind === 'rest');
+        }
+      }
       for (const h of t.hideouts ?? []) {
         if (h.met || nb >= R.max) continue;
         const y = h.y ?? heightAt(map, h.pos[0], h.pos[1]);

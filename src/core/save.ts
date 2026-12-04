@@ -4,6 +4,7 @@
 
 import { BALANCE } from '../data/balance.ts';
 import { locksOf } from '../data/techs.ts';
+import { OUTPOST } from '../data/outposts.ts';
 import { createInitialState, defaultAim, defaultLoadout, initialColony, STATE_VERSION, type GameState } from './types.ts';
 
 export const AUTO_SLOT = 'auto';
@@ -177,6 +178,11 @@ export function validate(state: GameState): GameState {
       for (const v of (cp as { pos: unknown[] }).pos) num(v, 'survivor.party.pos');
       num((cp as { ammo: unknown }).ammo, 'survivor.party.ammo');
     }
+    // G1: on the road between two places.
+    if (person.location.kind === 'transit') {
+      num(person.location.arrive, 'survivor.location.arrive');
+      num(person.location.cell, 'survivor.location.cell');
+    }
   }
   if (!Array.isArray(state.build.structures)) bad('build.structures');
   for (const st of state.build.structures) {
@@ -226,6 +232,19 @@ MIGRATIONS[9] = (old) => ({ ...old });
 MIGRATIONS[10] = (old) => {
   const world = { ...(old.world as Record<string, unknown>) };
   if (Array.isArray(world.expeditions)) world.expeditions = (world.expeditions as Record<string, unknown>[]).map((e) => ({ purpose: 'scavenge', ...e }));
+  return { ...old, world };
+};
+
+// 11 -> 12 (G1): outposts run themselves. An older outpost starts with no facilities, nothing in its
+// stores but the ammunition it had (`ammo`), the default split of roles, and nothing under way. Its
+// people get their roles on the next morning; nobody is on the road between two places yet.
+MIGRATIONS[11] = (old) => {
+  const world = { ...(old.world as Record<string, unknown>) };
+  if (Array.isArray(world.outposts)) {
+    world.outposts = (world.outposts as Record<string, unknown>[]).map((o) => ({
+      stock: {}, roles: { ...OUTPOST.defaultRoles }, facilities: {}, building: null, priority: [], hungryDays: 0, threat: 0, held: null, ...o,
+    }));
+  }
   return { ...old, world };
 };
 

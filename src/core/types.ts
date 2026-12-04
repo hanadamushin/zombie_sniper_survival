@@ -5,6 +5,7 @@
 import { BALANCE } from '../data/balance.ts';
 import { COLONY } from '../data/colony.ts';
 import { TACTICAL } from '../data/tactical.ts';
+import type { FacilityId, OutpostRes, OutpostRole } from '../data/outposts.ts';
 import { seedRng, type RngState } from './rng.ts';
 
 /**
@@ -13,7 +14,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 11;
+export const STATE_VERSION = 12;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -500,7 +501,11 @@ export interface Survivor {
   hp: number;
   status: 'ok' | 'injured' | 'infected' | 'away' | 'dead';
   weapon: string; // id in data/weapons.ts
-  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId } | { kind: 'party' };
+  /**
+   * G1: `transit` — on the road between the base and an outpost (or two outposts), counted nowhere:
+   * `to` the outpost (null: the base), `cell` where that is, `arrive` the absolute game minute they get there.
+   */
+  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId } | { kind: 'party' } | { kind: 'transit'; to: EntityId | null; cell: CellId; arrive: number };
   // For drawing / behaviour inside the base (only valid when location.kind === 'home')
   pos: [number, number];
   task: { kind: string; target: EntityId | null; t: number } | null;
@@ -519,6 +524,9 @@ export interface Survivor {
   // --- added by C1 (save version 10) ---
   /** Out with the player (location.kind === 'party'): where they are, their orders, kit and pack. */
   party?: CompanionState;
+  // --- added by G1 (save version 12) ---
+  /** What a resident of an outpost does there (location.kind === 'outpost'); their job at the base stays in `job`. */
+  role?: OutpostRole;
 }
 
 /**
@@ -630,8 +638,48 @@ export interface Outpost {
   defense: number;
   // --- added by 06 ---
   foundedDay?: number;
-  /** Ammunition on its way from the base: arrives on `day`. */
-  convoy?: { day: number; ammo: number } | null;
+  /** Ammunition on its way from the base: arrives on `day`. G1: and food. */
+  convoy?: { day: number; ammo: number; food?: number } | null;
+  // --- added by G1 (save version 12; the migration gives older outposts no facilities and only their ammunition) ---
+  /** Its own stores (the ammunition is `ammo`, as before). */
+  stock?: Partial<Record<OutpostRes, number>>;
+  /** The split of the residents by role, in percent (data/outposts.ts OUTPOST.defaultRoles). */
+  roles?: Record<OutpostRole, number>;
+  /** Facilities that stand: id -> how many. */
+  facilities?: Partial<Record<FacilityId, number>>;
+  /** What is being built: the facility and the construction points put in (its materials were taken when it began). */
+  building?: { id: FacilityId; work: number } | null;
+  /** Facilities the player wants built first, in this order (set while there); the residents choose when it is empty. */
+  priority?: FacilityId[];
+  /** Days in a row the food ran short. */
+  hungryDays?: number;
+  /** The attack the residents expect (a running average of the daily attacks). */
+  threat?: number;
+  /** An attack held back for a day because a player stood in the cell: its size and the cell's Z at the time. */
+  held?: { n: number; z: number } | null;
+  /** Fell and stands empty since this day (the facilities left are still there to be manned again). */
+  fallenDay?: number;
+  /** What the last day brought (shown on the outpost screen). */
+  report?: OutpostReport;
+}
+/** G1: one day at an outpost, as the outpost screen tells it. */
+export interface OutpostReport {
+  day: number;
+  /** Food made and eaten, what the scavengers brought, construction points, the attack and the defence. */
+  food: number;
+  eaten: number;
+  haul: Partial<Record<OutpostRes | 'ammo', number>>;
+  build: number;
+  attack: number;
+  defense: number;
+  kills: number;
+  /** The attack was held back (a player stood there), the outpost fell. */
+  held?: boolean;
+  fell?: boolean;
+  /** The attack the residents expect could overrun the place. */
+  danger?: boolean;
+  /** The cell the scavengers searched. */
+  searched?: CellId;
 }
 /** E1: what a party goes out for — `scavenge` (supplies, spec §4.4) or `sweep` (thin out the cell's zombies). */
 export type ExpeditionPurpose = 'scavenge' | 'sweep';

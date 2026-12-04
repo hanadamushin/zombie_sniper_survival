@@ -16,7 +16,7 @@ import { LOADOUT } from '../../data/weapons.ts';
 import { techUnlocked } from '../../sim/build/structures.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
 import { playerAtHome } from '../../sim/colony/morale.ts';
-import { isFit, isHome, populationCap, signingFee } from '../../sim/colony/survivors.ts';
+import { homePopulation, isFit, isHome, populationCap, signingFee } from '../../sim/colony/survivors.ts';
 import { cannotJoin, isCompanion, issuedWeapons } from '../../sim/colony/companions.ts';
 import { roundsHeld } from '../../sim/colony/pack.ts';
 import { companionGun, companionsOf } from '../../sim/tactical/companions.ts';
@@ -27,6 +27,8 @@ import { cellName, formatDuration } from '../world/info.ts';
 import { BuildTab, type BuildTool } from './build.tsx';
 import { logText, logTime, num, price, statusText, tk } from './format.ts';
 import { ResearchTab } from './research.tsx';
+import { OutpostsTab, outpostScreenRequested } from './outposts.tsx';
+import { isPresent } from '../../sim/world/garrison.ts';
 import { Delta, HintLine, Objectives, WarningList, readPref, writePref } from '../components/common.tsx';
 import { warnings } from '../warnings.ts';
 
@@ -40,8 +42,8 @@ interface PanelProps extends Props {
   setTool(next: BuildTool): void;
 }
 
-type Tab = 'people' | 'build' | 'research' | 'hire' | 'economy' | 'expedition' | 'log';
-const TABS: readonly Tab[] = ['people', 'build', 'research', 'hire', 'economy', 'expedition', 'log'];
+type Tab = 'people' | 'build' | 'research' | 'hire' | 'economy' | 'expedition' | 'outposts' | 'log';
+const TABS: readonly Tab[] = ['people', 'build', 'research', 'hire', 'economy', 'expedition', 'outposts', 'log'];
 const JOBS: readonly JobId[] = ['idle', 'farming', 'defense', 'scavenging', 'construction', 'research', 'crafting', 'medical'];
 
 function Stats({ s }: { s: Survivor }) {
@@ -220,13 +222,15 @@ function Hire({ state, actions, grid }: Props) {
   const carried = state.player.inv.ears ?? 0;
   const ears = colony.stock.ears + carried;
   const cap = populationCap(state);
-  const full = colony.survivors.length >= cap;
+  // G1: the residents of the outposts do not count against the base's limit.
+  const home = homePopulation(state);
+  const full = home >= cap;
   const showStats = hasFlag(state, 'hire.stats') || state.flags.unlockAll === true; // recruiting (C2)
   return (
     <div class="rows">
       <p class="note">
         {t('cmd.earsAvail', { n: num(ears), stock: num(colony.stock.ears), carried })}
-        {cap < 1000 ? `\u3000${t('cmd.popCap', { n: colony.survivors.length, cap })}` : ''}
+        {cap < 1000 ? `\u3000${t('cmd.popCap', { n: home, cap })}` : ''}
       </p>
       {colony.candidates.length === 0 && <p class="empty">{t('cmd.noCandidates')}</p>}
       {colony.candidates.map((s) => (
@@ -558,7 +562,8 @@ function StockStrip({ state }: { state: GameState }) {
 
 export function CommandPanel(props: PanelProps) {
   const { state } = props;
-  const [tab, setTabRaw] = useState<Tab>('people');
+  // G1: standing in an outpost (or sent here from the map's outpost panel), the outpost screen comes first.
+  const [tab, setTabRaw] = useState<Tab>(() => (outpostScreenRequested() || state.world.outposts.some((o) => isPresent(state, o)) ? 'outposts' : 'people'));
   const [collapsed, setCollapsed] = useState(false);
   const [dock, setDock] = useState<'left' | 'right'>(() => readPref<'left' | 'right'>('dock', 'left'));
   // Leaving the build tab puts the tool away (the mouse goes back to looking around).
@@ -568,7 +573,7 @@ export function CommandPanel(props: PanelProps) {
     setTabRaw(next);
   };
   const colony = state.colony;
-  const count: Partial<Record<Tab, number>> = { research: Object.keys(state.research.active).length || undefined, build: state.build.structures.filter((b) => b.progress < 1).length || undefined, people: colony.survivors.length, hire: colony.candidates.length, expedition: state.world.expeditions.length };
+  const count: Partial<Record<Tab, number>> = { research: Object.keys(state.research.active).length || undefined, build: state.build.structures.filter((b) => b.progress < 1).length || undefined, people: colony.survivors.length, hire: colony.candidates.length, expedition: state.world.expeditions.length, outposts: state.world.outposts.length || undefined };
   // Building wants the base in view: its panel sits on the right, the others where the player put them.
   const side = tab === 'build' ? 'right' : dock;
   const problems = warnings(state);
@@ -587,6 +592,7 @@ export function CommandPanel(props: PanelProps) {
           {tab === 'hire' && <Hire {...props} />}
           {tab === 'economy' && <Economy {...props} />}
           {tab === 'expedition' && <><Expeditions {...props} /><Armory {...props} /></>}
+          {tab === 'outposts' && <OutpostsTab state={state} actions={props.actions} grid={props.grid} />}
           {tab === 'log' && <LogList state={state} grid={props.grid} limit={80} />}
         </div>
       </div>

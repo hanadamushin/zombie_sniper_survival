@@ -18,7 +18,7 @@ import { defOf, isRuin, maxHp, moatFilled, overlayOf, TILE, TILES, towerLadderDi
 import { mapOf } from '../../sim/tactical/area.ts';
 import { cellOffset, neighbourMap } from './neighbours.ts';
 import { heightAt } from '../../sim/tactical/collision.ts';
-import { outpostAt, outpostPrefab } from '../../sim/world/outposts.ts';
+import { outpostAt, outpostPrefab, prefabRev } from '../../sim/world/outposts.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
 
 const R = RENDER.structures;
@@ -432,16 +432,20 @@ export function createStructureRenderer(): SubRenderer {
     }
     if (!here.params.isHome) {
       const o = state.tactical ? outpostAt(state, state.tactical.cell) : undefined;
-      const prefab = o ? outpostPrefab(here, o.tier) : null;
+      const prefab = o ? outpostPrefab(here, o.tier, o.facilities) : null;
       if (prefab) {
         const y0 = heightAt(here, prefab.site[0], prefab.site[1]);
         for (const b of prefab.boxes) {
           const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
           const y = heightAt(here, cx, cz);
-          const hex = b.look === 'cloth' ? R.look.cloth.body : b.look === 'crate' ? R.crate : b.look === 'flag' ? R.flag : b.look === 'steel' ? R.look.steel.body : R.look.wood.body;
+          const hex = b.look === 'cloth' ? R.look.cloth.body : b.look === 'crate' ? R.crate : b.look === 'flag' ? R.flag : b.look === 'steel' ? R.look.steel.body
+            : b.look === 'soil' ? R.look.soil.body : b.look === 'crop' ? R.look.soil.light : b.look === 'fire' ? R.fire : R.look.wood.body;
           if (b.look === 'flag') box(cx, y0 + 5, cz, b.x1 - b.x0, b.h, b.z1 - b.z0, hex);
           else box(cx, y, cz, b.x1 - b.x0, b.h, b.z1 - b.z0, hex);
           if (b.look === 'cloth') box(cx, y + b.h, cz, (b.x1 - b.x0) * 0.5, 0.5, b.z1 - b.z0 + 0.2, R.look.cloth.dark);
+          // G1: a hut's roof, a lookout's platform.
+          else if (b.look === 'wood' && b.h > 2.5 && b.h < 3) box(cx, y + b.h, cz, b.x1 - b.x0 + 0.4, 0.25, b.z1 - b.z0 + 0.4, R.look.wood.dark);
+          else if (b.look === 'wood' && b.h > 6) box(cx, y + b.h, cz, b.x1 - b.x0 + 0.8, 1, b.z1 - b.z0 + 0.8, R.look.wood.dark);
         }
       }
     }
@@ -454,7 +458,7 @@ export function createStructureRenderer(): SubRenderer {
   /** Everything that changes what is drawn, as one string. */
   const keyOf = (state: GameState, map: TacticalMap, home: { map: TacticalMap; off: [number, number] } | null): string => {
     const o = !map.params.isHome && state.tactical ? outpostAt(state, state.tactical.cell) : undefined;
-    const outpost = `o:${map.params.mapSeed}:${o ? `${o.id}:${o.tier}` : ''}`;
+    const outpost = `o:${map.params.mapSeed}:${o ? `${o.id}:${prefabRev(o)}` : ''}`;
     if (!map.params.isHome && !home) return outpost;
     let wear = 0;
     let progress = 0;

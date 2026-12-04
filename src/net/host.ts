@@ -36,6 +36,8 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
 export const GUEST_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>([
   'assignJob', 'hire', 'dismiss', 'buyFood', 'buySupply', 'sendExpedition', 'setPolicy', 'placeBlueprint',
   'cancelStructure', 'setStructurePriority', 'upgradeOutpost', 'assignGarrison', 'startResearch', 'setAllocation',
+  // G1: an outpost's orders (the sim checks that the guest stands in its cell)
+  'outpostRoles', 'outpostPriority', 'outpostHire',
   // MP2: run as the guest's own body (its pack, its weapons)
   'resupply', 'craft', 'rackStore', 'rackTake', 'peerFall',
 ]);

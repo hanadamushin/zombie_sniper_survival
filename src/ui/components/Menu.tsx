@@ -14,7 +14,7 @@ import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
-export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.layers', 'help.layers2', 'help.time', 'help.menu'];
+export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.menu'];
 
 type MenuTab = 'game' | 'settings' | 'help' | 'credits';
 
