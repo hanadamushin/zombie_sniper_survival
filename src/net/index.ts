@@ -101,6 +101,8 @@ export interface Net {
   guestFrame(state: GameState, realDt: number, input: InputFrame, consumed: () => void): number;
   /** Guest: route a command. Returns false when it should be applied locally (the guest's own view). */
   route(cmd: Command): boolean;
+  /** MP3, host: the host gave a command (the guests get the shared state's change soon). */
+  hostCommand(cmd: Command): void;
   /** Other players' bodies to draw this frame. */
   bodies(realDt: number): Body[];
   /** MP2, host: the guests' reports for the next sim step (undefined when not hosting). */
@@ -355,6 +357,9 @@ export function createNet(deps: NetDeps): Net {
       if (LOCAL_COMMANDS.has(cmd.type)) return false;
       guest.command(cmd);
       return true;
+    },
+    hostCommand(cmd) {
+      if (host && cmd.type !== 'setMode' && cmd.type !== 'markSeen') host.hostCommand();
     },
     peerFrames() {
       return host?.peerFrames();

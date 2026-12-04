@@ -33,6 +33,9 @@ export const KEYS = {
   pinEnemy: ['KeyH'],
   pinRally: ['KeyJ'],
   pinSupply: ['KeyK'],
+  // MP3: the proposal to move the party — O agree, N refuse (multiplayer only)
+  voteYes: ['KeyO'],
+  voteNo: ['KeyN'],
   // C1: companions — T follow / wait, Y go there (where the view points), U fire at will / hold fire.
   companionWait: ['KeyT'],
   companionGoto: ['KeyY'],

@@ -31,7 +31,16 @@ import type { CommandHandlers, SimContext, System } from './system.ts';
 import { tacticalSystem } from './tactical/index.ts';
 import { advanceTime, timeCommands } from './time.ts';
 import { worldSystem } from './world/index.ts';
-import { asPlayer, playerById } from './tactical/party.ts';
+import { asPlayer, memberName, playerById } from './tactical/party.ts';
+import { withActor } from './colony/stock.ts';
+
+/**
+ * MP3: commands about the whole party, run with the host's own body in `state.player` (the journey
+ * is the host's body's); their handlers read `cmd.pid` for who gave them.
+ */
+export const PARTY_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>(['travel', 'mpVote']);
+/** Commands of the host's network layer (nobody's doing). */
+const NET_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>(['mpSetup', 'mpPeer', 'peerShot', 'peerFall']);
 
 /** Time comes first only for its command handlers; its clock advance is phase 2 above. */
 const timeSystem: System = { id: 'time', commands: timeCommands };
@@ -106,12 +115,14 @@ export function createSim(options: SimOptions = {}): Sim {
   const applyQueued = (state: GameState, ctx: SimContext): void => {
     for (const cmd of queue.drain()) {
       const handler = handlers.get(cmd.type);
-      if (handler && cmd.pid !== undefined) {
+      // MP3: the log says who did it (the host's own commands: the host).
+      const who = state.mp && !NET_COMMANDS.has(cmd.type) ? memberName(state, cmd.pid ?? state.mp.host) || undefined : undefined;
+      if (handler && cmd.pid !== undefined && !PARTY_COMMANDS.has(cmd.type)) {
         // MP2: another player's command runs as that player (their pocket, their loadout, their events).
         const p = playerById(state, cmd.pid);
-        if (p) asPlayer(state, p, ctx, (c) => handler(state, cmd, c));
+        if (p) withActor(who, () => asPlayer(state, p, ctx, (c) => handler(state, cmd, c)));
       } else if (handler) {
-        handler(state, cmd, ctx);
+        withActor(who, () => handler(state, cmd, ctx));
       } else if (!warned.has(cmd.type)) {
         warned.add(cmd.type);
         warn(`[sim] command "${cmd.type}" has no handler yet (ignored)`);

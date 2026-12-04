@@ -81,6 +81,9 @@ export type Command = { pid?: number } & (
   | { type: 'peerShot'; weapon: string; origin: Vec3; dirs: Vec3[]; rewind: number }
   /** A guest's body fell and landed hard (pid; worked out on the guest, which walks it). */
   | { type: 'peerFall'; amount: number }
+  // --- multiplayer (MP3) ---
+  /** Agree to (yes) or refuse (no) the open proposal `id` to move the party; the proposer's no withdraws it. */
+  | { type: 'mpVote'; id: number; yes: boolean }
 );
 
 export type CommandType = Command['type'];

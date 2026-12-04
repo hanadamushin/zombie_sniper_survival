@@ -147,6 +147,7 @@ export interface GameState {
   world: WorldState;
   player: PlayerState;
   players?: Record<string, PlayerState>;   // MP2: マルチのホストだけ。部屋の id → 他のプレイヤーの体（自分は常に player）。一人用では無い
+  mp?: MpState;   // MP3: マルチのときだけ。部屋の参加者・速度の選択・移動の提案（§11 MP3）。一人用では無い
   tactical: TacticalState | null;     // 現在いるセルの作戦区域（保存時は差分のみ）
   colony: ColonyState;
   build: BuildState;                  // 本拠の建築物
@@ -373,6 +374,7 @@ G1 が追加: コマンド `outpostRoles{id, roles}`・`outpostPriority{id, orde
 08 が追加: コマンド `markSeen{key}`（time システムが担当。`state.flags['seen.<key>'] = true`、キーは英数字と `._-` の 32 文字まで）。イベントの追加はなし。
 07 が追加: コマンド `dismissEnding`、`startResearch` / `setAllocation` を実装（research システム）。イベント `techCompleted{id}`, `eraAdvanced{era}`, `victory{tech}` を発火。`candidateFound.by` に `'radio'`。拒否理由 `unknownTech` / `techDone` / `techLocked` / `techEra` / `techPrereq` / `badAllocation` / `popCap`、`assignJob` の `locked`。
 C1 が追加: コマンド `companion{survivor, on}`・`companionWeapon{survivor, issued?, rack?}`（colony）、`companionOrder{order: 'follow'|'wait'|'toggleWait'|'goto'|'fire'|'hold'|'toggleFire', survivor?, at?}`（tactical）。イベント `companionShot{survivor, pos, dir, weapon}`・`companionHurt{survivor, hp, infected}`・`companionChanged{survivor, on}`・`companionOrdered{order}`。拒否理由 `hostOnly` / `already` / `outNow` / `notFit` / `partyFull` / `noCompanions` / `noPoint` / `unknownWeapon` / `unknownSurvivor`。`Bullet.companion?`、死因 `bitten`。
+MP3 が追加: コマンド `mpVote{id, yes}`（world。`travel` と同じく差し替えずに実行: `sim/index.ts` の `PARTY_COMMANDS`）。マルチでは `travel` が提案になり、`setSpeed` は投票になる（`pid` で誰の票か）。イベント `proposalMade{id, kind: 'travel'|'boat', by, to}`・`proposalEnded{id, outcome: 'agreed'|'refused'|'withdrawn'|'void', by}`、`colonyLog.who?`。断る理由 `proposalOpen` / `noProposal` / `notInRoom` / `alreadyTravelling` / `noBoat`
 `dayStarted` は 00:00 に、同じ tick の `hourStarted{hour:0}` より先に発火する。
 
 イベントは tick 中にバッファされ、tick 末に購読者へ配信（`sim.events.on(type, fn)` / `onAny`）。sim 内システムが他システムのイベントを見る場合は「次の tick で処理」と決め、`ctx.prevEvents`（直前の tick で出たイベント）を読む。
@@ -485,7 +487,7 @@ C1 が追加: コマンド `companion{survivor, on}`・`companionWeapon{survivor
 - Playwright（`npm run e2e`、`e2e/`）: 起動 → 新規ゲーム → 速度・モード切替 → セーブ → リロードして続きから → エラーなし。射撃実装後に「1発撃つ」を足す
 - `npm run check` = 型検査 + lint + vitest。**各セッションは終了前に必ず通す**
 
-## 11. マルチプレイ（MP1: 通信の土台と部屋、MP2: 同じ区域で戦う）
+## 11. マルチプレイ（MP1: 通信の土台と部屋、MP2: 同じ区域で戦う、MP3: 一緒に移動・合意・共同体）
 
 一人用とは別のモード。一人用の道筋は変えず、マルチのときだけ `src/net/` の層が入る（`main.ts` の `dispatch` と `runFrame` の分岐、`net.active()` が偽なら一人用と同じ）。
 
@@ -504,7 +506,7 @@ C1 が追加: コマンド `companion{survivor, on}`・`companionWeapon{survivor
 - **ホスト**（`src/net/host.ts`）: sim は一人用のまま。毎フレームの sim の後に、15Hz でスナップショット（`snapshot.ts`）を全員へ。参加者が入った・区域が変わったときは **キーフレーム**（`GameState` から動くもの＝ゾンビ・死体・弾を除いた全体、gzip、60KB ごとに分割、`sync.ts`）と、続けて全部入りのスナップショット。2 秒ごと（参加者のコマンドの直後は 0.2 秒後）に **meta**（共同体・拠点・研究・戦略地図の小さな値。セルの配列は日付が変わったとき・区域が変わったとき・60 秒ごと）
 - **スナップショット**: 時刻、ホストの区域（セル・マップのシード）、全プレイヤーの姿勢、ゾンビ（前回から量子化した値が変わったものだけ 17 バイト／体。プレイヤーから 200m より遠く追跡中でないものは 2 回に 1 回）、消えた id、死体、本拠の生存者の位置、飛んでいる弾すべて、見せる・聞かせるイベント（`FORWARDED_EVENTS`。撃った本人の反動・画面の揺れは送らない。ホストの `zombieKilled.by` は `-ホストid` に変える）
 - **参加者**（`src/net/guest.ts`）: 世界を計算しない。キーフレームから **鏡の `GameState`** を作り、`main.start` に渡すので描画・UI は一人用と同じものがそのまま動く。地形・建物は同じシードと区域データから手元で生成（送らない）。スナップショットの値は「ホストの時計で今から 150ms 前（`NET.interpDelayMs`）」の位置に補間して鏡に書く（ホストの時計との差は、届いた中でいちばん速かったスナップショットで見積もる）。自分の体は `updatePlayer` で手元の地図の上を歩き、20Hz で姿勢と `InputFrame` をホストへ
-- **コマンドの行き先**: 参加者の `setMode` / `markSeen` は手元、共同体の操作（`GUEST_COMMANDS`）はホストへ送ってホストの sim が実行、移動・補給・速度など本人や全員にかかわるものは MP1 では断る（トースト）。マルチでは誰の `setSpeed` も断る（全員一致の仕組みは MP3）。ホストがメニューを開いても世界は止まらない
+- **コマンドの行き先**: 参加者の `setMode` / `markSeen` は手元、共同体の操作（`GUEST_COMMANDS`）はホストへ送ってホストの sim が実行、移動・補給・速度など本人や全員にかかわるものは MP1 では断る（トースト）。MP3 から `travel`（提案）・`mpVote`・`setSpeed`（投票）もホストへ送る。参加者が断られるのは `foundOutpost`・`dismissEnding` だけ。ホストがメニューを開いても世界は止まらない
 - **セーブ**: マルチでは一人用のセーブ（オート含む）に一切書かない（MP4 が別のスロットを作る）
 - **描画**: 他のプレイヤーは `render/tactical/peers.ts`（人の形の箱＋名前の札。2＋札の数のドローコール、一人用では 0）
 - **MP2 の戦闘**（下の節）が入ってから、上の「参加者は見学」「`zombieKilled.by` を `-ホストid` に」は置き換わった
@@ -537,4 +539,21 @@ C1 が追加: コマンド `companion{survivor, on}`・`companionWeapon{survivor
 - **ピン**（`BIN.pin`）: G ここ／H 敵／J 集合／K 物資。戦術画面では視線の先の地面、戦略地図ではカーソルの下（無ければ選んだ）セル。1 人 1 本、90 秒で消える。sim の状態ではない（通信の層が持つ）
 - **同行者（C1）**: ホストだけが連れられ、部屋全体で 4 人。スナップショットに `companions`（ホストの区域の同行者全員、毎回）を載せ、参加者は補間して鏡の `Survivor.party.pos` と `setCompanionMirror` に書く（描画・HUD は一人用と同じ `companionPoses`）
 - **描画**: `render/tactical/peers.ts` が他のプレイヤーを人の形（脚・胴・腕・頭＋武器の種類ごとの長さの銃）で描き、倒れた人と `remains` は横たわる（所持品があれば荷物）。他人の銃声と閃光は `peerShot`（`render/tactical/effects.ts`、`audio`）。地面のピンは `render/tactical/pins.ts`（光の柱＋札）、地図のピンは `MapCanvas` の `pin` 印
+
+### MP3: 一緒に移動・早送りの合意・共同体
+
+```
+ 誰かの travel / 船着き場の E        全員の mpVote（O / N・画面のボタン）          全員が同意
+ ─────────────────────────▶ MpState.proposal ──────────────────────────────▶ startTravel / takeBoat
+   （ホストの sim。参加者のも pid つき）  yes: [提案者, ...]   一人でも反対 → 取りやめ        （ホストの体で、差し替えずに）
+```
+
+- **状態**: `GameState.mp?: MpState`（マルチのときだけ。ホストの sim が持ち、参加者の鏡には meta で届く）。`host`（ホストの部屋の id）、`members`（id → 名前と留守 `away`。`mpSetup` / `mpPeer` が作る）、`speeds`（id → 選んだ速度）、`proposal`（開いている提案 1 つか null）、`nextProposal`。一人用では無い（`undefined`）ので、どの道筋も今までどおり。sim の中のマルチの判定は、体を扱う所は `state.players`、部屋の決まり（投票・提案・誰が）は `state.mp`（`sim/tactical/party.ts` の `inRoom` / `presentIds` / `partySize` / `memberName`）
+- **速度**（`sim/time.ts`）: `setSpeed` はマルチでは `voteSpeed`（`cmd.pid` の人、無ければホスト本人）。`agreedSpeed` = 留守でない全員の選択が同じならそれ、違えば 1。`applyAgreedSpeed` が `time.speed` に書く（`mpPeer` の出入りでも）。ホストの画面の速度ボタンは自分の選択（`chosenSpeed`）、時計は `time.speed`。ホストのフレームはいままでどおり `time.speed` で回り、参加者の手元の体は鏡の `time.speed` で歩く。戦術層での選択は x3 まで（ホストは `setSpeed` / `setMode` の処理、参加者は `main.ts dispatch` で）
+- **提案**（`sim/world/proposals.ts`。`travelPlan` / `startTravel` もここへ移した）: `proposeTravel`（経路を確かめてから。海を渡るか `sea`、所要分 `minutes`）・`proposeBoat`（`stash.ts` の `boatWay`）・`voteProposal`・`settleProposal`。全員そろうと、ホストの体（`state.player`）が先頭で `startTravel` か `takeBoat(c, way, party(state))`。だから `travel` / `mpVote` は `pid` があっても `state.player` を差し替えない（`PARTY_COMMANDS`）。船着き場の E は参加者の分が `asPlayer` の中で来るので、そこで立てた提案は次の world ステップの `settleProposal` がまとめる
+- **端越え**（`sim/tactical/peers.ts`）: 参加者の画面は自分の体で開いた端を越えて歩ける（`guest.ts` の位置の制限を外した）。ホストの `syncPeers` は報告を `[-crossOver, S + crossOver]` まで受け、`partyCross` が区域の外に出た参加者を `withPlayer` で差し替えて `walkAcross` を走らせ、越えたらその人の隣の区域をいまの区域にして `crossedTogether`（`gatherBeside` で全員をその人の横へ、`warp` を上げる、日誌）。ホスト自身が越えたときも同じ `crossedTogether`
+- **誰がしたか**: `sim/index.ts` の `applyQueued` が、マルチならコマンドのハンドラを `withActor(名前)`（`colony/stock.ts`）で包む。その間の `logEntry` は `LogEntry.who` と `colonyLog.who` に名前を書く。提案そのものの行は `withActor(undefined)`（文に名前が入っている）。E（`interactStep`）も押した人の名前で。建築・取り壊し・研究の開始の行は `logMp`（マルチのときだけ、同じ人の続けての配置は 1 行の `n` に数える）
+- **雇用 ×2**: `survivors.ts` の `hireCostMul(state)`（`state.mp` があれば `BALANCE.multiplayer.hireCostMul`）を `signingFee`・`askedWage`・`economy.ts` の `wageDue` に掛ける。候補者の表示も `askedWage`
+- **通信**: `GUEST_COMMANDS` に `travel`・`mpVote`・`setSpeed`。ホストは毎フレーム `JSON.stringify(state.mp)` を前と比べ、変わったら meta をすぐ送る（`metaSoon`）。ホスト自身のコマンドの後も（`net.hostCommand`）。`proposalMade` / `proposalEnded` は `FORWARDED_EVENTS`（音）
+- **UI**: `ui/components/Multiplayer.tsx` の `MpProposal`（どの層でも上部中央。同意した人に ✓、O / N のボタン）と `MpSpeedVotes`（上部の速度の横に全員の選択）。戦略地図の移動ボタンは「移動を提案する」。キーは O 同意・N 反対（`input/bindings.ts`）
 

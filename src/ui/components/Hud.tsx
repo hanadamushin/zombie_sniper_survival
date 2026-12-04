@@ -11,6 +11,8 @@ import { formatDuration } from '../world/info.ts';
 import { settings } from '../../settings.ts';
 import { NoticeHistory, WarningList } from './common.tsx';
 import { warnings } from '../warnings.ts';
+import { chosenSpeed } from '../../sim/time.ts';
+import { MpSpeedVotes } from './Multiplayer.tsx';
 
 const MODES: readonly Mode[] = ['tactical', 'command', 'world'];
 
@@ -46,6 +48,8 @@ function RaidAlert({ state }: { state: GameState }) {
 export function Hud({ state, fps, drawCalls, actions }: { state: GameState; fps: number; drawCalls: number; actions: UiActions }) {
   const { day, minute, speed } = state.time;
   const [pop, setPop] = useState<'warn' | 'notes' | null>(null);
+  // MP3: in a room the buttons are this player's own choice; the clock (hud-speed) runs at the agreed one.
+  const mine = chosenSpeed(state);
   const setSpeed = (s: Speed) => (s === 0 ? actions.togglePause() : actions.dispatch({ type: 'setSpeed', speed: s }));
   const hour = minute / 60;
   const problems = warnings(state);
@@ -63,14 +67,16 @@ export function Hud({ state, fps, drawCalls, actions }: { state: GameState; fps:
           {BALANCE.time.speeds.map((s) => (
             <button
               key={s}
-              class={s === speed ? 'chip active' : 'chip'}
+              class={s === mine ? 'chip active' : 'chip'}
+              data-testid={`hud-speed-${s}`}
               title={s === 0 ? t('hud.speed.pause') : t('hud.speed.set', { n: s })}
               onClick={() => setSpeed(s)}
             >
               {s === 0 ? '❚❚' : `x${s}`}
             </button>
           ))}
-          <span class="speed" data-testid="hud-speed">{speed === 0 ? t('hud.paused') : `x${speed}`}</span>
+          <span class="speed" data-testid="hud-speed" data-speed={speed}>{speed === 0 ? t('hud.paused') : `x${speed}`}</span>
+          {state.mp && <MpSpeedVotes state={state} />}
         </div>
 
         <div class="hud-group" role="group" aria-label={t('mode.label')}>

@@ -333,6 +333,7 @@ export class GuestSession {
     if (s.build) m.build = s.build;
     if (s.research) m.research = s.research;
     if (s.world) m.world = p.cells ? s.world : { ...s.world, cells: m.world.cells };
+    if (s.mp) m.mp = s.mp; // MP3: speeds, proposals, who is here
     if (s.flags) {
       const seen = Object.entries(m.flags).filter(([k]) => k.startsWith('seen.'));
       m.flags = { ...s.flags };
@@ -457,16 +458,17 @@ export class GuestSession {
     this.latch.knife ||= input.knife;
     this.latch.interact ||= input.interact;
     if (map && m.mode === 'tactical' && !m.world.travel) {
-      this.acc = Math.min(this.acc + realDt, FIXED * 8);
+      // MP3: the body keeps the room's pace (x3 when everyone chose it; still when everyone paused).
+      const pace = m.time.speed;
+      this.acc = Math.min(this.acc + realDt * pace, FIXED * 8 * Math.max(1, pace));
       let first = true;
       while (this.acc >= FIXED) {
         this.acc -= FIXED;
         const dead = me.aim.deadT > 0 || me.hp <= 0;
         const step = dead ? NO_CONTROLS : first ? input : continuationFrame(input);
+        // MP3: over an open edge as in single-player (updatePlayer keeps the shut ones): the host's sim
+        // then takes the whole party into the next cell (sim/tactical/peers.ts partyCross).
         updatePlayer(me, map, step, FIXED, lookScale(me), weaponDef(me.weapon.id).moveMul);
-        const p = me.pos;
-        p[0] = Math.max(1, Math.min(map.size - 1, p[0]));
-        p[2] = Math.max(1, Math.min(map.size - 1, p[2]));
         if (!dead) {
           const fall = fallDamage(me, map);
           if (fall > 0) this.command({ type: 'peerFall', amount: fall });

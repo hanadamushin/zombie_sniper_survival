@@ -10,6 +10,7 @@ import { INPUT } from '../data/input.ts';
 import { TACTICAL } from '../data/tactical.ts';
 import { actionForCode, COMPANION_KEYS, PIN_KEYS, SPEED_KEYS, WEAPON_KEYS, type Action } from './bindings.ts';
 import { settings } from '../settings.ts';
+import { chosenSpeed } from '../sim/time.ts';
 
 export interface InputDeps {
   canvas: HTMLCanvasElement;
@@ -113,9 +114,11 @@ export function createInput(deps: InputDeps): Input {
   const togglePause = (): void => {
     const state = getState();
     if (!state) return;
-    if (state.time.speed === 0) dispatch({ type: 'setSpeed', speed: resumeSpeed });
+    // MP3: in a multiplayer game this player's own choice is toggled (the clock follows the room).
+    const mine = chosenSpeed(state);
+    if (mine === 0) dispatch({ type: 'setSpeed', speed: resumeSpeed });
     else {
-      resumeSpeed = state.time.speed;
+      resumeSpeed = mine;
       dispatch({ type: 'setSpeed', speed: 0 });
     }
   };
@@ -142,6 +145,11 @@ export function createInput(deps: InputDeps): Input {
       case 'speed1':
       case 'speed2':
       case 'speed3': dispatch({ type: 'setSpeed', speed: SPEED_KEYS[action] }); return;
+      // MP3: agree to / refuse the proposal to move the party (any layer; the proposer's N withdraws it).
+      case 'voteYes':
+      case 'voteNo':
+        if (state.mp?.proposal) dispatch({ type: 'mpVote', id: state.mp.proposal.id, yes: action === 'voteYes' });
+        return;
       default: break;
     }
     if (state.mode !== 'tactical') return;

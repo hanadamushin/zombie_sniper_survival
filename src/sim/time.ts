@@ -2,9 +2,10 @@
 // setSpeed / setMode commands.
 
 import { hourOf } from '../core/time.ts';
-import type { GameState } from '../core/types.ts';
+import type { GameState, Speed } from '../core/types.ts';
 import { BALANCE } from '../data/balance.ts';
 import type { CommandHandlers, SimContext } from './system.ts';
+import { presentIds } from './tactical/party.ts';
 
 const T = BALANCE.time;
 
@@ -59,8 +60,14 @@ export const timeCommands: CommandHandlers = {
       ctx.emit({ type: 'commandRejected', command: cmd.type, reason: 'invalidSpeed' });
       return;
     }
-    // x10 is reserved for the command / world layers.
-    const speed = state.mode === 'tactical' && cmd.speed > T.maxTacticalSpeed ? T.maxTacticalSpeed : cmd.speed;
+    // x10 is reserved for the command / world layers. (MP3: a guest's view is its own; its page
+    // asks for at most x3 while it is in the field.)
+    const speed = state.mode === 'tactical' && cmd.pid === undefined && cmd.speed > T.maxTacticalSpeed ? T.maxTacticalSpeed : cmd.speed;
+    if (state.mp) {
+      // MP3: a vote; the clock follows only when everyone asks for the same speed.
+      voteSpeed(state, ctx, state.player.id ?? state.mp.host, speed);
+      return;
+    }
     if (speed === state.time.speed) return;
     state.time.speed = speed;
     ctx.emit({ type: 'speedChanged', speed });
@@ -76,9 +83,57 @@ export const timeCommands: CommandHandlers = {
     const prev = state.mode;
     state.mode = cmd.mode;
     ctx.emit({ type: 'modeChanged', mode: cmd.mode, prev });
+    if (state.mp) {
+      // MP3: the host's own vote comes down to x3 in the field (the clock follows the votes).
+      const own = String(state.player.id ?? state.mp.host);
+      if (cmd.mode === 'tactical' && (state.mp.speeds[own] ?? 1) > T.maxTacticalSpeed) voteSpeed(state, ctx, Number(own), T.maxTacticalSpeed);
+      return;
+    }
     if (cmd.mode === 'tactical' && state.time.speed > T.maxTacticalSpeed) {
       state.time.speed = T.maxTacticalSpeed;
       ctx.emit({ type: 'speedChanged', speed: state.time.speed });
     }
   },
 };
+
+// ---------------------------------------------------------------------------------------------
+// MP3: speed by agreement
+// ---------------------------------------------------------------------------------------------
+
+/** The speed this player asked for (multiplayer), or the clock's speed (single-player). */
+export function chosenSpeed(state: GameState): Speed {
+  const mp = state.mp;
+  if (!mp) return state.time.speed;
+  return mp.speeds[String(state.player.id ?? mp.host)] ?? 1;
+}
+
+/**
+ * The speed the room runs at: what everyone present asked for when they all asked the same
+ * (pausing included), otherwise x1.
+ */
+export function agreedSpeed(state: GameState): Speed {
+  const mp = state.mp;
+  if (!mp) return state.time.speed;
+  const ids = presentIds(state);
+  if (ids.length === 0) return 1;
+  const first = mp.speeds[String(ids[0])] ?? 1;
+  for (const id of ids) if ((mp.speeds[String(id)] ?? 1) !== first) return 1;
+  return first;
+}
+
+/** Set the clock to the agreed speed (after a vote, or when someone joins or leaves). */
+export function applyAgreedSpeed(state: GameState, ctx: Pick<SimContext, 'emit'>): void {
+  if (!state.mp) return;
+  const speed = agreedSpeed(state);
+  if (speed === state.time.speed) return;
+  state.time.speed = speed;
+  ctx.emit({ type: 'speedChanged', speed });
+}
+
+/** Record player `id`'s choice and follow the agreement. */
+export function voteSpeed(state: GameState, ctx: Pick<SimContext, 'emit'>, id: number, speed: Speed): void {
+  const mp = state.mp;
+  if (!mp) return;
+  mp.speeds[String(id)] = speed;
+  applyAgreedSpeed(state, ctx);
+}

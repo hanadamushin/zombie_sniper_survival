@@ -30,12 +30,21 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
   'peerShot', 'mateDown', 'mateBack', 'colonyLog', 'gunshotHeard',
   // C1: the host's companions are seen and heard by everyone
   'companionShot', 'companionHurt', 'companionChanged',
+  // MP3: proposals to move the party
+  'proposalMade', 'proposalEnded',
 ]);
 
-/** Commands a guest may give the shared colony (MP1). Travel and speed wait for MP3's agreement rules. */
+/**
+ * Commands a guest may give (MP1): the shared colony, run as that guest. MP3: everyone may run the
+ * colony, the base, research, expeditions and the pedlar (same stores; applied in the order they
+ * reach the host — the second of two clashing ones is refused, a later setting replaces an earlier).
+ * Travel becomes a proposal to everyone, speed a vote (sim/world/proposals.ts, sim/time.ts).
+ */
 export const GUEST_COMMANDS: ReadonlySet<CommandType> = new Set<CommandType>([
   'assignJob', 'hire', 'dismiss', 'buyFood', 'buySupply', 'sendExpedition', 'setPolicy', 'placeBlueprint',
   'cancelStructure', 'setStructurePriority', 'upgradeOutpost', 'assignGarrison', 'startResearch', 'setAllocation',
+  // MP3: the party's journeys and the clock, by agreement
+  'travel', 'mpVote', 'setSpeed',
   // G1: an outpost's orders (the sim checks that the guest stands in its cell)
   'outpostRoles', 'outpostPriority', 'outpostHire',
   // MP2: run as the guest's own body (its pack, its weapons)
@@ -118,6 +127,7 @@ export class HostSession {
   private off: () => void;
   private state: GameState | null = null;
   private remainsSig = '';
+  private mpSig = '';
   /** Pins of everyone (shown by the UI and the renderers; MP2). */
   readonly pins: PinMsg[] = [];
   /** Bytes of the last messages of each kind (stats, e2e). */
@@ -232,6 +242,11 @@ export class HostSession {
       out[String(p.id)] = f;
     }
     return out;
+  }
+
+  /** MP3: the host's own command for the shared state: the guests see its result soon (not at the next 2 s). */
+  hostCommand(): void {
+    this.metaSoon = Math.min(this.metaSoon, performance.now() + NET.metaAfterCommandMs);
   }
 
   /** A pin of the host's own (sent to everyone). */
@@ -379,6 +394,12 @@ export class HostSession {
     const rs = (state.tactical?.remains ?? []).map((r) => `${r.id}:${Object.values(r.inv).reduce((a, n) => a + (n ?? 0), 0)}`).join(',');
     if (rs !== this.remainsSig) {
       this.remainsSig = rs;
+      this.metaSoon = Math.min(this.metaSoon, now + NET.metaAfterCommandMs);
+    }
+    // MP3: a proposal, a vote or a speed choice reaches everyone at once (whoever made it).
+    const ms = state.mp ? JSON.stringify(state.mp) : '';
+    if (ms !== this.mpSig) {
+      this.mpSig = ms;
       this.metaSoon = Math.min(this.metaSoon, now + NET.metaAfterCommandMs);
     }
     const t = state.tactical;

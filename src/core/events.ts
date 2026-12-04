@@ -67,7 +67,8 @@ export type GameEvent = { pid?: number } & (
   | { type: 'resupplied'; ammo: number }
   | { type: 'foodBought'; amount: number; cost: number; source: string }
   /** MP2: `params` of the entry (a guest gets the event before the colony's log reaches it). */
-  | { type: 'colonyLog'; kind: string; text: string; params?: Record<string, string | number> }
+  /** MP3: `who` — the player whose command did it (multiplayer). */
+  | { type: 'colonyLog'; kind: string; text: string; params?: Record<string, string | number>; who?: string }
   // --- research / progression (07) ---
   | { type: 'techCompleted'; id: string }
   | { type: 'eraAdvanced'; era: 0 | 1 | 2 | 3 }
@@ -121,6 +122,11 @@ export type GameEvent = { pid?: number } & (
   | { type: 'companionChanged'; survivor: EntityId; on: boolean }
   /** An order was given to the companions (the toggles resolved: what they do now). */
   | { type: 'companionOrdered'; order: 'follow' | 'wait' | 'goto' | 'fire' | 'hold' }
+  // --- multiplayer (MP3) ---
+  /** A player proposed to move the party (`by`: room id): everyone is asked. */
+  | { type: 'proposalMade'; id: number; kind: 'travel' | 'boat'; by: number; to: CellId }
+  /** The proposal is over: everyone agreed (the party sets out), someone refused, the proposer withdrew it, or it no longer applies. */
+  | { type: 'proposalEnded'; id: number; outcome: 'agreed' | 'refused' | 'withdrawn' | 'void'; by: number | null }
 );
 
 /**

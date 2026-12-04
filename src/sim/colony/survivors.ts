@@ -2,6 +2,7 @@
 
 import { chance, randInt, stream, type RngState } from '../../core/rng.ts';
 import { allocId, type CellId, type GameState, type Land, type Survivor } from '../../core/types.ts';
+import { BALANCE } from '../../data/balance.ts';
 import { COLONY } from '../../data/colony.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import { FAMILY_NAMES, GIVEN_NAMES } from '../../data/names.ts';
@@ -41,10 +42,20 @@ export function wageOf(sum: number, trait: string): number {
   return Math.max(S.wageMin, Math.round(steps * S.wageStep * 100) / 100);
 }
 
-/** Signing fee in whole ears (spec §4.1). */
+/** MP3: signing fees and wages are this many times dearer in a multiplayer game (1 alone). */
+export function hireCostMul(state: GameState | undefined): number {
+  return state?.mp ? BALANCE.multiplayer.hireCostMul : 1;
+}
+
+/** Signing fee in whole ears (spec §4.1). MP3: x2 in a multiplayer game (base and outposts alike). */
 export function signingFee(s: Survivor, state?: GameState): number {
   const fee = Math.max(1, Math.round(s.wage * S.feeDays));
-  return state ? Math.max(1, Math.round(getMod(state, 'hire.fee', fee))) : fee; // recruiting (C2)
+  return state ? Math.max(1, Math.round(getMod(state, 'hire.fee', fee) * hireCostMul(state))) : fee; // recruiting (C2)
+}
+
+/** The daily wage a candidate asks for here (MP3: x2 in a multiplayer game). */
+export function askedWage(state: GameState, s: Survivor): number {
+  return Math.round(s.wage * hireCostMul(state) * 100) / 100;
 }
 
 /** People the colony can hold: a few dozen until there is an administration (C5); beds still decide who sleeps well. */
@@ -200,7 +211,7 @@ export function hire(c: ColonyCtx, candidateId: number): string | null {
   s.pos = arrivalPos(c.state);
   s.task = null;
   colony.survivors.push(s);
-  logEntry(c, 'people', 'log.hired', { name: s.name, fee, wage: s.wage, trait: s.trait });
+  logEntry(c, 'people', 'log.hired', { name: s.name, fee, wage: askedWage(c.state, s), trait: s.trait });
   c.emit({ type: 'survivorHired', id: s.id });
   return null;
 }

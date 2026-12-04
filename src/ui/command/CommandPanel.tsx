@@ -16,7 +16,7 @@ import { LOADOUT } from '../../data/weapons.ts';
 import { techUnlocked } from '../../sim/build/structures.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
 import { playerAtHome } from '../../sim/colony/morale.ts';
-import { homePopulation, isFit, isHome, populationCap, signingFee } from '../../sim/colony/survivors.ts';
+import { askedWage, homePopulation, isFit, isHome, populationCap, signingFee } from '../../sim/colony/survivors.ts';
 import { cannotJoin, isCompanion, issuedWeapons } from '../../sim/colony/companions.ts';
 import { roundsHeld } from '../../sim/colony/pack.ts';
 import { companionGun, companionsOf } from '../../sim/tactical/companions.ts';
@@ -239,7 +239,7 @@ function Hire({ state, actions, grid }: Props) {
             <b>{s.name}</b> <Trait s={s} />
           </div>
           {showStats ? <Stats s={s} /> : <span class="stats" data-testid="stats-hidden">{t('cmd.statsHidden')}</span>}
-          <span class="wage">{t('cmd.wage', { n: s.wage })}</span>
+          <span class="wage">{t('cmd.wage', { n: askedWage(state, s) })}</span>
           <span class="status">
             {grid && s.fromCell !== undefined ? t('cmd.from', { place: cellName(grid, s.fromCell) }) : ''}{' '}
             {t('cmd.waits', { n: Math.max(0, (s.waitsUntilDay ?? state.time.day) - state.time.day) })}

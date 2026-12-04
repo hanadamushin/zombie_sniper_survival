@@ -410,6 +410,8 @@ export const BALANCE = {
     playerCarry: { wood: 100, metal: 100, cement: 100, parts: 100, fuel: 100, medicine: 20 } as Partial<Record<'wood' | 'metal' | 'cement' | 'parts' | 'medicine' | 'fuel', number>>,
     /** Game minutes the boat takes between the Nagasaki shore and the island. */
     boatMinutes: 60,
+    /** MP3: the party is put down this far (m) one behind the other, inland of the landing. */
+    partyGap: 1.2,
     /** Zombies on the island when the player lands (a few: it was empty before the fall). */
     zombies: 8,
     /** Reach of E at a landing (m). */
@@ -432,6 +434,9 @@ export const BALANCE = {
     retarget: 0.6,
     /** Fixed steps of zombie positions kept for the rewind of another player's shots (= 0.53 s at x1). */
     historySteps: 32,
+    // --- MP3 (docs/02_systems_spec.md §11 MP3) ---
+    /** Signing fees and wages in a multiplayer game (the client's rule: more players gather ears faster). The pedlar and the village keep their prices. */
+    hireCostMul: 2,
   },
 } as const;
 

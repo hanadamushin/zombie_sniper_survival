@@ -2,11 +2,14 @@
 // shown over a game in a room. Text in i18n/ja.ts ('mp.*').
 
 import { useEffect, useState } from 'preact/hooks';
-import type { Difficulty, Mode } from '../../core/types.ts';
+import type { Command } from '../../core/commands.ts';
+import type { Difficulty, GameState, Mode, StaticGrid } from '../../core/types.ts';
 import type { NetView } from '../../net/index.ts';
 import { MAX_MEMBERS } from '../../net/protocol.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
 import type { MpActions } from '../store.ts';
+import { memberName, presentIds } from '../../sim/tactical/party.ts';
+import { cellName, formatDuration } from '../world/info.ts';
 
 const endKey = (reason: NetView['ended']): TextKey =>
   reason === 'host-left' ? 'mp.end.hostLeft' : reason === 'host-lost' ? 'mp.end.hostLost' : reason === 'full' ? 'mp.end.full' : reason === 'not-found' ? 'mp.end.notFound' : 'mp.end.network';
@@ -154,5 +157,70 @@ export function MpStatus({ net, actions, mode }: { net: NetView; actions: MpActi
         </div>
       )}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// MP3: the party's proposal to move, and who asked for which speed
+// ---------------------------------------------------------------------------------------------
+
+/** This player's room id in the game state (the host's own when alone). */
+const selfOf = (state: GameState): number => state.player.id ?? state.mp?.host ?? 0;
+
+/**
+ * A proposal to move the party (strategic map, sea, boat): what, who has agreed, and O / N. Shown in
+ * every layer until everyone has agreed or someone refused.
+ */
+export function MpProposal({ state, grid, dispatch }: { state: GameState; grid: StaticGrid | null; dispatch(cmd: Command): void }) {
+  const p = state.mp?.proposal;
+  if (!p) return null;
+  const me = selfOf(state);
+  const mine = p.by === me;
+  const agreed = p.yes.includes(me);
+  const ids = presentIds(state);
+  const by = memberName(state, p.by);
+  const place = grid ? cellName(grid, p.to) : '';
+  const text =
+    p.kind === 'boat'
+      ? t(p.boat === 'over' ? 'mp.proposal.boatOver' : 'mp.proposal.boatBack', { name: by })
+      : t(p.sea ? 'mp.proposal.sea' : p.fast ? 'mp.proposal.fast' : 'mp.proposal.travel', { name: by, place, time: formatDuration(p.minutes) });
+  const vote = (yes: boolean): void => dispatch({ type: 'mpVote', id: p.id, yes });
+  return (
+    <div class="mp-proposal" data-testid="mp-proposal" data-id={p.id} data-kind={p.kind} data-to={p.to}>
+      <p class="mp-proposal-text">{text}</p>
+      <ul class="mp-proposal-votes">
+        {ids.map((id) => (
+          <li key={id} data-testid="mp-vote" data-id={id} data-yes={p.yes.includes(id)} class={p.yes.includes(id) ? 'yes' : ''}>
+            {p.yes.includes(id) ? '✓' : '…'} {memberName(state, id)}{id === me ? t('mp.you') : ''}
+          </li>
+        ))}
+      </ul>
+      <div class="mp-proposal-actions">
+        {!agreed && <button class="primary" data-testid="mp-vote-yes" onClick={() => vote(true)}>{t('mp.proposal.yes')}</button>}
+        <button data-testid="mp-vote-no" onClick={() => vote(false)}>{t(mine ? 'mp.proposal.withdraw' : 'mp.proposal.no')}</button>
+        {agreed && <span class="note">{t(mine ? 'mp.proposal.waitingMine' : 'mp.proposal.waiting')}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Who asked for which speed (top bar). The clock runs at the speed everyone chose, otherwise x1. */
+export function MpSpeedVotes({ state }: { state: GameState }) {
+  const mp = state.mp;
+  if (!mp) return null;
+  const me = selfOf(state);
+  const ids = presentIds(state);
+  const agreed = ids.every((id) => (mp.speeds[String(id)] ?? 1) === (mp.speeds[String(ids[0])] ?? 1));
+  return (
+    <span class="mp-speed-votes" data-testid="mp-speed-votes" data-agreed={agreed} title={t('mp.speed.rule')}>
+      {ids.map((id) => {
+        const s = mp.speeds[String(id)] ?? 1;
+        return (
+          <span key={id} class={id === me ? 'mp-speed-vote me' : 'mp-speed-vote'} data-testid="mp-speed-vote" data-id={id} data-speed={s}>
+            {memberName(state, id)} {s === 0 ? '❚❚' : `x${s}`}
+          </span>
+        );
+      })}
+    </span>
   );
 }

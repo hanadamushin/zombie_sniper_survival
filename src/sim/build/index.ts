@@ -13,7 +13,7 @@
 // (scheduling, waves, the battle in numbers when the player is away), defense.ts (defenders).
 import { toAbsMinutes } from '../../core/time.ts';
 import type { GameState } from '../../core/types.ts';
-import { ctxNow, moveStock } from '../colony/stock.ts';
+import { ctxNow, logMp, moveStock } from '../colony/stock.ts';
 import type { SimContext, System } from '../system.ts';
 import { areaOf } from '../tactical/area.ts';
 import { cancelStructure, foundBase, placeBlueprint, setPriority } from './blueprints.ts';
@@ -76,10 +76,13 @@ export const buildSystem: System = {
     placeBlueprint(state, cmd, ctx) {
       const reason = placeBlueprint(state, homeMap(state)?.map ?? null, ctx.emit, cmd.def, cmd.tx, cmd.ty, cmd.rot);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+      else logMp(ctxNow(state, ctx.grid, ctx.emit), 'build', 'log.mpPlaced', { def: cmd.def }); // MP3: who
     },
     cancelStructure(state, cmd, ctx) {
+      const def = state.build.structures.find((s) => s.id === cmd.id)?.def;
       const reason = cancelStructure(state, ctx.emit, cmd.id);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+      else if (def) logMp(ctxNow(state, ctx.grid, ctx.emit), 'build', 'log.mpRemoved', { def }); // MP3: who
     },
     setStructurePriority(state, cmd, ctx) {
       const reason = setPriority(state, cmd.id, cmd.priority);

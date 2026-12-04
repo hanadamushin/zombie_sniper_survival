@@ -4,7 +4,7 @@ import { Hud } from './Hud.tsx';
 import { areaPending } from '../../sim/tactical/area.ts';
 import { AreaLoading, CommandLayer, DefeatOverlay, EndingOverlay, MenuOverlay, TacticalLayer, WorldLayer } from './modes.tsx';
 import { TitleScreen } from './TitleScreen.tsx';
-import { MpStatus, MultiplayerScreen } from './Multiplayer.tsx';
+import { MpProposal, MpStatus, MultiplayerScreen } from './Multiplayer.tsx';
 import { Services, type UiServices } from './common.tsx';
 
 export function App({ snap, actions, services }: { snap: UiSnapshot; actions: UiActions; services: UiServices }) {
@@ -28,6 +28,7 @@ export function App({ snap, actions, services }: { snap: UiSnapshot; actions: Ui
         {state.research.victory && !state.flags.endingSeen && !state.flags.defeat && state.mode !== 'menu' && <EndingOverlay {...props} />}
         {state.mode !== 'world' && areaPending(state, snap.grid) && <AreaLoading />}
         {snap.net && actions.mp && <MpStatus net={snap.net} actions={actions.mp} mode={state.mode} />}
+        {state.mp?.proposal && <MpProposal state={state} grid={snap.grid} dispatch={actions.dispatch} />}
       </div>
     </Services.Provider>
   );

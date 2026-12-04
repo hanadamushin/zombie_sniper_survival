@@ -26,7 +26,7 @@ import { aptitude, jobMul, mealPerDay, outputPerHour, seasonOf, workHours } from
 import { lootYield } from '../colony/loot.ts';
 import { changeMorale, killSurvivor } from '../colony/morale.ts';
 import { logEntry, moveEars, moveStock, type ColonyCtx } from '../colony/stock.ts';
-import { arrivalPos, homeRoom, payFee, returnHidden, takeCandidate } from '../colony/survivors.ts';
+import { arrivalPos, askedWage, homeRoom, payFee, returnHidden, takeCandidate } from '../colony/survivors.ts';
 import { getMod, hasFlag } from '../research/modifiers.ts';
 import { dangerOf, isCleared, removeZombies } from './derive.ts';
 import {
@@ -427,7 +427,7 @@ export function hireAtOutpost(c: ColonyCtx, id: number, candidateId: number): st
   o.garrison.push(s.id);
   delete o.fallenDay;
   assignRoles(state, o, c.day);
-  logEntry(c, 'outpost', 'log.hiredAtOutpost', { name: s.name, fee, wage: s.wage, cell: o.cell });
+  logEntry(c, 'outpost', 'log.hiredAtOutpost', { name: s.name, fee, wage: askedWage(state, s), cell: o.cell });
   c.emit({ type: 'survivorHired', id: s.id });
   return null;
 }

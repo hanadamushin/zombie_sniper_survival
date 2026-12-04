@@ -16,7 +16,7 @@ import { locksOf, RESEARCH, TECH_LIST, TECHS, type TechDef } from '../../data/te
 import { refreshCapacity } from '../build/structures.ts';
 import { facilityFactor, jobMul, outputPerHour, takeResearchPoints, workHours } from '../colony/jobs.ts';
 import { changeMorale } from '../colony/morale.ts';
-import { ctxNow, logEntry } from '../colony/stock.ts';
+import { ctxNow, logEntry, logMp } from '../colony/stock.ts';
 import { isFit } from '../colony/survivors.ts';
 import type { System } from '../system.ts';
 import { dailyEffects } from './effects.ts';
@@ -215,8 +215,11 @@ export const researchSystem: System = {
   id: 'research',
   commands: {
     startResearch(state, cmd, ctx) {
+      const cat = TECHS[cmd.id]?.cat;
+      const was = cat ? state.research.active[cat]?.id : undefined;
       const reason = startResearch(state, cmd.id);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+      else if (was !== cmd.id) logMp(ctxNow(state, ctx.grid, ctx.emit), 'research', 'log.mpResearch', { tech: cmd.id }); // MP3: who
     },
     setAllocation(state, cmd, ctx) {
       const reason = setAllocation(state, cmd.allocation);

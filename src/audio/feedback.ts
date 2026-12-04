@@ -87,4 +87,6 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   companionHurt: { sound: '短いうめき（近いときだけ）', notice: 'トースト「○○が噛まれた」・画面端の仲間一覧の体力' },
   companionChanged: { sound: 'UI のクリック', notice: 'ログのトースト「○○が同行する／仕事に戻った」' },
   companionOrdered: { sound: 'UI のクリック', notice: 'トースト「仲間: 待て」など・画面端の仲間一覧の指示' },
+  proposalMade: { sound: '2 音の呼び鈴', notice: '画面上部の提案の帯（同意 O・反対 N、全員の返事）・ログのトースト「○○が△△への移動を提案した」' },
+  proposalEnded: { sound: '出発は上がる 2 音、取りやめは低い音', notice: '提案の帯が消える・ログのトースト（出発／○○が反対した／取り下げた）' },
 };

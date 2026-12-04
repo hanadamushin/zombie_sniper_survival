@@ -5,19 +5,23 @@
 
 import type { CommandHandlers } from '../system.ts';
 import type { SimContext } from '../system.ts';
-import { createInitialState, type GameState, type PlayerState } from '../../core/types.ts';
+import { createInitialState, type GameState, type PlayerState, type StaticGrid } from '../../core/types.ts';
+import type { GameEvent } from '../../core/events.ts';
 
 type Vec3Tuple = [number, number, number];
 import { BALANCE } from '../../data/balance.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import type { TacticalMap } from '../../gen/index.ts';
-import { areaOf, type TacticalArea } from './area.ts';
+import { areaOf, walkAcross, type TacticalArea } from './area.ts';
 import { spawnBullet } from './ballistics.ts';
 import { supportAt } from './collision.ts';
 import { hurtPlayer } from './health.ts';
-import { others } from './party.ts';
+import { others, party, withPlayer } from './party.ts';
+import { ctxNow, logEntry } from '../colony/stock.ts';
 import { weaponOf } from './weapon.ts';
 import { hearShot } from './zombies.ts';
+import { applyAgreedSpeed } from '../time.ts';
+import { settleProposal } from '../world/proposals.ts';
 
 const M = BALANCE.multiplayer;
 
@@ -40,7 +44,52 @@ export function placeBeside(p: PlayerState, host: PlayerState, map: TacticalMap)
   p.vel = [0, 0, 0];
   p.yaw = host.yaw;
   p.pitch = 0;
+  p.aim.airPeak = null; // put down, not fallen
   p.warp = (p.warp ?? 0) + 1;
+}
+
+/**
+ * MP3: someone walked over the edge into the next cell (07c): the whole party goes with them. Every
+ * other player — the host's own body too, near or far, alive or down — is put beside `lead` in the
+ * area just entered (their pages take the place by `warp`).
+ */
+export function gatherBeside(state: GameState, lead: PlayerState, map: TacticalMap): void {
+  const t = state.tactical;
+  if (!t) return;
+  for (const p of party(state)) {
+    if (p === lead) continue;
+    p.cell = t.cell;
+    placeBeside(p, lead, map);
+  }
+}
+
+/** MP3: `lead` stepped over the edge: everyone else follows to their side, and the log says why. */
+export function crossedTogether(state: GameState, lead: PlayerState, map: TacticalMap, grid: StaticGrid | null, emit: (e: GameEvent) => void): void {
+  gatherBeside(state, lead, map);
+  logEntry(ctxNow(state, grid, emit), 'travel', 'log.mpCrossed', { name: lead.name ?? '', cell: state.tactical?.cell ?? lead.cell });
+}
+
+/**
+ * MP3: a guest's page lets its body step over an open edge, as the single-player game does: the
+ * host's sim then makes that cell the current one for everybody (area.ts walkAcross, run as that
+ * guest), and gathers the party beside them. Returns the new area, or null.
+ */
+export function partyCross(state: GameState, grid: StaticGrid | null, emit: (e: GameEvent) => void): TacticalArea | null {
+  const t = state.tactical;
+  const area = t ? areaOf(state) : null;
+  if (!t || !area) return null;
+  const S = area.map.size;
+  for (const p of others(state)) {
+    if (p.away || p.aim.deadT > 0 || p.cell !== t.cell) continue;
+    const [x, , z] = p.pos;
+    if (x >= 0 && x <= S && z >= 0 && z <= S) continue;
+    const next = withPlayer(state, p, () => walkAcross(state, grid, emit));
+    if (!next) continue; // a shut edge (the sea, a real-map area still loading): held at it
+    p.warp = (p.warp ?? 0) + 1; // the guest's page takes the position on this side of the seam
+    crossedTogether(state, p, next.map, grid, emit);
+    return next;
+  }
+  return null;
 }
 
 /** Every step (host of a multiplayer game): take the bodies' reports; bring everyone into this area. */
@@ -61,7 +110,9 @@ export function syncPeers(state: GameState, area: TacticalArea, ctx: SimContext)
     if (!f || (f.warp ?? 0) < (p.warp ?? 0) || p.aim.deadT > 0) continue;
     if (f.pose) {
       const q = f.pose;
-      p.pos = [Math.min(S - 1, Math.max(1, q.pos[0])), q.pos[1], Math.min(S - 1, Math.max(1, q.pos[2]))];
+      // MP3: a little over an open edge is how a guest walks into the next cell (partyCross).
+      const over = TACTICAL.world.crossOver;
+      p.pos = [Math.min(S + over, Math.max(-over, q.pos[0])), q.pos[1], Math.min(S + over, Math.max(-over, q.pos[2]))];
       p.yaw = q.yaw;
       p.pitch = q.pitch;
       p.stance = q.stance;
@@ -85,23 +136,38 @@ const unit = (d: Vec3Tuple): Vec3Tuple => {
 
 /** Commands of the multiplayer seats (given by the host's network layer). */
 export const peerCommands: CommandHandlers = {
-  mpSetup(state, cmd) {
+  mpSetup(state, cmd, ctx) {
     state.player.id = cmd.self;
     state.player.name = cmd.name;
     state.players ??= {};
+    // MP3: the room's shared decisions (speed by agreement, proposals to move).
+    const mp = (state.mp ??= { host: cmd.self, members: {}, speeds: {}, proposal: null, nextProposal: 1 });
+    mp.host = cmd.self;
+    mp.members[String(cmd.self)] = { name: cmd.name };
+    mp.speeds[String(cmd.self)] ??= state.time.speed === 0 ? 1 : state.time.speed;
+    applyAgreedSpeed(state, ctx);
   },
-  mpPeer(state, cmd) {
+  mpPeer(state, cmd, ctx) {
     const ps = state.players;
     if (!ps || cmd.peer === state.player.id) return;
     const key = String(cmd.peer);
+    const mp = state.mp;
     if (cmd.gone) {
       delete ps[key];
-      return;
+      if (mp) {
+        delete mp.members[key];
+        delete mp.speeds[key];
+      }
+    } else {
+      const p = (ps[key] ??= newPeer(state, cmd.peer, cmd.name));
+      p.name = cmd.name;
+      if (cmd.online) delete p.away;
+      else p.away = true;
+      if (mp) mp.members[key] = cmd.online ? { name: cmd.name } : { name: cmd.name, away: true };
     }
-    const p = (ps[key] ??= newPeer(state, cmd.peer, cmd.name));
-    p.name = cmd.name;
-    if (cmd.online) delete p.away;
-    else p.away = true;
+    // MP3: whoever is here now decides the speed; a proposal waits for a newcomer too (or goes ahead without one who left).
+    applyAgreedSpeed(state, ctx);
+    settleProposal(state, ctx);
   },
   // Run as the player who fired (sim/index.ts: commands with a pid).
   peerShot(state, cmd, ctx) {

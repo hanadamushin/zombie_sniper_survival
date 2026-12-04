@@ -67,7 +67,7 @@ const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, dange
 /** MP2: kinds of colony log lines that are news for every player, whoever's doing they were. */
 const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health']);
 
-const SAY_NO = new Set(['mp', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'outpostRoles', 'outpostPriority', 'outpostHire', 'companion', 'companionOrder', 'companionWeapon']);
+const SAY_NO = new Set(['mp', 'mpVote', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'outpostRoles', 'outpostPriority', 'outpostHire', 'companion', 'companionOrder', 'companionWeapon']);
 
 export interface Notifier {
   /** Toasts still on screen, oldest first. */
@@ -117,7 +117,7 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
       }
     }
     // MP2: a guest hears of its own doings before the colony's log reaches it.
-    if (!entry && e.params) entry = { day: s.time.day, minute: s.time.minute, kind: e.kind, text: e.text, params: e.params };
+    if (!entry && e.params) entry = { day: s.time.day, minute: s.time.minute, kind: e.kind, text: e.text, params: e.params, ...(e.who ? { who: e.who } : {}) };
     if (!entry) return;
     push(LEVEL_OF[e.text] ?? (e.kind === 'death' ? 'danger' : 'info'), logText(entry, getGrid()));
   };

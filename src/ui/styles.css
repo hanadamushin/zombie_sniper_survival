@@ -1064,3 +1064,19 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .mp-pins .pin-rally { color: #8fd48a; }
 .mp-pins .pin-supply { color: #ffd54a; }
 .game-ui[data-scoped='true'] .mp-pins { display: none; }
+/* MP3: the party's proposal to move (every layer), and who asked for which speed (top bar) */
+.mp-proposal {
+  position: absolute; left: 50%; top: calc(var(--hud-h) + 8px); transform: translateX(-50%); z-index: 9;
+  width: min(440px, calc(100% - 16px)); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid var(--khaki); border-radius: var(--r1); background: rgba(22, 24, 16, 0.94); color: var(--paper);
+  pointer-events: auto; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+}
+.mp-proposal-text { margin: 0; font-size: var(--fs-m); }
+.mp-proposal-votes { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-s); color: var(--paper-dim); }
+.mp-proposal-votes .yes { color: #8fd48a; }
+.mp-proposal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mp-proposal-actions .note { font-size: var(--fs-xs); color: var(--paper-dim); }
+.game-ui[data-scoped='true'] .mp-proposal { opacity: 0.55; pointer-events: none; }
+.mp-speed-votes { display: inline-flex; flex-wrap: wrap; gap: 2px 6px; font-size: var(--fs-xs); font-family: var(--font-num); color: var(--paper-dim); }
+.mp-speed-votes[data-agreed='false'] { color: #f0b47a; }
+.mp-speed-vote.me { color: var(--paper); }

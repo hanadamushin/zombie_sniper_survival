@@ -322,8 +322,10 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
             {route ? (
               <>
                 <p class="status" data-testid="route-info">{t('world.route', { cells: route.path.length - 1, time: formatDuration(route.minutes * travelFactor(state)) })}</p>
-                <button class="primary" data-testid="travel-go" onClick={() => go()}>{t('world.go')}</button>
-                {fastRoute && <button data-testid="travel-fast" onClick={() => go(true)}>{t('world.fast', { time: formatDuration(fastRoute.minutes * travelFactor(state, true)) })}</button>}
+                {/* MP3: in a room the party only moves together — the button asks everyone */}
+                <button class="primary" data-testid="travel-go" onClick={() => go()}>{t(state.mp ? 'world.propose' : 'world.go')}</button>
+                {fastRoute && <button data-testid="travel-fast" onClick={() => go(true)}>{t(state.mp ? 'world.proposeFast' : 'world.fast', { time: formatDuration(fastRoute.minutes * travelFactor(state, true)) })}</button>}
+                {state.mp && <p class="help" data-testid="travel-together">{t('world.together')}</p>}
               </>
             ) : (
               <p class="error" data-testid="route-info">{t('world.noRoute')}</p>

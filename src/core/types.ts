@@ -61,6 +61,49 @@ export interface GameState {
    * this is a multiplayer game (its death rules, docs/04_architecture.md §11).
    */
   players?: Record<string, PlayerState>;
+  /**
+   * MP3: what the room agrees on (a multiplayer game only; the host keeps it, the guests' mirrors get
+   * it with the slow state). Absent in single-player.
+   */
+  mp?: MpState;
+}
+
+/** MP3: the party's shared decisions in a multiplayer game (docs/04_architecture.md §11 MP3). */
+export interface MpState {
+  /** Room id of the host (the sim runs in its browser). */
+  host: number;
+  /** Everyone seated, the host included, by room id: name, and `away` while their connection is down. */
+  members: Record<string, { name: string; away?: boolean }>;
+  /** The speed each player asked for (room id -> speed; missing = x1). The clock runs at it only when everyone present asks the same. */
+  speeds: Record<string, Speed>;
+  /** The open proposal to move the party, or null. */
+  proposal: PartyProposal | null;
+  /** Next proposal id. */
+  nextProposal: number;
+}
+
+/**
+ * MP3: a proposal to move the whole party: over the strategic map (`travel`, the sea routes
+ * included) or by boat to Hashima and back (`boat`, O1). It goes ahead once everyone present has
+ * agreed; one refusal ends it.
+ */
+export interface PartyProposal {
+  id: number;
+  kind: 'travel' | 'boat';
+  /** Room id of the player who proposed it. */
+  by: number;
+  /** travel: the destination; boat: the cell of the landings. */
+  to: CellId;
+  /** travel: between the base and outposts (06). */
+  fast?: boolean;
+  /** boat: over to the island, or back to the shore. */
+  boat?: 'over' | 'back';
+  /** Game minutes the journey takes (as proposed). */
+  minutes: number;
+  /** travel: the route crosses the sea (a sea link). */
+  sea?: boolean;
+  /** Room ids of those who have agreed (the proposer agrees by proposing). */
+  yes: number[];
 }
 
 export interface WorldState {
@@ -486,6 +529,8 @@ export interface LogEntry {
   kind: string;
   text: string;
   params?: Record<string, string | number>;
+  /** MP3: the name of the player whose command did it (a multiplayer game only). */
+  who?: string;
 }
 export interface Survivor {
   id: EntityId;

@@ -9,7 +9,8 @@ import { COLONY } from '../../data/colony.ts';
 import { lootYield } from './loot.ts';
 import type { SimContext } from '../system.ts';
 import { playerAtHome } from './morale.ts';
-import { ctxNow, itemsParam, logEntry, moveEars, moveStock, type ColonyCtx } from './stock.ts';
+import { ctxNow, itemsParam, logEntry, moveEars, moveStock, withActor, type ColonyCtx } from './stock.ts';
+import { proposeBoat } from '../world/proposals.ts';
 import { addCandidates, hideoutGroup } from './survivors.ts';
 import { applyKeys, mapOf } from '../tactical/area.ts';
 import { heightAt, isWalkable } from '../tactical/collision.ts';
@@ -189,7 +190,8 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
     return;
   }
   if (at.kind === 'boat') {
-    const why = takeBoat(c);
+    // MP3: the party takes the boat together: E asks everyone first.
+    const why = state.mp ? proposeBoat(state, c) : takeBoat(c);
     if (why) c.emit({ type: 'commandRejected', command: 'interact', reason: why });
     return;
   }
@@ -285,7 +287,8 @@ export function updateEncounters(state: GameState, ctx: SimContext): void {
 /** E pressed by state.player this step (MP2: also run as each other player, whose view the host does not know). */
 export function interactStep(state: GameState, ctx: SimContext): void {
   if (!state.tactical || state.flags.range) return;
-  if (ctx.input.interact && state.player.aim.deadT <= 0) interact(ctxNow(state, ctx.grid, ctx.emit), ctx.grid);
+  // MP3: what a player finds or meets is signed with their name in the colony's log.
+  if (ctx.input.interact && state.player.aim.deadT <= 0) withActor(state.mp ? state.player.name : undefined, () => interact(ctxNow(state, ctx.grid, ctx.emit), ctx.grid));
 }
 
 /** MP2: the nearest fallen player's pack within reach of state.player (index into tactical.remains). */

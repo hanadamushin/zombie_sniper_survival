@@ -17,6 +17,31 @@ export function isMulti(state: GameState): boolean {
   return state.players !== undefined;
 }
 
+/** MP3: a multiplayer game, on the host or in a guest's mirror (both carry `state.mp`). */
+export function inRoom(state: GameState): boolean {
+  return state.mp !== undefined;
+}
+
+/** MP3: room ids of everyone seated and connected (the host first). Single-player: none. */
+export function presentIds(state: GameState): number[] {
+  const mp = state.mp;
+  if (!mp) return [];
+  const out: number[] = [];
+  for (const k in mp.members) if (!mp.members[k]!.away) out.push(Number(k));
+  out.sort((a, b) => (a === mp.host ? -1 : b === mp.host ? 1 : a - b));
+  return out;
+}
+
+/** MP3: how many players are in the game now (1 in single-player). */
+export function partySize(state: GameState): number {
+  return state.mp ? Math.max(1, presentIds(state).length) : 1;
+}
+
+/** MP3: a seated player's name (empty when unknown). */
+export function memberName(state: GameState, id: number): string {
+  return state.mp?.members[String(id)]?.name ?? playerById(state, id)?.name ?? '';
+}
+
 /** The other players (room id order). Empty in single-player. */
 export function others(state: GameState): PlayerState[] {
   const ps = state.players;

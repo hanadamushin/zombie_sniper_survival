@@ -18,7 +18,7 @@ import { checkInfection, isDead } from './health.ts';
 import { updatePlayer } from './player.ts';
 import { collectArrows, updateLoadout, weaponDef } from './loadout.ts';
 import { asPlayer, others, party } from './party.ts';
-import { peerCommands, syncPeers } from './peers.ts';
+import { crossedTogether, partyCross, peerCommands, syncPeers } from './peers.ts';
 import { lookScale, updateWeapon } from './weapon.ts';
 import { expireCorpses, updateZombies } from './zombies.ts';
 
@@ -43,9 +43,16 @@ export const tacticalSystem: System = {
     const dead = isDead(state);
     updatePlayer(state.player, area.map, dead ? NO_CONTROLS : ctx.input, ctx.dt, lookScale(state.player), weaponDef(state.player.weapon.id).moveMul);
     // 07c: stepped over the edge into the next cell -> that cell's area from here on.
-    area = walkAcross(state, ctx.grid, ctx.emit) ?? area;
-    // MP2: the other players' bodies as their browsers report them (they walk and shoot there).
-    if (state.players) syncPeers(state, area, ctx);
+    const crossed = walkAcross(state, ctx.grid, ctx.emit);
+    area = crossed ?? area;
+    if (state.players) {
+      // MP3: the party crosses together: everyone beside the one who walked over.
+      if (crossed) crossedTogether(state, state.player, area.map, ctx.grid, ctx.emit);
+      // MP2: the other players' bodies as their browsers report them (they walk and shoot there).
+      syncPeers(state, area, ctx);
+      // MP3: a guest who walked over the edge takes everyone into that cell.
+      area = partyCross(state, ctx.grid, ctx.emit) ?? area;
+    }
     // 2. weapons: switching (W1), then scope, sway, trigger -> new bullets (and the noise of the shot)
     const live = dead ? { ...ctx, input: NO_CONTROLS } : ctx;
     updateLoadout(state, live);

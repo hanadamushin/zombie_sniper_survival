@@ -12,7 +12,7 @@
 // one farthest from it (both open with the key of the safe, 07d-2f).
 
 import { randInt, stream } from '../../core/rng.ts';
-import { RESOURCE_IDS, STASH_IDS, type CellId, type GameState, type ResourceId, type StashId, type StashState, type StaticGrid, type Survivor } from '../../core/types.ts';
+import { RESOURCE_IDS, STASH_IDS, type CellId, type GameState, type PlayerState, type ResourceId, type StashId, type StashState, type StaticGrid, type Survivor } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { LANDMARKS, type LandmarkSpot } from '../../data/landmarks/index.ts';
 import { blueprintOf, toWorld, type BuildingPlacement } from '../../gen/buildings/index.ts';
@@ -22,7 +22,7 @@ import { logEntry, moveStock, type ColonyCtx } from '../colony/stock.ts';
 import { generateSurvivor } from '../colony/survivors.ts';
 import { areaOf } from '../tactical/area.ts';
 import { cellsWithin } from './grid.ts';
-import { heightAt, isWalkable } from '../tactical/collision.ts';
+import { heightAt, isWalkable, supportAt } from '../tactical/collision.ts';
 import { addZombie } from '../tactical/zombies.ts';
 
 type Res = Exclude<ResourceId, 'ears'>;
@@ -347,23 +347,41 @@ export function onIsland(state: GameState): boolean {
   return x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1;
 }
 
+/** MP3: which way the boat at the player's landing goes ('over' to the island, 'back' to the shore), or null. */
+export function boatWay(state: GameState): 'over' | 'back' | null {
+  const at = dockInReach(state);
+  return at === 'shore' ? 'over' : at === 'island' ? 'back' : null;
+}
+
+/** MP3: the game minutes of a crossing. */
+export const boatMinutes = (): number => BALANCE.hashima.boatMinutes;
+
 /**
  * E at a landing: across the water (an hour passes). Landing on the island wakes its dead: up to
  * BALANCE.hashima.zombies stand about its alleys and roofs (those already there count).
+ * MP3: `way` and `party` — the whole party crosses together once everyone agreed (the others are
+ * put down one behind the other inland of the landing; their pages take the place by `warp`).
  */
-export function takeBoat(c: ColonyCtx): string | null {
+export function takeBoat(c: ColonyCtx, way?: 'over' | 'back', party?: readonly PlayerState[]): string | null {
   const { state } = c;
   const h = siteHere(state);
-  const at = dockInReach(state);
+  const at = way ? (way === 'over' ? 'shore' : 'island') : dockInReach(state);
   if (!h || !at || !h.site.dock || !h.site.shore) return 'noBoat';
   const to = at === 'shore' ? h.site.dock : h.site.shore;
-  const p = state.player;
-  p.pos = [to[0], to[1] + 0.05, to[2]];
-  p.vel = [0, 0, 0];
-  p.aim.airPeak = null;
-  // Face back over the water to where the boat came from? No: face inland, away from the water.
+  // Face inland, away from the water.
   const from = at === 'shore' ? h.site.shore : h.site.dock;
-  p.yaw = Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
+  const yaw = Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
+  const inland = [to[0] - from[0], to[2] - from[2]];
+  const len = Math.hypot(inland[0]!, inland[1]!) || 1;
+  (party ?? [state.player]).forEach((p, i) => {
+    const x = to[0] + (inland[0]! / len) * i * BALANCE.hashima.partyGap;
+    const z = to[2] + (inland[1]! / len) * i * BALANCE.hashima.partyGap;
+    p.pos = i === 0 ? [to[0], to[1] + 0.05, to[2]] : [x, supportAt(h.map, x, z, to[1] + 0.6) + 0.05, z];
+    p.vel = [0, 0, 0];
+    p.aim.airPeak = null;
+    p.yaw = yaw;
+    if (p !== state.player) p.warp = (p.warp ?? 0) + 1;
+  });
   const t = state.tactical!;
   // Whatever was after the player stays on the other side.
   for (const z of t.zombies) if (z.state === 'chase' || z.state === 'attack' || z.state === 'alert') {

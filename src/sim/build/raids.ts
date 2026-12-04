@@ -25,6 +25,7 @@ import type { SimContext } from '../system.ts';
 import { areaOf, type TacticalArea } from '../tactical/area.ts';
 import { isDead } from '../tactical/health.ts';
 import { addZombie } from '../tactical/zombies.ts';
+import { activeParty, partySize } from '../tactical/party.ts';
 import { activeCap, kindMix, removeZombies } from '../world/derive.ts';
 import { baseCentre } from './blueprints.ts';
 import { activeTurrets, ammoPerShot, defenderSkill, defenderWeapon, killsPerShot, sniperIds, towers, TURRET_WEAPON } from './defense.ts';
@@ -34,14 +35,20 @@ import { damageStructure, defOf, hqOf, isBuilt, moatFilled, moatNeed, overlayOf,
 const R = BUILD.raid;
 type Ctx = Pick<SimContext, 'emit' | 'grid'>;
 
-/** The player is at the base, alive, and its map is loaded: raids are fought for real. */
+/**
+ * The player is at the base, alive, and its map is loaded: raids are fought for real. MP3: the party
+ * moves together, so it is at the base when the host is; the raid is real while anyone in it is up
+ * (a fallen host does not hand the fight to the numbers while the others hold the walls).
+ */
 export function playerPresent(state: GameState): boolean {
   const area = areaOf(state);
-  return !!area && area.map.params.isHome && state.world.homeCell === state.player.cell && !state.world.travel && !isDead(state) && state.flags.skipping !== true && !state.flags.range;
+  if (!area || !area.map.params.isHome || state.world.homeCell !== state.player.cell || state.world.travel || state.flags.skipping === true || state.flags.range) return false;
+  return state.players ? activeParty(state).length > 0 : !isDead(state);
 }
 
+/** People at the base the raids come for: the players (MP3: everyone in the room) and those at home. */
 export function population(state: GameState): number {
-  return 1 + state.colony.survivors.filter(isHome).length;
+  return partySize(state) + state.colony.survivors.filter(isHome).length;
 }
 export function hordeThreshold(state: GameState): number {
   return R.hordeBase + R.hordePerHead * population(state);
@@ -108,7 +115,7 @@ export function raidMinute(state: GameState, ctx: Ctx): void {
     const z = Math.max(0, world.cells.Z[home] ?? 0);
     const size = Math.min(z, Math.max(R.nightMin, Math.round(getMod(state, 'raid.nightSize', activeCap(z, BALANCE.world.nightActive) * R.nightShare * Math.min(1, population(state) / R.nightFullPop)))));
     // They come for people: an empty base draws nobody.
-    if (size > 0 && (playerPresent(state) || population(state) > 1)) startRaid(state, ctx, 'night', size, rand(stream(state, 'build.raid')) * Math.PI * 2);
+    if (size > 0 && (playerPresent(state) || population(state) > partySize(state))) startRaid(state, ctx, 'night', size, rand(stream(state, 'build.raid')) * Math.PI * 2);
   }
 
   // Morning: the ears of what fell by the walls.

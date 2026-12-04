@@ -353,6 +353,9 @@ export function createAudio(deps: Deps): Audio {
       case 'companionShot': defenderShot(e.pos[0], e.pos[2]); break;
       case 'companionHurt': if (tactical) low(e.infected ? 0.3 : 0.18); break;
       case 'mateDown': if (e.pid !== undefined) low(0.3); break;
+      // MP3: a proposal to move the party (everyone is asked), and how it ended.
+      case 'proposalMade': chime([659.3, 523.3], 0.2, 0.12, 'triangle'); break;
+      case 'proposalEnded': if (e.outcome === 'agreed') chime([523.3, 659.3], 0.2, 0.12, 'triangle'); else low(0.15); break;
       case 'hordeWarning': bell(S.alarm.rings, S.alarm.level); break;
       case 'raidStarted': if (!e.away) bell(e.kind === 'horde' ? S.alarm.rings + 1 : 2, S.alarm.level); break;
       case 'raidEnded': if (!e.away && e.repelled) chime([392, 523.3], 0.3, 0.25, 'triangle'); break;

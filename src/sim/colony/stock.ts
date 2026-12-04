@@ -2,7 +2,7 @@
 // explains the stores (tests/colony.test.ts checks 30 days of it), plus the log.
 
 import type { GameEvent } from '../../core/events.ts';
-import type { GameState, LedgerDay, ResourceId, StaticGrid } from '../../core/types.ts';
+import type { GameState, LedgerDay, LogEntry, ResourceId, StaticGrid } from '../../core/types.ts';
 import { COLONY } from '../../data/colony.ts';
 
 const E = COLONY.economy;
@@ -65,11 +65,49 @@ export function moveStock(c: ColonyCtx, res: Exclude<ResourceId, 'ears'>, amount
   return taken;
 }
 
+/**
+ * MP3: the name of the player whose doing is being run (their command, their E), so that the log
+ * says who did it. Set around the call by sim/index.ts and colony/encounters.ts in a multiplayer game;
+ * never part of the state (a command is applied within one call).
+ */
+let actor: string | undefined;
+
+/** Run `fn` with log entries signed by `name` (undefined: unsigned). */
+export function withActor<T>(name: string | undefined, fn: () => T): T {
+  const prev = actor;
+  actor = name;
+  try {
+    return fn();
+  } finally {
+    actor = prev;
+  }
+}
+
 export function logEntry(c: ColonyCtx, kind: string, text: string, params?: Record<string, string | number>): void {
   const log = c.state.colony.log;
-  log.push(params ? { day: c.day, minute: c.minute, kind, text, params } : { day: c.day, minute: c.minute, kind, text });
+  const entry: LogEntry = params ? { day: c.day, minute: c.minute, kind, text, params } : { day: c.day, minute: c.minute, kind, text };
+  if (actor !== undefined) entry.who = actor;
+  log.push(entry);
   while (log.length > E.logMax) log.shift();
-  c.emit(params ? { type: 'colonyLog', kind, text, params } : { type: 'colonyLog', kind, text });
+  const e: Extract<GameEvent, { type: 'colonyLog' }> = params ? { type: 'colonyLog', kind, text, params } : { type: 'colonyLog', kind, text };
+  if (actor !== undefined) e.who = actor;
+  c.emit(e);
+}
+
+/**
+ * MP3: a line only a multiplayer game writes, so that everyone sees who placed or researched what.
+ * The same line again by the same player is counted on the last one (a wall drawn tile by tile is
+ * one line, `n` blueprints).
+ */
+export function logMp(c: ColonyCtx, kind: string, text: string, params: Record<string, string | number>): void {
+  if (!c.state.mp) return;
+  const log = c.state.colony.log;
+  const last = log[log.length - 1];
+  if (last?.params && last.text === text && last.who === actor && last.day === c.day && Object.keys(params).every((k) => last.params![k] === params[k])) {
+    last.params.n = Number(last.params.n ?? 1) + 1;
+    return;
+  }
+  logEntry(c, kind, text, { ...params, n: 1 });
 }
 
 /** "food:3|metal:1.5" — the form the UI turns into a list of resources. */

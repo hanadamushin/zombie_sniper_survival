@@ -5,17 +5,19 @@
 // Pure helpers for other systems live next to this file: derive.ts (cell -> tactical parameters),
 // travel.ts (routes), start.ts (start candidates), scenario.ts (bundled data), grid.ts (static map).
 import { rand, stream } from '../../core/rng.ts';
-import type { GameState, StaticGrid } from '../../core/types.ts';
+import type { GameState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { BUILD } from '../../data/buildings.ts';
 import type { System } from '../system.ts';
 import { dangerOf, removeZombies } from './derive.ts';
 import { stepInfection, type InfectionExtras } from './infection.ts';
 import { ctxNow } from '../colony/stock.ts';
-import { foundOutpost, isStation, upgradeOutpost } from './outposts.ts';
+import { foundOutpost, upgradeOutpost } from './outposts.ts';
 import { assignGarrison, hireAtOutpost, outpostsDay, setPriority, setRoles } from './autonomy.ts';
 import { getMod } from '../research/modifiers.ts';
-import { advanceTravel, findRoute, travelFactor } from './travel.ts';
+import { advanceTravel } from './travel.ts';
+import { partySize } from '../tactical/party.ts';
+import { proposeTravel, settleProposal, startTravel, voteProposal, worldReady } from './proposals.ts';
 
 /** Prey weight added by the player's settlements (spec §2.2: population x 2 counts as H). */
 export function settlementAttraction(state: GameState): InfectionExtras {
@@ -25,32 +27,30 @@ export function settlementAttraction(state: GameState): InfectionExtras {
   const home = state.world.homeCell;
   if (home !== null) {
     const atHome = state.colony.survivors.filter((s) => s.status !== 'dead' && s.location.kind === 'home').length;
-    attraction.push({ cell: home, weight: (atHome + 1) * perColonist }); // +1: the player
+    attraction.push({ cell: home, weight: (atHome + partySize(state)) * perColonist }); // + the player (MP3: the players)
   }
   for (const outpost of state.world.outposts) attraction.push({ cell: outpost.cell, weight: outpost.garrison.length * perColonist });
   // Watched cells: the home base first, then every outpost in order (their inflow is the day's attack on them).
   return { attraction, watch: home !== null ? [home, ...state.world.outposts.map((o) => o.cell)] : [] };
 }
 
-function worldReady(state: GameState, grid: StaticGrid | null): grid is StaticGrid {
-  return grid !== null && state.world.gridW === grid.gridW && state.world.cells.Z.length === grid.gridW * grid.gridH;
-}
-
 export const worldSystem: System = {
   id: 'world',
   commands: {
+    // MP3: in a multiplayer game a journey is proposed to everyone (sim/world/proposals.ts); it is
+    // run unswapped (sim/index.ts PARTY_COMMANDS), from the party's cell, `cmd.pid` proposing.
     travel(state, cmd, ctx) {
-      const reject = (reason: string): void => ctx.emit({ type: 'commandRejected', command: 'travel', reason });
-      if (!worldReady(state, ctx.grid)) return reject('noMap');
-      if (state.world.travel) return reject('alreadyTravelling');
-      // Fast travel (06): only between the base and outposts.
-      const fast = cmd.fast === true;
-      if (fast && !(isStation(state, state.player.cell) && isStation(state, cmd.to))) return reject('notStation');
-      const route = findRoute(ctx.grid, state.player.cell, cmd.to, fast);
-      if (!route || route.path.length < 2) return reject('noRoute');
-      state.world.travel = { from: state.player.cell, to: cmd.to, path: route.path, progress: 0 };
-      if (fast) state.world.travel.fast = true;
-      ctx.emit({ type: 'travelStarted', from: state.player.cell, to: cmd.to, minutes: route.minutes * travelFactor(state, fast) });
+      if (state.mp) {
+        const reason = proposeTravel(state, ctx, cmd.pid ?? state.mp.host, cmd.to, cmd.fast === true);
+        if (reason) ctx.emit({ type: 'commandRejected', command: 'travel', reason, pid: cmd.pid });
+        return;
+      }
+      const reason = startTravel(state, ctx, cmd.to, cmd.fast === true);
+      if (reason) ctx.emit({ type: 'commandRejected', command: 'travel', reason });
+    },
+    mpVote(state, cmd, ctx) {
+      const reason = voteProposal(state, ctx, cmd.pid ?? state.mp?.host ?? 0, cmd.id, cmd.yes);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason, pid: cmd.pid });
     },
     foundOutpost(state, cmd, ctx) {
       const reason = foundOutpost(ctxNow(state, ctx.grid, ctx.emit), cmd.cell);
@@ -81,6 +81,7 @@ export const worldSystem: System = {
 
   step(state, ctx) {
     for (const e of ctx.prevEvents) if (e.type === 'zombieKilled') removeZombies(state, state.player.cell, 1);
+    if (state.mp?.proposal) settleProposal(state, ctx); // MP3: someone left, or a guest's boat was agreed while swapped
   },
 
   minute(state, ctx) {

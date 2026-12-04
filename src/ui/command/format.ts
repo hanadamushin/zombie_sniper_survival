@@ -33,7 +33,7 @@ export function itemsText(items: string): string {
     .join('、');
 }
 
-const PREFIX: Record<string, string> = { land: 'land.', job: 'job.', trait: 'trait.', weapon: 'xweapon.', cause: 'cause.', reason: 'reason.', def: 'bld.', dir: 'dir.', tech: 'tech.', gun: 'weapon.', facility: 'outpost.fac.', role: 'outpost.role.' };
+const PREFIX: Record<string, string> = { land: 'land.', job: 'job.', trait: 'trait.', weapon: 'xweapon.', cause: 'cause.', reason: 'reason.', def: 'bld.', dir: 'dir.', tech: 'tech.', gun: 'weapon.', facility: 'outpost.fac.', role: 'outpost.role.', why: 'reject.' };
 
 export function logText(entry: LogEntry, grid: StaticGrid | null): string {
   const params: Record<string, string | number> = {};
@@ -43,7 +43,9 @@ export function logText(entry: LogEntry, grid: StaticGrid | null): string {
     else if (k in PREFIX) params[k] = tk(PREFIX[k] + String(v));
     else params[k] = typeof v === 'number' ? num(v) : v;
   }
-  return tk(entry.text, params);
+  const text = tk(entry.text, params);
+  // MP3: who did it (a multiplayer game's shared colony).
+  return entry.who ? t('log.who', { who: entry.who, text }) : text;
 }
 
 export function logTime(entry: LogEntry): string {

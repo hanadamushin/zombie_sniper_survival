@@ -67,23 +67,31 @@ let state: GameState | null = null;
 
 /**
  * MP1: every command from the input layer and the UI goes through here. Single-player: straight to
- * the sim. In a multiplayer room: no speed changes (MP3 brings the agreement); a guest's commands
- * go to the host, except those about its own view.
+ * the sim. In a multiplayer room a guest's commands go to the host, except those about its own view.
+ * MP3: speed is a vote and travel a proposal (the host's sim works them out for everyone).
  */
 function dispatch(cmd: Command): void {
   if (net.active()) {
-    if (cmd.type === 'setSpeed') {
-      sim.events.emit({ type: 'commandRejected', command: 'mp', reason: 'mpSpeed' });
-      sim.events.flush();
-      return;
-    }
     // MP2: resupply, crafting and the rack act on the guest's own pack and go to the host like the rest.
-    if (net.isGuest() && (cmd.type === 'travel' || cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {
+    if (net.isGuest() && (cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {
       sim.events.emit({ type: 'commandRejected', command: 'mp', reason: 'mpHostOnly' });
       sim.events.flush();
       return;
     }
+    const s = state;
+    if (net.isGuest() && s?.mp) {
+      const me = String(s.player.id ?? net.view.selfId);
+      if (cmd.type === 'setSpeed') {
+        // A guest in the field asks for x3 at most (x10 is for the command and map layers, as alone).
+        const speed = s.mode === 'tactical' && cmd.speed > BALANCE.time.maxTacticalSpeed ? BALANCE.time.maxTacticalSpeed : cmd.speed;
+        cmd = { type: 'setSpeed', speed };
+        s.mp.speeds[me] = speed; // shown at once; the host's answer follows
+      } else if (cmd.type === 'setMode' && cmd.mode === 'tactical' && (s.mp.speeds[me] ?? 1) > BALANCE.time.maxTacticalSpeed) {
+        dispatch({ type: 'setSpeed', speed: BALANCE.time.maxTacticalSpeed });
+      }
+    }
     if (net.route(cmd)) return;
+    if (net.isHost()) net.hostCommand(cmd);
   }
   sim.dispatch(cmd);
 }
@@ -507,6 +515,8 @@ interface DebugApi {
   spawnZombies(n: number, radius?: number, kind?: ZombieKind): number;
   /** Colony shortcuts (05): put n generated survivors on the roll with a job; add to the stores. Returns the ids. */
   addSurvivors(n: number, job?: JobId): number[];
+  /** MP3 e2e: put n generated people on the list of candidates (as if found). Returns the ids. */
+  addCandidates(n: number): number[];
   give(res: ResourceId, amount: number): void;
   /** Building shortcuts (06): put a finished structure down; schedule a horde of `size` from bearing `dir` (radians) arriving now. */
   build(def: string, tx: number, ty: number, rot?: number): number;
@@ -697,6 +707,19 @@ window.__game = {
         s.job = job;
         s.pos = arrivalPos(state);
         state.colony.survivors.push(s);
+        ids.push(s.id);
+      }
+      return ids;
+    },
+    addCandidates(n) {
+      if (!state || !grid) return [];
+      const land = grid.cells[state.player.cell]?.land ?? 'rural';
+      const ids: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const s = generateSurvivor(state, land, stream(state, 'debug.people'));
+        s.fromCell = state.player.cell;
+        s.waitsUntilDay = state.time.day + 3;
+        state.colony.candidates.push(s);
         ids.push(s.id);
       }
       return ids;

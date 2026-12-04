@@ -258,6 +258,51 @@ describe('Hashima (O1)', () => {
   });
 });
 
+describe('Hashima in a multiplayer game (MP3)', () => {
+  it('E at the landing asks everyone; the boat takes the whole party once all agree, one refusal keeps it', () => {
+    const { state, sim } = start();
+    sim.dispatch({ type: 'mpSetup', self: 1, name: 'A' });
+    for (const id of [2, 3]) sim.dispatch({ type: 'mpPeer', peer: id, name: String.fromCharCode(64 + id), online: true });
+    sim.tick(state, DT, emptyInputFrame());
+    const map = goTo(state, sim, HASHIMA);
+    sim.tick(state, DT, emptyInputFrame());
+    const others = [state.players!['2']!, state.players!['3']!];
+    for (const p of others) expect(p.cell).toBe(HASHIMA);
+    const site = stashSite(map)!;
+    standAt(state, map, site.shore![0], site.shore![1], site.shore![2]);
+    const minute = state.time.day * 1440 + state.time.minute;
+    // E: a proposal, nobody crosses yet.
+    press(state, sim);
+    const p = state.mp!.proposal!;
+    expect(p).toMatchObject({ kind: 'boat', boat: 'over', by: 1, to: HASHIMA, yes: [1] });
+    sim.tick(state, DT, emptyInputFrame());
+    expect(onIsland(state)).toBe(false);
+    // One refusal: it stays this side.
+    command(state, sim, { type: 'mpVote', id: p.id, yes: false, pid: 3 });
+    expect(state.mp!.proposal).toBeNull();
+    expect(onIsland(state)).toBe(false);
+    // Again; both agree: all three cross in one hour, put down one behind the other at the landing.
+    press(state, sim);
+    const q = state.mp!.proposal!;
+    command(state, sim, { type: 'mpVote', id: q.id, yes: true, pid: 2 });
+    expect(onIsland(state)).toBe(false);
+    command(state, sim, { type: 'mpVote', id: q.id, yes: true, pid: 3 });
+    sim.tick(state, DT, emptyInputFrame());
+    expect(state.mp!.proposal).toBeNull();
+    expect(onIsland(state)).toBe(true);
+    const crossed = state.time.day * 1440 + state.time.minute - minute;
+    expect(crossed).toBeGreaterThanOrEqual(BALANCE.hashima.boatMinutes);
+    expect(crossed).toBeLessThan(2 * BALANCE.hashima.boatMinutes); // one crossing for everybody
+    for (const o of others) {
+      const d = Math.hypot(o.pos[0] - site.dock![0], o.pos[2] - site.dock![2]);
+      expect(d).toBeGreaterThan(0.5);
+      expect(d).toBeLessThan(3 * BALANCE.hashima.partyGap + 0.5);
+      expect(o.warp).toBeGreaterThan(0);
+    }
+    expect(state.colony.log.filter((e) => e.text === 'log.boatOver')).toHaveLength(1);
+  });
+});
+
 // P1: the owner looked for the landing in the cell named 長崎市 (23735) and did not find it: Hashima's is
 // its south-west neighbour. The HUD points the way there, as it points to the nearest supply.
 describe('the way to Hashima\'s boat (P1)', () => {

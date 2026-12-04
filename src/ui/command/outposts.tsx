@@ -8,7 +8,7 @@ import { useState } from 'preact/hooks';
 import type { GameState, Outpost, StaticGrid } from '../../core/types.ts';
 import { BUILD } from '../../data/buildings.ts';
 import { FACILITIES, FACILITY_IDS, OUTPOST, OUTPOST_RES, OUTPOST_ROLES, type OutpostRole } from '../../data/outposts.ts';
-import { homePopulation, isFit, populationCap, signingFee } from '../../sim/colony/survivors.ts';
+import { askedWage, homePopulation, isFit, populationCap, signingFee } from '../../sim/colony/survivors.ts';
 import { facilityError, outpostFoodDays, roleCounts } from '../../sim/world/autonomy.ts';
 import { ammoCap, facilityCount, garrisonOf, inbound, isPresent, outpostCap, outpostDefense, stockOf, storeCap, watchRange } from '../../sim/world/garrison.ts';
 import { upgradeError } from '../../sim/world/outposts.ts';
@@ -248,7 +248,7 @@ export function OutpostScreen({ state, actions, grid, o }: Props & { o: Outpost 
       {nearby.map((s) => (
         <div class="row-card" key={s.id} data-testid="outpost-candidate">
           <div class="who"><b>{s.name}</b> <span class="trait">{tk(`trait.${s.trait}`)}</span></div>
-          <span class="wage">{t('cmd.wage', { n: s.wage })}</span>
+          <span class="wage">{t('cmd.wage', { n: askedWage(state, s) })}</span>
           <button class="primary" data-testid={`outpost-hire-${s.id}`} disabled={!present || people.length + coming >= cap || ears < signingFee(s, state)} title={lockTitle} onClick={() => actions.dispatch({ type: 'outpostHire', id: o.id, candidate: s.id })}>
             {t('outpost.hireBtn', { n: signingFee(s, state) })}
           </button>
