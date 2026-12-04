@@ -64,7 +64,7 @@
 │   ├─ gen/                # シードからの戦術マップ生成（sim からも render からも使う純関数）。index.ts が入口、types.ts に TacticalMap
 │   ├─ render/             # Three.js（地形、建物、ゾンビ、生存者、スコープ、空）
 │   ├─ ui/                 # Preact（HUD、指揮パネル、戦略地図、メニュー）
-│   ├─ input/              # キーボード・マウス（のちにタッチ）→ コマンド/入力状態
+│   ├─ input/              # キーボード・マウス・コントローラ（I1。のちにタッチ）→ コマンド/入力状態
 │   ├─ net/                # MP1: マルチプレイの通信（部屋・ホスト／参加者のセッション・差分の符号化）。sim からは import しない
 │   └─ audio/
 ├─ server/                 # MP1: 部屋の Cloudflare Worker ＋ Durable Object（core.ts が純ロジック、index.ts が Workers の殻）
@@ -386,6 +386,7 @@ MP3 が追加: コマンド `mpVote{id, yes}`（world。`travel` と同じく差
 - `render/index.ts`: 組み込みは `camera` → `sky` → `tactical-world` の順（M0 の仮地面は撤去済み）。追加は `renderer.register(subRenderer)`。`SubRenderer { id, init(ctx), update(state, frame), reset?(state), resize?, afterDraw?(renderer), dispose? }`。登録順に毎フレーム `update` され、最後に1回だけ描画。W1: その後に `afterDraw` を登録順に呼ぶ（手に持った武器 `render/tactical/viewmodel.ts` は自分のシーンとカメラで深度を消してから重ね描きする。視野角の設定に左右されない）。描画回数を合算するため `renderer.info.autoReset = false` にして `draw()` の頭で 1 回だけ `info.reset()` する（`debug.renderInfo()` のドローコール・三角形数は武器の分を含む）。新規ゲーム・ロードで state が差し替わると `reset` が呼ばれる。FOV は `renderer.view.setFov()`
 - `ui/`: `ui.sync(state)` で 10Hz 再描画（モード・速度変更時は即時）。モードごとの枠は `ui/components/modes.tsx`。UI からの操作は `UiActions`（`dispatch` ほか）経由
 - `input/`: `poll()` が `InputFrame` を返し、最初のステップが消費したら `consume()`。キー割り当ては `input/bindings.ts`。ポインタロックは tactical のみ。矢印キーの照準は `poll()` の中で経過時間から `lookDX / lookDY`（マウスと同じピクセル相当）に変換する（07b、速さは `data/input.ts`）。`InputFrame` の形は変えていない
+- I1: キー・マウスのボタン・コントローラのボタン／軸は **操作（action）** を通る。既定は `input/bindings.ts`（`KEYS`・`PAD`・`ACTIONS`）、利用者の割り当ては `settings.keyBinds` / `padBinds`（localStorage。`GameState` には入れない）。コントローラは `input.update(now)` が 1 フレーム 1 回読む（main.ts のループの先頭、タイトルでも）。DOM を持たない計算（スティックの遊び・曲線・視点の速さ、ボタン → 操作の振り分け `PadRouter`、割り当ての記録 `PadCapture`）は `input/pad.ts`、戦術層以外の画面のカーソルは `input/cursor.ts`（マウスと同じポインタイベントを合成。地図の移動は `padpan` イベント）、最後に使った機器と接続の知らせは `input/device.ts`、キーの名前と文言の `{@action}` の置き換えは `input/labels.ts`（`ui/i18n/ja.ts` の `t()` に解決関数を差し込む。`キー@pad` の言い回し）。`InputFrame` の形は変えていない（スティックはアナログの `moveX/moveZ` と `lookDX/DY`）
 - セーブ: `core/save.ts`。`packState` が保存対象を絞る（戦術の zombies/corpses/bullets は捨てる、menu モードは command として保存）。形を変えたら `STATE_VERSION` を上げ `MIGRATIONS` に追加
 
 ## 7. 戦術マップと当たり判定

@@ -13,6 +13,7 @@ import { liveFrame } from './live.ts';
 import { createNotifier, type Notifier } from './notify.ts';
 import { watchGuide } from './guide.ts';
 import type { UiServices } from './components/common.tsx';
+import { onPadView } from '../input/device.ts';
 import './styles.css';
 
 export interface Ui {
@@ -59,6 +60,10 @@ export function createUi(root: HTMLElement, actions: UiActions, deps: UiDeps): U
     });
   }
   paint();
+  // I1: the device used last names the keys in the texts; a pad plugged in raises a notice.
+  onPadView(() => {
+    if (!painting) queueMicrotask(paint);
+  });
   return {
     notifier,
     sync(state, perf) {

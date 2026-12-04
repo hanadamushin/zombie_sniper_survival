@@ -136,3 +136,10 @@
 - 施設の行の「先に建てる」ボタン、常駐者の行の「移動」セレクトは `.row-card .act` で折り返す。幅 360px で崩れないことは確かめたが、指で押せる大きさかは実機で確かめること
 - 駐屯地にいないときはつまみ・ボタンが灰色になり、`title` に理由が入る。タッチでは `title` が出ないので、灰色の欄の上に出している「駐屯地にいるときだけ指示できる」の 1 行（`outpost-locked`）が頼り。消さないこと
 - 区域の常駐者は 1 人 1 体の人形（05 の `figure`、InstancedMesh）。等級 3・24 人・施設すべてで、ドローコール・三角形は e2e `outposts.spec.ts` の数字（PROGRESS.md の G1）。モバイルで重ければ、焚き火のまわりの輪（10 / 14 / 18 人）を減らすか遠い常駐者を出さない
+
+## I1 からの注意（コントローラと割り当ての変更、2026-12-04）
+- **入力はすべて「操作（action）」を通る**ようになった。キー・マウスのボタン・コントローラのボタンは `settings.keyBinds` / `settings.padBinds`（localStorage、既定は `src/input/bindings.ts` の `KEYS` / `PAD`）で操作に変わり、`src/input/index.ts` の `press(action, src)`・`release(action, src)` と、`poll()` の中の `held` / `padHeld` で効く。**タッチのボタンも同じ `press` / 保持の集合に入れれば、射撃・スコープ（押している間／切替の設定）・調べる（長押しで耳）・仲間・ピンがそのまま動く**（入力の経路を新しく作らない）。`createInput` に「外から操作を押す・離す」入口（例 `pressAction(a)` / `releaseAction(a)`）を足して、タッチの層から呼ぶのが最小
+- スティックは `padMove`（-1..1、前が +）と、視点は `padLook()` の結果を `frame.lookDX/DY` に足す形。**仮想スティックは同じ計算（`src/input/pad.ts` の `shapeStick` の遊びと曲線、`padLook` のスコープ中の減速）を使える**。遊び・曲線・速さは `INPUT.pad`、利用者の感度は `settings.padSensX/Y`・`padInvertY`
+- 画面の文言のキー名は `{@action}` の置き換え（`src/input/labels.ts`・`t()`）で、**最後に使った機器**（`input/device.ts` の `padView.device`: `'kbm' | 'pad'`）に合わせて出る。タッチを足すなら `Device` に `'touch'` を足し、`labels.ts` の `actionText` で「画面のボタン名」（例「撃つボタン」）を返し、`ja.ts` に `key@touch` の言い換えを足す（今は `@pad` だけ）。`REQUIRED`・設定の表はタッチには要らない（タッチの配置は固定でよい）
+- コントローラのカーソル（`src/input/cursor.ts`）は、指揮層・地図・メニューにマウスと同じポインタイベントを送っている。タッチはブラウザが本物のポインタイベントを出すので不要だが、**地図の移動の `padpan` イベント**（`MapCanvas`・`BuildGround` が受ける）は 2 本指のパンにも使える
+- 設定の「操作の割り当て」の表（`ui/components/Bindings.tsx`）は幅 360px で収まることを確かめた（e2e `gamepad.spec.ts`）。タッチの端末では表ごと隠してよい（物のキーボードとコントローラがつながったときだけ出す）

@@ -1,9 +1,12 @@
 // Player settings (08): look sensitivity, scope button behaviour, field of view, volume, quality.
+// I1: the keyboard / mouse and gamepad bindings and the gamepad's feel.
 // Presentation only — not part of GameState, never read by the sim, kept in localStorage per browser.
 // The input layer, the renderer, the audio engine and the UI read `settings` and subscribe to
 // changes with `onSettings`.
 
 import { RENDER } from './data/render.ts';
+import { INPUT } from './data/input.ts';
+import { sanitizeBinds, type KeyBinds, type PadBinds } from './input/bindings.ts';
 
 export interface Settings {
   /** Multiplier on mouse movement (1 = TACTICAL.player.lookSensitivity). */
@@ -26,6 +29,23 @@ export interface Settings {
   showPerf: boolean;
   /** C1: the list of companions at the screen's edge (names, health, rounds, orders). */
   companionPanel: boolean;
+  /** I1: keyboard / mouse bindings (two per action; defaults: input/bindings.ts KEYS). */
+  keyBinds: KeyBinds;
+  /** I1: gamepad bindings (raw button / axis numbers; defaults: input/bindings.ts PAD). */
+  padBinds: PadBinds;
+  /** I1: right-stick look sensitivity, left-right and up-down (1 = INPUT.pad.lookMax). */
+  padSensX: number;
+  padSensY: number;
+  /** I1: push the right stick up to look down. */
+  padInvertY: boolean;
+  /** I1: move with the right stick and look with the left. */
+  padSwapSticks: boolean;
+  /** I1: stick dead zone (share of the travel). */
+  padDeadzone: number;
+  /** I1: the pad's scope button (LT): hold, or press to toggle. */
+  padScopeMode: 'hold' | 'toggle';
+  /** I1: rumble when shooting / bitten. */
+  padVibration: boolean;
 }
 
 export const SETTINGS_LIMITS = {
@@ -34,6 +54,9 @@ export const SETTINGS_LIMITS = {
   fov: { min: 55, max: 90, step: 1 },
   viewDistance: { min: 0.5, max: 1, step: 0.05 },
   renderScale: { min: 0.5, max: 1, step: 0.125 },
+  padSensX: { min: 0.25, max: 3, step: 0.05 },
+  padSensY: { min: 0.25, max: 3, step: 0.05 },
+  padDeadzone: { min: INPUT.pad.deadzoneMin, max: INPUT.pad.deadzoneMax, step: 0.01 },
 } as const;
 
 export function defaultSettings(): Settings {
@@ -49,6 +72,15 @@ export function defaultSettings(): Settings {
     hints: true,
     showPerf: false,
     companionPanel: true,
+    keyBinds: sanitizeBinds(null, 'kbm'),
+    padBinds: sanitizeBinds(null, 'pad'),
+    padSensX: 1,
+    padSensY: 1,
+    padInvertY: false,
+    padSwapSticks: false,
+    padDeadzone: INPUT.pad.deadzone,
+    padScopeMode: 'hold',
+    padVibration: true,
   };
 }
 
@@ -82,6 +114,16 @@ export function sanitizeSettings(raw: unknown): Settings {
     hints: typeof r.hints === 'boolean' ? r.hints : d.hints,
     showPerf: typeof r.showPerf === 'boolean' ? r.showPerf : d.showPerf,
     companionPanel: typeof r.companionPanel === 'boolean' ? r.companionPanel : d.companionPanel,
+    // I1: settings saved before the bindings existed get the defaults (and new actions theirs).
+    keyBinds: sanitizeBinds(r.keyBinds, 'kbm'),
+    padBinds: sanitizeBinds(r.padBinds, 'pad'),
+    padSensX: clamp(r.padSensX, L.padSensX.min, L.padSensX.max, d.padSensX),
+    padSensY: clamp(r.padSensY, L.padSensY.min, L.padSensY.max, d.padSensY),
+    padInvertY: typeof r.padInvertY === 'boolean' ? r.padInvertY : d.padInvertY,
+    padSwapSticks: typeof r.padSwapSticks === 'boolean' ? r.padSwapSticks : d.padSwapSticks,
+    padDeadzone: clamp(r.padDeadzone, L.padDeadzone.min, L.padDeadzone.max, d.padDeadzone),
+    padScopeMode: r.padScopeMode === 'toggle' ? 'toggle' : 'hold',
+    padVibration: typeof r.padVibration === 'boolean' ? r.padVibration : d.padVibration,
   };
 }
 

@@ -12,9 +12,19 @@ import { formatClock, t, type TextKey } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
 import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
+import { BindingsPanel } from './Bindings.tsx';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
-export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.mpVote', 'help.menu'];
+export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.mpVote', 'help.modifier', 'help.menu'];
+
+/** The controls list, worded for the device used last (I1: a line can be empty for one device). */
+export function HelpKeys({ testId }: { testId?: string }) {
+  return (
+    <ul class="help keys" data-testid={testId} style={testId ? undefined : { gridColumn: '1 / -1' }}>
+      {HELP_KEYS.map((k) => [k, t(k)] as const).filter(([, text]) => text !== '').map(([k, text]) => <li key={k}>{text}</li>)}
+    </ul>
+  );
+}
 
 type MenuTab = 'game' | 'settings' | 'help' | 'credits';
 
@@ -78,9 +88,7 @@ function GameTab({ actions, range, state }: { state: GameState; actions: UiActio
       {range && state.flags.rangeReturn === true && <button data-testid="menu-leave-range" onClick={() => actions.leaveRange()}>{t('menu.leaveRange')}</button>}
       <button data-testid="menu-title" onClick={() => actions.quitToTitle()}>{t('menu.toTitle')}</button>
       <h3>{t('help.title')}</h3>
-      <ul class="help keys" data-testid="menu-help">
-        {HELP_KEYS.map((k) => <li key={k}>{t(k)}</li>)}
-      </ul>
+      <HelpKeys testId="menu-help" />
     </>
   );
 }
@@ -204,10 +212,12 @@ export function SettingsPanel({ actions }: { actions?: UiActions }) {
       <label>{t('set.companionPanel')}</label>
       <div class="ctl"><input type="checkbox" data-testid="set-companions" checked={s.companionPanel} onChange={(e) => set({ companionPanel: (e.target as HTMLInputElement).checked })} /></div>
 
+      <h3>{t('bind.title')}</h3>
+      <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
+        <BindingsPanel />
+      </div>
       <h3>{t('set.keys')}</h3>
-      <ul class="help keys" style={{ gridColumn: '1 / -1' }}>
-        {HELP_KEYS.map((k) => <li key={k}>{t(k)}</li>)}
-      </ul>
+      <HelpKeys />
       <div style={{ gridColumn: '1 / -1' }}>
         <button data-testid="set-reset" onClick={() => { resetSettings(); force((n) => n + 1); }}>{t('set.reset')}</button>
       </div>
@@ -232,11 +242,7 @@ export function HelpPanel() {
           <button key={x} class={x === tab ? 'chip active' : 'chip'} data-testid={`help-tab-${x}`} onClick={() => setTab(x)}>{t(`help.tab.${x}` as TextKey)}</button>
         ))}
       </div>
-      {tab === 'controls' && (
-        <ul class="help keys">
-          {HELP_KEYS.map((k) => <li key={k}>{t(k)}</li>)}
-        </ul>
-      )}
+      {tab === 'controls' && <HelpKeys testId="help-keys" />}
       {tab === 'weapons' && (
         <>
           <p class="help">{t('help.weapons.lead')}</p>

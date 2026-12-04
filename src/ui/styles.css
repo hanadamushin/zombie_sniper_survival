@@ -1097,3 +1097,77 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .mp-speed-votes { display: inline-flex; flex-wrap: wrap; gap: 2px 6px; font-size: var(--fs-xs); font-family: var(--font-num); color: var(--paper-dim); }
 .mp-speed-votes[data-agreed='false'] { color: #f0b47a; }
 .mp-speed-vote.me { color: var(--paper); }
+
+/* =============================================================================================
+   I1: the gamepad — its cursor, the "connected" notice, the modifier's quick reference, and the
+   bindings table in the settings (fits 360 px: the action column wraps, the cells shrink).
+   ============================================================================================= */
+.pad-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  margin: -2px 0 0 -2px;
+  pointer-events: none;
+  z-index: 100;
+  background: var(--khaki);
+  clip-path: polygon(0 0, 0 78%, 26% 58%, 42% 96%, 56% 90%, 41% 53%, 74% 53%);
+  filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000);
+}
+.pad-cursor[hidden] { display: none; }
+.pad-hover { outline: 2px solid var(--khaki); outline-offset: 1px; }
+.pad-notice {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  padding: 6px 14px;
+  border: 1px solid var(--khaki-2);
+  border-left: 3px solid var(--khaki);
+  border-radius: var(--r2);
+  background: var(--ink-2);
+  color: var(--paper);
+  font-size: var(--fs-m);
+  pointer-events: none;
+  max-width: 92vw;
+  animation: fade-in 0.3s ease-out;
+}
+.pad-notice[data-kind='disconnected'] { border-left-color: var(--rust); }
+.pad-modref {
+  position: fixed;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 80;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r2);
+  background: var(--ink-glass);
+  font-size: var(--fs-s);
+  pointer-events: none;
+  max-width: min(60vw, 260px);
+}
+.pad-modref ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.pad-modref kbd { min-width: 3.2em; }
+.bindings { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bindings .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.bindings .settings { margin: 2px 0; }
+.bind-table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); table-layout: fixed; }
+.bind-table th, .bind-table td { text-align: left; padding: 2px 4px; border-bottom: 1px dotted var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+.bind-table thead th { color: var(--paper-dim); font-weight: normal; }
+.bind-table thead th:first-child { width: 44%; }
+.bind-table .bind-group th { padding-top: 8px; color: var(--khaki); font-weight: 600; border-bottom-color: var(--line-2); }
+.bind-cell { width: 100%; min-width: 0; padding: 2px 6px; font-size: var(--fs-s); text-align: center; white-space: normal; overflow-wrap: anywhere; }
+.bind-cell.empty { color: var(--paper-faint); }
+.bind-cell.waiting { background: var(--khaki-bg); border-color: var(--khaki); color: var(--paper); animation: alert-blink 1.2s ease-in-out infinite; }
+.bind-na { color: var(--paper-faint); text-align: center; }
+.bind-warning { padding: 6px 10px; border-left: 3px solid var(--rust); background: var(--rust-bg); display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 480px) {
+  .bind-table thead th:first-child { width: 38%; }
+  .bind-cell { padding: 2px 3px; font-size: var(--fs-xs); }
+}
+/* The clash note and the "required action left empty" warning stay in sight under a long table. */
+.bind-foot { position: sticky; bottom: -1px; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 6px 0; background: var(--ink-2); border-top: 1px solid var(--line-2); }
+.bind-foot .status { margin: 0; }

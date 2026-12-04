@@ -316,7 +316,11 @@ export function MapCanvas(props: Props) {
     const onDown = (e: PointerEvent): void => {
       if (e.button !== 0) return;
       drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
-      canvas.setPointerCapture(e.pointerId);
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        /* I1: the gamepad cursor's synthetic pointer cannot be captured */
+      }
     };
     const onMove = (e: PointerEvent): void => {
       if (drag && drag.id === e.pointerId) {
@@ -368,6 +372,15 @@ export function MapCanvas(props: Props) {
     canvas.addEventListener('pointercancel', onUp);
     canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    // I1: the gamepad's right stick pans the map (input/cursor.ts).
+    const onPadPan = (e: Event): void => {
+      const { dx, dy } = (e as CustomEvent<{ dx: number; dy: number }>).detail;
+      view.current.ox -= dx;
+      view.current.oy -= dy;
+      draw();
+    };
+    canvas.dataset.padPan = '';
+    canvas.addEventListener('padpan', onPadPan);
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => {
@@ -378,6 +391,7 @@ export function MapCanvas(props: Props) {
       canvas.removeEventListener('pointercancel', onUp);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('padpan', onPadPan);
     };
   }, []);
 
