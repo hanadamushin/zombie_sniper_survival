@@ -134,6 +134,16 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
     if (sp.cell === here) hereLabel = t('world.hereAt', { place: label });
     markers.push({ cell: sp.cell, kind: sp.kind === 'outpost' ? 'outpost' : 'home', label: sp.cell === here ? undefined : label, supply: true });
   }
+  // E1: parties out there, told apart by what they went for (colour, dashed ring and ⚔ for a sweep).
+  const parties = new Map<string, { cell: CellId; kind: 'scavenge' | 'sweep'; n: number }>();
+  for (const e of state.world.expeditions) {
+    const kind = e.purpose === 'sweep' ? 'sweep' : 'scavenge';
+    const key = `${e.target}:${kind}`;
+    const g = parties.get(key) ?? { cell: e.target, kind, n: 0 };
+    g.n += e.members.length;
+    parties.set(key, g);
+  }
+  for (const g of parties.values()) markers.push({ cell: g.cell, kind: g.kind, label: t(`world.exp.${g.kind}`, { n: g.n }) });
   if (selected !== null && selected !== here) markers.push({ cell: selected, kind: 'target' });
   if (travel) markers.push({ cell: travel.to, kind: 'target' });
   // MP2: the party's pins (on the ground of an area or on a cell of this map: shown on the cell either way).
@@ -193,7 +203,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
           <span>{t('world.legend.high')}</span>
         </div>
         <p class="legend marker-legend" data-testid="map-marker-legend">
-          {(['player', 'home', 'outpost', 'target', 'cache', ...STASH_IDS.some((id) => stashKnown(state, id) !== 'none') ? ['rumour', 'stash'] as const : []] as const).map((k) => (
+          {(['player', 'home', 'outpost', 'target', 'cache', ...STASH_IDS.some((id) => stashKnown(state, id) !== 'none') ? ['rumour', 'stash'] as const : [], ...state.world.expeditions.length > 0 ? ['scavenge', 'sweep'] as const : []] as const).map((k) => (
             <span key={k}><i class="dot" style={{ background: MARKER_COLOR[k] }} />{t(`world.legend.${k}` as TextKey)}</span>
           ))}
           <span><i class="dash" />{t('world.legend.sea')}</span>

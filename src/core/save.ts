@@ -222,6 +222,13 @@ MIGRATIONS[8] = (old) => {
 // with the player in an older save: nothing to convert.
 MIGRATIONS[9] = (old) => ({ ...old });
 
+// 10 -> 11 (E1): an expedition has a purpose. Every party out in an older save went scavenging.
+MIGRATIONS[10] = (old) => {
+  const world = { ...(old.world as Record<string, unknown>) };
+  if (Array.isArray(world.expeditions)) world.expeditions = (world.expeditions as Record<string, unknown>[]).map((e) => ({ purpose: 'scavenge', ...e }));
+  return { ...old, world };
+};
+
 export function migrate(raw: Record<string, unknown>): GameState {
   let data = raw;
   let version = typeof data.version === 'number' ? data.version : NaN;

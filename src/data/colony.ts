@@ -225,6 +225,25 @@ export const COLONY = {
     rescueChance: 0.3,
     rescuePerMember: 0.05,
     rescueGroup: [1, 2],
+    /**
+     * E1: a party sent to thin out a cell instead of searching it. Kills = killMul x the scavenging
+     * formula (members x weapon kills x (0.4 + danger)), never more than the cell holds or the rounds
+     * carried pay for. p = clamp(scavenging p - returnPenalty with danger weighted dangerWeightMul
+     * times, min, max - returnPenalty): a sweep is always the riskier trip.
+     */
+    sweep: {
+      killMul: 4,
+      /** Rounds per planned kill, for weapons that use ammunition (pistol, rifle). What is not fired comes home with the survivors. */
+      ammoPerKill: 1,
+      /** Ears per kill (scaled by the share that came back, as for scavenging). */
+      earsPerKill: 0.8,
+      /** Supplies picked up on the way: this share of a scavenging haul (and of the cell's loot used). */
+      lootMul: 0.2,
+      returnPenalty: 0.2,
+      dangerWeightMul: 1.3,
+      /** Hours in the cell (instead of searchHours). */
+      hours: 10,
+    },
   },
   /** Scavengers who stay home comb the home cell: same table, this share of the points, no risk. */
   forageFactor: 0.3,

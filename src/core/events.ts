@@ -2,7 +2,7 @@
 // Events are buffered during a tick and delivered to subscribers when the tick ends
 // (docs/04_architecture.md §6). Payloads may gain fields; add new event types at the bottom.
 
-import type { CellId, EntityId, Mode, Speed, ZombieKind } from './types.ts';
+import type { CellId, EntityId, ExpeditionPurpose, Mode, Speed, ZombieKind } from './types.ts';
 
 type Vec3 = [number, number, number];
 export type HitPart = 'head' | 'torso' | 'legs';
@@ -57,12 +57,12 @@ export type GameEvent = { pid?: number } & (
   | { type: 'survivorHired'; id: EntityId }
   | { type: 'survivorDied'; id: EntityId; cause: string }
   | { type: 'survivorLeft'; id: EntityId; reason: string }
-  | { type: 'expeditionReturned'; id: EntityId; survivors: EntityId[]; lost: EntityId[] }
+  | { type: 'expeditionReturned'; id: EntityId; survivors: EntityId[]; lost: EntityId[]; purpose?: ExpeditionPurpose; kills?: number }
   | { type: 'wagesPaid'; total: number; unpaid: number }
   // --- colony, added by 05 ---
   | { type: 'candidateFound'; id: EntityId; cell: CellId; by: 'player' | 'expedition' | 'radio' }
   | { type: 'spotSearched'; spot: number; items: string }
-  | { type: 'expeditionSent'; id: EntityId; target: CellId; members: EntityId[] }
+  | { type: 'expeditionSent'; id: EntityId; target: CellId; members: EntityId[]; purpose?: ExpeditionPurpose }
   | { type: 'earsDeposited'; amount: number }
   | { type: 'resupplied'; ammo: number }
   | { type: 'foodBought'; amount: number; cost: number; source: string }

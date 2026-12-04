@@ -28,7 +28,7 @@ import { placementError } from '../../src/sim/build/blueprints.ts';
 import { awayPlayer, hordeThreshold } from '../../src/sim/build/raids.ts';
 import { bedsTotal, isBuilt, isRuin, isUnlocked, plotInfo } from '../../src/sim/build/structures.ts';
 import { foodNeedPerDay, supplyDailyEars, supplyLot, supplyOpen, supplyPrice } from '../../src/sim/colony/economy.ts';
-import { expeditionAmmo, expeditionTargets, weaponAvailable } from '../../src/sim/colony/expeditions.ts';
+import { canSweepWith, expeditionAmmo, expeditionPlan, expeditionTargets, weaponAvailable } from '../../src/sim/colony/expeditions.ts';
 import { aptitude } from '../../src/sim/colony/jobs.ts';
 import { lootYield } from '../../src/sim/colony/loot.ts';
 import { ctxNow } from '../../src/sim/colony/stock.ts';
@@ -98,6 +98,12 @@ export interface Policy {
   idle?: boolean;
   /** C1: companions taken along on the hunt (0-4; at least three people always stay at home). */
   companions?: number;
+  /**
+   * E1: sweep parties — one at a time, sent to the next outpost site (Z up to `maxZ`) a few days
+   * before the outpost is wanted, so that the player finds it cleared — once the colony has
+   * `minPeople` (a sweep loses people). Absent: scavenging only.
+   */
+  sweep?: { maxZ: number; leadDays: number; minPeople: number };
 }
 
 export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
@@ -139,6 +145,11 @@ export interface Milestones {
   /** C1: companions killed (bitten to death) and the zombies they shot. */
   mateDead: number;
   mateKills: number;
+  /** E1: sweep parties sent and back, the zombies they put down, people lost on them, the day of the first outpost. */
+  sweeps?: number;
+  sweepKills?: number;
+  sweepDead?: number;
+  firstOutpost?: number | null;
 }
 
 export interface Game {
@@ -168,7 +179,7 @@ export function attach(state: GameState, grid: StaticGrid, policy: Policy): Game
   const sim = createSim({ grid, systems: HEADLESS, warn: () => {} });
   const g: Game = {
     state, sim, grid, policy, rows: [],
-    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0 },
+    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null },
     today: { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 },
   };
   sim.events.onAny((e: GameEvent) => onEvent(g, e));
@@ -199,6 +210,14 @@ function onEvent(g: Game, e: GameEvent): void {
     case 'outpostLost': m.outpostsLost++; break;
     case 'infectionStepped': m.inflow += e.homeInflow; break;
     case 'playerRevived': m.playerDeaths++; break;
+    case 'expeditionReturned':
+      if (e.purpose === 'sweep') {
+        m.sweeps = (m.sweeps ?? 0) + 1;
+        m.sweepKills = (m.sweepKills ?? 0) + (e.kills ?? 0);
+        m.sweepDead = (m.sweepDead ?? 0) + e.lost.length;
+      }
+      break;
+    case 'outpostFounded': m.firstOutpost ??= d; break;
   }
 }
 
@@ -876,6 +895,7 @@ function sendParty(g: Game): void {
   const size = Math.max(COLONY.expedition.minMembers, Math.min(COLONY.expedition.maxMembers, policy.party));
   const busy = new Set(state.world.expeditions.map((e) => e.target));
   const targets = expeditionTargets(state, grid);
+  sendSweep(g, pool, size, targets.map((t) => t.cell), busy);
   // Several parties a day while there are people for them, each to a cell of its own.
   for (let sent = state.world.expeditions.length; sent < 4 && pool.length >= size; sent++) {
     const members = pool.splice(0, size);
@@ -904,6 +924,29 @@ function sendParty(g: Game): void {
   }
 }
 
+/** E1: one sweep party at a time, to the cell the next outpost will go to (taken from the scavenging pool). */
+function sendSweep(g: Game, pool: Survivor[], size: number, reachable: CellId[], busy: Set<CellId>): void {
+  const { state, policy } = g;
+  if (!policy.sweep || pool.length < size || state.colony.survivors.length < policy.sweep.minPeople) return;
+  if (state.world.expeditions.some((e) => e.purpose === 'sweep')) return;
+  if (state.world.outposts.length >= policy.outposts(dayOf(state) + policy.sweep.leadDays)) return;
+  // The best outpost site that is not cleared yet (the cleared ones need no sweep).
+  const target = outpostTarget(g, policy.sweep.maxZ, new Set(reachable), true);
+  if (target === null || busy.has(target)) return;
+  const members = pool.slice(0, size);
+  // The strongest weapon whose rounds the stores can spare (a bow or a pipe needs none).
+  const weapon = [...EXPEDITION_WEAPONS].reverse().find((w) => {
+    if (!weaponAvailable(state, w) || !canSweepWith(w)) return false;
+    const plan = expeditionPlan(state, w, members.length, target, 'sweep');
+    return plan.ammo === 0 || state.colony.stock.ammo >= plan.ammo + 60;
+  });
+  if (!weapon) return;
+  pool.splice(0, size);
+  busy.add(target);
+  g.sim.dispatch({ type: 'sendExpedition', members: members.map((s) => s.id), target, weapon: weapon.id, purpose: 'sweep' });
+  g.sim.applyCommands(state);
+}
+
 // --- trips: outposts, caches, hunting grounds ---------------------------------------------------
 
 const TRIP_OUTPOST = 1;
@@ -921,7 +964,7 @@ function regionsHeld(g: Game): Set<number> {
 }
 
 /** The next cell to plant an outpost on: near, quiet, and on the way to a region the colony does not hold yet. */
-function outpostTarget(g: Game): CellId | null {
+function outpostTarget(g: Game, maxZ = 160, only?: Set<CellId>, uncleared = false): CellId | null {
   const { state, grid } = g;
   const home = state.world.homeCell!;
   const stations = [home, ...state.world.outposts.map((o) => o.cell)];
@@ -937,7 +980,7 @@ function outpostTarget(g: Game): CellId | null {
       if (seen.has(cell)) continue;
       seen.add(cell);
       const z = state.world.cells.Z[cell] ?? -1;
-      if (z < 0 || z > 160 || stations.includes(cell) || flag(state, `bad.${cell}`) > 0) continue;
+      if (z < 0 || z > maxZ || stations.includes(cell) || flag(state, `bad.${cell}`) > 0 || (only && !only.has(cell)) || (uncleared && isCleared(z))) continue;
       if (stations.some((t) => cellDistance(grid, t, cell) < 3)) continue; // spread them out
       const route = findRoute(grid, home, cell);
       if (!route) continue;

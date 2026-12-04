@@ -261,7 +261,8 @@ export interface ResearchState {
 
 export interface Outpost { id: EntityId; cell: CellId; tier: 1|2|3; ammo: number; garrison: EntityId[]; defense: number; }
 export interface Expedition { id: EntityId; members: EntityId[]; target: CellId; from: CellId;
-  weapon: string; departDay: number; departMinute: number; returnDay: number; returnMinute: number; resolved: boolean; }
+  weapon: string; departDay: number; departMinute: number; returnDay: number; returnMinute: number; resolved: boolean;
+  purpose?: 'scavenge'|'sweep'; rounds?: number; }   // E1（STATE_VERSION 11）: 目的（省略 = 物資探し）と掃討の持ち出し弾薬
 ```
 
 05 が追加（STATE_VERSION 4）:
@@ -313,6 +314,7 @@ export interface Expedition { id: EntityId; members: EntityId[]; target: CellId;
 - 他セッション向けの口（`jobs.ts`）: `distributeBuildWork(state, points, workOf?)`、`takeResearchPoints(state)`、`defenders(state)`、`farmPlots` / `housingBeds` / `facilityFactor`（`COLONY.facilities` の def id を `BuildState` から数える）
 - 拠点内の移動は `ai.ts`（見た目のみ。プレイヤーが本拠セルにいる間だけ動く）。仮の配置は `COLONY.camp`
 - プレイヤーの死: `tactical/combat.ts` は `deadT` を `DEATH_HOLD` で止めるだけ。`colony/morale.ts` の `updatePlayerDeath` が復帰か敗北を決める
+- **掃討の遠征（E1、STATE_VERSION 11）**: `colony/expeditions.ts` の `expeditionPlan`（倒す見込み・弾薬）・`returnChance(…, purpose)`・`expeditionHours`。数値は `COLONY.expedition.sweep`。結果の日誌は `log.expSwept` / `log.expCleared` / `log.expUnfired`、イベント `expeditionSent.purpose`・`expeditionReturned.purpose / kills`、断る理由 `sweepWeapon` / `purpose`。戦略地図の印 `MapMarker.kind` に `scavenge` / `sweep`
 - **同行（C1、STATE_VERSION 10）**: 同行者は `colony.survivors` の人のまま `location: { kind: 'party' }` と `Survivor.party: CompanionState`（指示 `order: 'follow'|'wait'|'goto'`・`hold`、いる区域 `cell`（−1 = 道中・まだ置いていない）、`pos` / `yaw`、`goal`、支給品 `issued` か棚の銃 `gun`、`mag` / `ammo`、持ち物 `carry`、列の順 `slot`）。数値は `data/companions.ts`
   - `colony/companions.ts`: 指名・解除（`join` / `release`、理由は `cannotJoin`）、武器（`arm`、`issuedWeapons`）、B での補充（`resupplyCompanions`）、本拠の区域での納品（`depositCompanions`、毎分）、食事（`companionMeal`: 本拠の備蓄 → 持参 → プレイヤーの所持）、死（`companionStep` が体力 0 の人を `killSurvivor(…, 'bitten')`）、プレイヤーの一人用の死で全員帰宅（`companionsHome`）。持ち物を倒れた場所に残すのは `colony/pack.ts` の `leavePack`（MP2 の `remains` を `pid = −生存者 id` で使う）。賃金 ×`wageMul` は `economy.ts payWages`、食事は `serveMeal`、士気は `morale.ts dailyMorale`
   - `tactical/companions.ts`（tactical システムの step、`updateZombies` の前に `updateCompanions`、後に `companionsAfterZombies`）: 区域での体は **`TacticalState` ごとの runtime（WeakMap、セーブしない）** にあり、`PlayerState`（id = −生存者 id）を合成の `InputFrame` で `updatePlayer` に歩かせる（建物・階段・はしご・橋はプレイヤーと同じ当たり判定）。行き先は 列の位置 → 直線が通らなければプレイヤーの通った跡 → `indoorStep` → `findPath`。射撃は `spawnBullet` に `Bullet.companion` を付けた本物の弾（`killZombie(…, by = 生存者 id)`、プレイヤーの戦績に数えない）。噛みつきはゾンビが `party.ts companionBodies` の体を追って `hurtPlayer` で与え、`companionsAfterZombies` が生存者の体力・感染に写す。追跡の流れ場はリーダーから 30m 以内ならリーダーのものを使う（`fieldBodyOf`）
@@ -331,7 +333,7 @@ xoshiro128**。状態はプレーンオブジェクトで、関数に渡して�
 **コマンド**（UI・入力 → sim）: 判別共用体 `Command`。`dispatch(cmd)` でキューに積み、次の tick 冒頭で適用。
 例: `{type:'assignJob', survivor, job}`, `{type:'placeBlueprint', def, tx, ty, rot}`, `{type:'cancelStructure', id}`,
 `{type:'hire', candidate}`, `{type:'dismiss', survivor}`, `{type:'startResearch', id}`, `{type:'setAllocation', allocation}`, `{type:'dismissEnding'}`（07）,
-`{type:'sendExpedition', members, target, weapon}`, `{type:'foundOutpost', cell}`, `{type:'travel', to}`,
+`{type:'sendExpedition', members, target, weapon, purpose?}`, `{type:'foundOutpost', cell}`, `{type:'travel', to}`,
 `{type:'setSpeed', speed}`, `{type:'buyFood', amount, source}`, `{type:'buySupply', resource, amount}`（09b: 耳で弾薬・金属・部品・医薬品・燃料）, `{type:'resupply'}`, `{type:'setMode', mode}`
 
 プレイヤーのリアルタイム操作（移動・視点・射撃）はコマンドではなく、毎ステップ渡す `InputFrame`:

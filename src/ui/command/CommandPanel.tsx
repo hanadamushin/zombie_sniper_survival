@@ -3,12 +3,12 @@
 
 import { Component } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
-import { RESOURCE_IDS, type CellId, type GameState, type JobId, type StaticGrid, type Survivor } from '../../core/types.ts';
+import { EXPEDITION_PURPOSES, RESOURCE_IDS, type CellId, type ExpeditionPurpose, type GameState, type JobId, type StaticGrid, type Survivor } from '../../core/types.ts';
 import { toAbsMinutes } from '../../core/time.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { COLONY, EXPEDITION_WEAPONS, expeditionWeapon, SUPPLY_IDS } from '../../data/colony.ts';
 import { craftingByHand, foodDays, foodNeedPerDay, supplyDailyEars, supplyLot, supplyOpen, supplyPrice, villageNear, villagePrice, wageDue } from '../../sim/colony/economy.ts';
-import { expeditionAmmo, expeditionBonus, expeditionDanger, expeditionRadius, expeditionTargets, returnChance, weaponAvailable } from '../../sim/colony/expeditions.ts';
+import { canSweepWith, expeditionAmmo, expeditionBonus, expeditionDanger, expeditionPlan, expeditionRadius, expeditionTargets, returnChance, weaponAvailable } from '../../sim/colony/expeditions.ts';
 import { farmPlots, housingBeds, jobMul, outputPerHour, seasonOf } from '../../sim/colony/jobs.ts';
 import { JOB_TECH } from '../../sim/colony/index.ts';
 import { craftBlocked } from '../../sim/colony/armory.ts';
@@ -347,6 +347,7 @@ function Expeditions({ state, actions, grid }: Props) {
   const [picked, setPicked] = useState<number[]>([]);
   const [target, setTarget] = useState<CellId | null>(null);
   const [weapon, setWeapon] = useState(() => [...EXPEDITION_WEAPONS].reverse().find((x) => x.ammo === 0 && weaponAvailable(state, x))?.id ?? 'unarmed');
+  const [purpose, setPurpose] = useState<ExpeditionPurpose>('scavenge');
   const home = state.world.homeCell;
   // Routes only change with the home cell; danger and loot are read live below.
   const targets = useMemo(() => (grid ? expeditionTargets(state, grid) : []), [grid, home, expeditionRadius(state), state.research.done.length]);
@@ -357,28 +358,35 @@ function Expeditions({ state, actions, grid }: Props) {
   const picked0 = expeditionWeapon(weapon);
   const w = picked0 && weaponAvailable(state, picked0) ? picked0 : EXPEDITION_WEAPONS[0]!;
   const now = toAbsMinutes(state.time);
-  const ammo = expeditionAmmo(state, w, members.length);
-  const enoughAmmo = state.colony.stock.ammo >= ammo;
+  const plan = chosen ? expeditionPlan(state, w, members.length, chosen.cell, purpose) : null;
+  const enoughAmmo = state.colony.stock.ammo >= (plan?.minAmmo ?? 0);
+  const sweepOk = purpose !== 'sweep' || canSweepWith(w);
   const sizeOk = members.length >= X.minMembers && members.length <= X.maxMembers;
   const toggle = (id: number): void => setPicked(members.includes(id) ? members.filter((x) => x !== id) : members.length < X.maxMembers ? [...members, id] : members);
   const cells = state.world.cells;
   const dangerNow = (cell: CellId): number => expeditionDanger(state, cell);
   const known = (cell: CellId): boolean => (cells.intel[cell] ?? 0) >= 1;
-  const chance = chosen && members.length > 0
-    ? members.reduce((sum, id) => sum + returnChance(fit.find((s) => s.id === id)!, w, members.length, dangerNow(chosen.cell), expeditionBonus(state)), 0) / members.length
+  const chanceOf = (p: ExpeditionPurpose): number => chosen && members.length > 0
+    ? members.reduce((sum, id) => sum + returnChance(fit.find((s) => s.id === id)!, w, members.length, dangerNow(chosen.cell), expeditionBonus(state), p), 0) / members.length
     : 0;
   const send = (): void => {
     if (!chosen) return;
-    actions.dispatch({ type: 'sendExpedition', members, target: chosen.cell, weapon: w.id });
+    actions.dispatch({ type: 'sendExpedition', members, target: chosen.cell, weapon: w.id, purpose });
     setPicked([]);
   };
+  // E1: both purposes side by side — the odds, the kills to expect and the rounds taken.
+  const compare = chosen && members.length > 0 ? EXPEDITION_PURPOSES.map((p) => {
+    const pl = expeditionPlan(state, w, members.length, chosen.cell, p);
+    const usable = p !== 'sweep' || canSweepWith(w);
+    return { p, pl, usable, chance: chanceOf(p), minutes: p === 'sweep' ? chosen.sweepMinutes : chosen.totalMinutes };
+  }) : [];
   return (
     <div class="expedition">
       <div class="running">
         {state.world.expeditions.length === 0 && <p class="empty">{t('cmd.exp.none')}</p>}
         {state.world.expeditions.map((e) => (
-          <p key={e.id} data-testid="expedition-running">
-            {t('cmd.exp.running', {
+          <p key={e.id} data-testid="expedition-running" data-purpose={e.purpose ?? 'scavenge'}>
+            {t(e.purpose === 'sweep' ? 'cmd.exp.runningSweep' : 'cmd.exp.running', {
               n: e.members.length,
               name: grid ? cellName(grid, e.target) : e.target,
               weapon: tk(`xweapon.${e.weapon}`),
@@ -428,13 +436,48 @@ function Expeditions({ state, actions, grid }: Props) {
               ))}
             </select>
           </label>
-          {chosen && members.length > 0 && (
-            <p class="note" data-testid="exp-estimate">
-              {t('cmd.exp.estimate', { time: formatDuration(chosen.totalMinutes), p: known(chosen.cell) ? Math.round(chance * 100) : '?' })}
-              {ammo > 0 ? ` ／ ${t(enoughAmmo ? 'cmd.exp.ammo' : 'cmd.exp.noAmmo', { n: ammo })}` : ''}
+          <div class="field">
+            <span class="label">{t('cmd.exp.purpose')}</span>
+            <div class="seg" role="radiogroup">
+              {EXPEDITION_PURPOSES.map((p) => (
+                <button key={p} role="radio" aria-checked={purpose === p} class={purpose === p ? 'on' : ''} data-testid={`exp-purpose-${p}`} onClick={() => setPurpose(p)}>{t(`cmd.exp.purpose.${p}` as TextKey)}</button>
+              ))}
+            </div>
+            <span class="note">{t(`cmd.exp.purposeNote.${purpose}` as TextKey)}</span>
+          </div>
+          {chosen && members.length > 0 && plan && (
+            <p class="note" data-testid="exp-estimate" data-purpose={purpose}>
+              {t('cmd.exp.estimate', { time: formatDuration(purpose === 'sweep' ? chosen.sweepMinutes : chosen.totalMinutes), p: known(chosen.cell) ? Math.round(chanceOf(purpose) * 100) : '?' })}
+              {plan.rounds > 0 || !enoughAmmo ? ` ／ ${t(enoughAmmo ? 'cmd.exp.ammo' : 'cmd.exp.noAmmo', { n: enoughAmmo ? plan.rounds : plan.minAmmo })}` : ''}
+              {!sweepOk ? ` ／ ${t('cmd.exp.sweepUnarmed')}` : ''}
             </p>
           )}
-          <button class="primary" data-testid="exp-send" disabled={!sizeOk || !chosen || !enoughAmmo} onClick={send}>{t('cmd.exp.send')}</button>
+          {compare.length > 0 && chosen && (
+            <div class="table-wrap">
+              <table class="exp-compare" data-testid="exp-compare">
+                <thead>
+                  <tr>
+                    {(['purpose', 'p', 'kills', 'ammo', 'time'] as const).map((k) => <th key={k}>{t(`cmd.exp.compare.${k}` as TextKey)}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {compare.map((row) => (
+                    <tr key={row.p} class={row.p === purpose ? 'on' : ''} data-testid={`exp-compare-${row.p}`} data-p={Math.round(row.chance * 100)} data-kills={row.usable ? row.pl.kills : 0} data-ammo={row.pl.rounds}>
+                      <td>{t(`cmd.exp.purpose.${row.p}` as TextKey)}</td>
+                      <td>{!row.usable ? '—' : known(chosen.cell) ? `${Math.round(row.chance * 100)}%` : '?'}</td>
+                      <td>
+                        {!row.usable ? '—' : known(chosen.cell) ? num(row.pl.kills) : '?'}
+                        {row.usable && row.p === 'sweep' && known(chosen.cell) ? t('cmd.exp.compare.zLeft', { n: num(Math.max(0, Math.floor(cells.Z[chosen.cell] ?? 0) - row.pl.kills)) }) : ''}
+                      </td>
+                      <td>{row.pl.rounds < row.pl.ammo ? t('cmd.exp.compare.short', { n: num(row.pl.rounds), need: num(row.pl.ammo) }) : num(row.pl.rounds)}</td>
+                      <td>{formatDuration(row.minutes)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button class="primary" data-testid="exp-send" disabled={!sizeOk || !chosen || !enoughAmmo || !sweepOk} onClick={send}>{t('cmd.exp.send')}</button>
         </>
       )}
     </div>

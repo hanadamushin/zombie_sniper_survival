@@ -13,7 +13,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 10;
+export const STATE_VERSION = 11;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -633,12 +633,20 @@ export interface Outpost {
   /** Ammunition on its way from the base: arrives on `day`. */
   convoy?: { day: number; ammo: number } | null;
 }
+/** E1: what a party goes out for — `scavenge` (supplies, spec §4.4) or `sweep` (thin out the cell's zombies). */
+export type ExpeditionPurpose = 'scavenge' | 'sweep';
+export const EXPEDITION_PURPOSES: readonly ExpeditionPurpose[] = ['scavenge', 'sweep'];
+
 export interface Expedition {
   id: EntityId;
   members: EntityId[];
   target: CellId;
   from: CellId;
   weapon: string;
+  /** E1: absent = `scavenge` (every save before version 11). */
+  purpose?: ExpeditionPurpose;
+  /** E1: rounds a sweep carried out of the stores (the kills cannot exceed what they pay for). Absent = none. */
+  rounds?: number;
   departDay: number;
   departMinute: number;
   returnDay: number;

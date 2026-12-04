@@ -40,5 +40,5 @@
 - `npm run tactical:preview` — 戦術マップ 5 区分を上から見た PNG を `tmp/tactical/` に書き出す（生成の目視確認）
 - `npm run e2e` — Playwright スモーク（ビルドして preview サーバで実行。`check` には含まれない）
 - `npm run rooms` — マルチプレイの部屋のサーバ（wrangler dev、8787 番。`npm run dev` と preview は `/api` をここへ通す。`npm run e2e` は自動で立てる）
-- `npm run balance` — 通しプレイのボット（4 ボット × 6 シード × 3 難易度 ほか 159 ゲーム、約 6 分。C1 の同行 1〜4 人を含む）。数値を変えたら回して `docs/balance_log.md` と見比べる。`npm run balance:play` は実シミュレーションでの序盤 30 分の自動操縦
+- `npm run balance` — 通しプレイのボット（4 ボット × 6 シード × 3 難易度 ほか 171 ゲーム、約 6 分。C1 の同行 1〜4 人、E1 の掃討なしの比較を含む）。数値を変えたら回して `docs/balance_log.md` と見比べる。`npm run balance:play` は実シミュレーションでの序盤 30 分の自動操縦
 - `npm run doors` — 全国 4,108 区域の「外から入れる扉」を歩いて数える（約 4 分。扉の段差が 0.5m を超える・歩いて入れない扉は 0 件のはず。建物の種類・配置・地形の生成を変えたら回す。`-- --cells 4800,18480` で一部だけ、`-- --before` で踏み段なし、`-- --player` で実際のプレイヤーの移動（updatePlayer）とゾンビでも歩く。約 25 分）

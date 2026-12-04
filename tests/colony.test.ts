@@ -12,7 +12,9 @@ import { TRAITS } from '../src/data/traits.ts';
 import { catchUp, colonySystem } from '../src/sim/colony/index.ts';
 import { foodPriceFor, supplyDailyEars, supplyLot, supplyPrice } from '../src/sim/colony/economy.ts';
 import { interactionAt } from '../src/sim/colony/encounters.ts';
-import { expeditionsMinute, expeditionTargets, returnChance, sendExpedition } from '../src/sim/colony/expeditions.ts';
+import { expeditionPlan, expeditionsMinute, expeditionTargets, returnChance, sendExpedition } from '../src/sim/colony/expeditions.ts';
+import { isCleared } from '../src/sim/world/derive.ts';
+import { foundError } from '../src/sim/world/outposts.ts';
 import { activityAt, defenders, distributeBuildWork, mealPerDay, outputPerHour, seasonFactor, takeResearchPoints, workHours } from '../src/sim/colony/jobs.ts';
 import { ctxNow } from '../src/sim/colony/stock.ts';
 import { generateSurvivor, signingFee, statSum, wageOf } from '../src/sim/colony/survivors.ts';
@@ -477,6 +479,150 @@ describe('expeditions', () => {
     }
     expect(found).toBe(3); // never more than were hiding there
     expect(state.colony.candidates.every((s) => s.fromCell === target.cell)).toBe(true);
+  });
+
+  // E1: a sweep — many more kills, few supplies, worse odds; capped by the cell's Z and the rounds carried.
+  describe('sweep (E1)', () => {
+    const SW = COLONY.expedition.sweep;
+    const NON_EARS = RESOURCE_IDS.filter((r) => r !== 'ears' && r !== 'ammo');
+    /** The same party, weapon and seed sent `trips` times for one purpose; totals of what came of it. */
+    function trips(purpose: 'scavenge' | 'sweep', weapon: string, n = 4, count = 150, z = 30_000) {
+      const r = rig(false, 11);
+      const { state } = r;
+      const target = expeditionTargets(state, grid).find((t) => grid.cells[t.cell]!.land === 'suburb') ?? expeditionTargets(state, grid)[0]!;
+      const cells = state.world.cells;
+      let kills = 0;
+      let haul = 0;
+      let ok = 0;
+      for (let i = 0; i < count; i++) {
+        state.colony.survivors = [];
+        state.colony.candidates = [];
+        state.colony.stock.ammo = 900;
+        cells.Z[target.cell] = z;
+        cells.loot[target.cell] = 1;
+        for (const res of NON_EARS) state.colony.stock[res] = 0;
+        const ids = party(r, n);
+        const c = ctxNow(state, grid, () => {});
+        expect(sendExpedition(c, ids, target.cell, weapon, purpose)).toBeNull();
+        expect(state.world.expeditions[0]!.purpose).toBe(purpose);
+        expeditionsMinute({ ...c, day: c.day + 3 });
+        kills += z - cells.Z[target.cell]!;
+        for (const res of NON_EARS) haul += state.colony.stock[res];
+        ok += state.colony.survivors.filter((s) => s.status === 'ok').length;
+      }
+      return { kills: kills / count, haul: haul / count, rate: ok / (n * count), target };
+    }
+
+    it('kills more, brings home less and comes back less often than scavenging (same party, weapon, seed)', () => {
+      for (const weapon of ['melee', 'rifleArmor']) {
+        const a = trips('scavenge', weapon);
+        const b = trips('sweep', weapon);
+        expect(b.kills, weapon).toBeGreaterThan(a.kills * 3);
+        expect(b.haul, weapon).toBeLessThan(a.haul * 0.4);
+        expect(b.rate, weapon).toBeLessThan(a.rate - 0.1);
+        const danger = 0.83; // suburb or rural at Z 30,000 — what the order screen shows
+        const pA = returnChance(person(), expeditionWeapon(weapon)!, 4, danger);
+        const pB = returnChance(person(), expeditionWeapon(weapon)!, 4, danger, 0, 'sweep');
+        expect(Math.abs(b.rate - pB), weapon).toBeLessThan(0.07);
+        expect(pB).toBeLessThan(pA);
+      }
+    });
+
+    it('is riskier by the penalty even where scavenging is capped at the top, and never under the floor', () => {
+      for (const w of EXPEDITION_WEAPONS) {
+        for (const danger of [0, 0.2, 0.6, 1]) {
+          const a = returnChance(person({ ath: 10, spd: 10 }), w, 6, danger);
+          const b = returnChance(person({ ath: 10, spd: 10 }), w, 6, danger, 0, 'sweep');
+          expect(b).toBeLessThan(a);
+          expect(b).toBeLessThanOrEqual(COLONY.expedition.max - SW.returnPenalty + 1e-9);
+          expect(returnChance(person({ ath: 1, spd: 1 }), w, 2, 1, -1, 'sweep')).toBe(COLONY.expedition.min);
+        }
+      }
+    });
+
+    it("never kills more than the cell holds or the rounds carried pay for; what is not fired comes home", () => {
+      const r = rig(false, 11);
+      const { state } = r;
+      const target = expeditionTargets(state, grid)[0]!.cell;
+      const cells = state.world.cells;
+      // A small cell: everything in it, no more.
+      cells.Z[target] = 37;
+      state.colony.stock.ammo = 400;
+      let c = ctxNow(state, grid, () => {});
+      const plan = expeditionPlan(state, expeditionWeapon('rifleArmor')!, 4, target, 'sweep');
+      expect(plan.planned).toBe(37);
+      expect(sendExpedition(c, party(r, 4), target, 'rifleArmor', 'sweep')).toBeNull();
+      expect(state.colony.stock.ammo).toBe(400 - plan.rounds);
+      expect(plan.rounds).toBe(Math.max(48, 37 * SW.ammoPerKill));
+      expeditionsMinute({ ...c, day: c.day + 3 });
+      expect(cells.Z[target]).toBe(0);
+      expect(state.colony.stock.ammo).toBeGreaterThan(400 - plan.rounds); // unfired rounds came back
+      // Few rounds in the stores: the party goes with what there is and kills only that many.
+      state.colony.survivors = [];
+      cells.Z[target] = 5000;
+      state.colony.stock.ammo = 60;
+      c = ctxNow(state, grid, () => {});
+      const short = expeditionPlan(state, expeditionWeapon('rifleArmor')!, 4, target, 'sweep');
+      expect(short.ammo).toBeGreaterThan(60);
+      expect(short.rounds).toBe(60);
+      expect(short.kills).toBe(60);
+      expect(sendExpedition(c, party(r, 4), target, 'rifleArmor', 'sweep')).toBeNull();
+      expect(state.colony.stock.ammo).toBe(0);
+      expect(state.world.expeditions[0]!.rounds).toBe(60);
+      expeditionsMinute({ ...c, day: c.day + 3 });
+      expect(5000 - cells.Z[target]!).toBe(60);
+      // Fewer than the scavenging issue: it cannot go at all.
+      state.colony.survivors = [];
+      state.colony.stock.ammo = 47;
+      c = ctxNow(state, grid, () => {});
+      expect(sendExpedition(c, party(r, 4), target, 'rifleArmor', 'sweep')).toBe('noAmmo');
+      expect(sendExpedition(c, party(r, 4), target, 'unarmed', 'sweep')).toBe('sweepWeapon');
+      // A bow needs no rounds: the cap is the cell.
+      expect(expeditionPlan(state, expeditionWeapon('bow')!, 4, target, 'sweep').rounds).toBe(0);
+    });
+
+    it('a cell swept under 20 is cleared: an outpost may go there, and the log says so', () => {
+      const r = rig(false, 11);
+      const { state } = r;
+      const target = expeditionTargets(state, grid).find((t) => foundError(state, grid, t.cell) === 'notCleared')!.cell;
+      const cells = state.world.cells;
+      cells.Z[target] = 60;
+      state.colony.stock.ammo = 900;
+      const c = ctxNow(state, grid, () => {});
+      expect(sendExpedition(c, party(r, 6), target, 'rifleArmor', 'sweep')).toBeNull();
+      const exp = state.world.expeditions[0]!;
+      expect(exp.returnDay * 1440 + exp.returnMinute - (c.day * 1440 + c.minute)).toBe(expeditionTargets(state, grid).find((t) => t.cell === target)!.sweepMinutes);
+      expeditionsMinute({ ...c, day: c.day + 3 });
+      expect(isCleared(cells.Z[target]!)).toBe(true);
+      expect(cells.intel[target]).toBe(2);
+      expect(foundError(state, grid, target)).not.toBe('notCleared');
+      const texts = state.colony.log.map((l) => l.text);
+      expect(texts).toContain('log.expSentSweep');
+      expect(texts).toContain('log.expSwept');
+      expect(texts).toContain('log.expCleared');
+      expect(texts).not.toContain('log.expKills');
+    });
+
+    it('keeps its purpose through save and load; an older save comes back as scavenging', () => {
+      const r = rig(false, 11);
+      const { state } = r;
+      const target = expeditionTargets(state, grid)[0]!.cell;
+      state.colony.stock.ammo = 900;
+      r.sim.dispatch({ type: 'sendExpedition', members: party(r, 3), target, weapon: 'pistol', purpose: 'sweep' });
+      r.run(1);
+      const copy = deserialize(serialize(state));
+      expect(copy.world.expeditions[0]!.purpose).toBe('sweep');
+      expect(copy.world.expeditions[0]!.rounds).toBe(state.world.expeditions[0]!.rounds);
+      const old = JSON.parse(serialize(state)) as { version: number; world: { expeditions: Record<string, unknown>[] } };
+      old.version = 10;
+      for (const e of old.world.expeditions) {
+        delete e.purpose;
+        delete e.rounds;
+      }
+      const up = deserialize(JSON.stringify(old));
+      expect(up.version).toBe(STATE_VERSION);
+      expect(up.world.expeditions[0]!.purpose).toBe('scavenge');
+    });
   });
 
   it('rejects bad orders', () => {

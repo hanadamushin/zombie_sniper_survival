@@ -112,7 +112,7 @@ export const colonySystem: System = {
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
     sendExpedition(state, cmd, ctx) {
-      const reason = sendExpedition(ctxNow(state, ctx.grid, ctx.emit), cmd.members, cmd.target, cmd.weapon);
+      const reason = sendExpedition(ctxNow(state, ctx.grid, ctx.emit), cmd.members, cmd.target, cmd.weapon, cmd.purpose ?? 'scavenge');
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
     setPolicy(state, cmd) {

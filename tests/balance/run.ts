@@ -8,6 +8,7 @@
 //   branches   the solid bot with each exclusive branch the other way   (days to the declaration)
 //   land       the solid bot from a quiet, a busy and a suburban start  (income and damage)
 //   party      the solid bot taking 1-4 companions along (C1; 0 is the solid bot of `bots`)
+//   sweep      the solid and expand bots without sweep parties (E1; with them: their games in `bots`)
 // Per game a CSV with one row per day goes to <out>/<suite>/<name>.csv; the summary of every game
 // to <out>/summary.json and, as tables, to <out>/summary.md. Games run in parallel worker processes.
 // Exit code 1 when an invariant was broken or a saved-and-loaded game came out differently.
@@ -36,6 +37,8 @@ export interface Job {
   flip?: BranchId;
   /** C1: companions taken along (Policy.companions). */
   companions?: number;
+  /** E1: play without sweep parties (Policy.sweep removed). */
+  noSweep?: boolean;
   /** Save, load and continue on this day, and compare with the game played in one go. */
   reloadDay?: number;
 }
@@ -66,6 +69,7 @@ function policyOf(job: Job): Policy {
   if (job.skill) p = { ...p, skill: SKILLS[job.skill] as Skill };
   if (job.flip) p = { ...p, branch: { ...BRANCH_A, [job.flip]: 'b' } };
   if (job.companions !== undefined) p = { ...p, companions: job.companions };
+  if (job.noSweep) p = { ...p, sweep: undefined };
   return p;
 }
 
@@ -162,6 +166,9 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
       }
     }
   }
+  if (want('sweep')) {
+    for (const bot of ['solid', 'expand']) for (const seed of seeds) jobs.push({ suite: 'sweep', name: `${bot}_nosweep_s${seed}`, bot, seed, difficulty: 1, days, noSweep: true });
+  }
   return jobs;
 }
 
@@ -229,6 +236,20 @@ function summarise(results: Result[], days: number): string {
     for (const [n, rs] of by(party, (r) => String(r.job.companions ?? 0))) {
       const med = (f: (r: Result) => number | null): string => fmt(median(nn(rs.map(f))));
       out.push(`| ${n} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.era[2]!)} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${med((r) => r.m.mateDead ?? 0)} | ${med((r) => r.m.deserted)} | ${med((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!)} | ${med((r) => r.kills)} / ${med((r) => r.m.mateKills ?? 0)} | ${med((r) => r.m.dryDays)} | ${med((r) => r.m.playerDeaths)} | ${med((r) => Number(r.end.morale))} |`);
+    }
+    out.push('');
+  }
+  // E1: the solid and expand bots with sweep parties (their games in `bots`, standard) and without.
+  if (results.some((r) => r.job.suite === 'sweep')) {
+    out.push(`### 掃討の遠征（標準、${days} 日。「あり」は「ボット × 難易度」の標準）`, '',
+      '| ボット | 掃討 | 建国 | 建国到達 | 崩壊 | 最初の駐屯地 | 再建期 | 復興期 | 最大人口 | 死者 | 掃討の回数 | 掃討で倒した数 | 掃討での死者 | 30 日の耳の収入 | 150 日目の耳 |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const bot of ['solid', 'expand']) {
+      for (const on of [true, false]) {
+        const rs = on ? results.filter((r) => r.job.suite === 'bots' && r.job.bot === bot && r.job.difficulty === 1) : results.filter((r) => r.job.suite === 'sweep' && r.job.bot === bot);
+        if (rs.length === 0) continue;
+        const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
+        out.push(`| ${bot} | ${on ? 'あり' : 'なし'} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.firstOutpost)} | ${med((r) => r.m.era[2]!)} | ${med((r) => r.m.era[3]!)} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${med((r) => r.m.sweeps ?? 0)} | ${med((r) => r.m.sweepKills ?? 0)} | ${med((r) => r.m.sweepDead ?? 0)} | ${med((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!)} | ${med((r) => Number(r.end.ears))} |`);
+      }
     }
     out.push('');
   }

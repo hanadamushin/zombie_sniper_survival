@@ -9,7 +9,8 @@ export interface MapMarker {
   cell: CellId;
   /** O1: `rumour` what a clue says of a hidden stash, `stash` its cell once known. */
   /** MP2: `mate` another player of the party, `pin` a player's pin. */
-  kind: 'player' | 'home' | 'target' | 'candidate' | 'source' | 'outpost' | 'cache' | 'rumour' | 'stash' | 'mate' | 'pin';
+  /** E1: `scavenge` / `sweep` a party out there (the sweep's ring is dashed). */
+  kind: 'player' | 'home' | 'target' | 'candidate' | 'source' | 'outpost' | 'cache' | 'rumour' | 'stash' | 'mate' | 'pin' | 'scavenge' | 'sweep';
   /** 07c: ammunition can be taken here — drawn as a badge beside the ring. */
   supply?: boolean;
   label?: string;
@@ -57,7 +58,7 @@ export function setSupplyGlyph(glyph: string): void {
 }
 /** L1: the landmark diamond. */
 export const LANDMARK_COLOR = '#e8c25a';
-export const MARKER_COLOR: Record<MapMarker['kind'], string> = { player: '#ffffff', home: '#c9a24a', target: '#7fd4ff', candidate: '#ffffff', source: '#ff5a4a', outpost: '#8fd48a', cache: '#8fb4ff', rumour: '#e0a0ff', stash: '#ff9f3a', mate: '#9fe8ff', pin: '#ffd54a' };
+export const MARKER_COLOR: Record<MapMarker['kind'], string> = { player: '#ffffff', home: '#c9a24a', target: '#7fd4ff', candidate: '#ffffff', source: '#ff5a4a', outpost: '#8fd48a', cache: '#8fb4ff', rumour: '#e0a0ff', stash: '#ff9f3a', mate: '#9fe8ff', pin: '#ffd54a', scavenge: '#d9c27a', sweep: '#ff6a3d' };
 
 export function MapCanvas(props: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -227,9 +228,11 @@ export function MapCanvas(props: Props) {
       ctx.arc(x, y, r + 1.5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = MARKER_COLOR[m.kind];
+      if (m.kind === 'sweep') ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.setLineDash([]);
       if (m.supply) {
         // Ammunition badge: a blue square with 弾 at the upper left of the ring.
         const bx = x - r - 12;

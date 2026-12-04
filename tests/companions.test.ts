@@ -8,7 +8,7 @@ import type { GameEvent } from '../src/core/events.ts';
 import { seedRng, stream } from '../src/core/rng.ts';
 import { toAbsMinutes } from '../src/core/time.ts';
 import { deserialize, serialize } from '../src/core/save.ts';
-import { createInitialState, emptyInputFrame, type GameState, type InputFrame, type StaticGrid, type Survivor } from '../src/core/types.ts';
+import { createInitialState, emptyInputFrame, STATE_VERSION, type GameState, type InputFrame, type StaticGrid, type Survivor } from '../src/core/types.ts';
 import { BALANCE } from '../src/data/balance.ts';
 import { COLONY } from '../src/data/colony.ts';
 import { COMPANION } from '../src/data/companions.ts';
@@ -374,7 +374,7 @@ describe('companions: cost, saves and multiplayer', () => {
     // Version 9 -> 10.
     const old = JSON.parse(serialize(createInitialState(3, 1))) as Record<string, unknown>;
     old.version = 9;
-    expect(deserialize(JSON.stringify(old)).version).toBe(10);
+    expect(deserialize(JSON.stringify(old)).version).toBe(STATE_VERSION); // 10 since C1, 11 since E1
   });
 
   it('multiplayer: only the host takes companions and gives them orders', () => {

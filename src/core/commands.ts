@@ -2,7 +2,7 @@
 // the next tick (docs/04_architecture.md §6). UI and render never mutate GameState directly.
 // A system implements a command by listing a handler in its `commands` map (see sim/system.ts).
 
-import type { CellId, EntityId, JobId, Mode, Speed, TechCategory } from './types.ts';
+import type { CellId, EntityId, ExpeditionPurpose, JobId, Mode, Speed, TechCategory } from './types.ts';
 
 type Vec3 = [number, number, number];
 
@@ -24,7 +24,7 @@ export type Command = { pid?: number } & (
   | { type: 'buyFood'; amount: number; source: string }
   /** 09b: supplies for ears (ammo, metal, parts, medicine, fuel; data/colony.ts economy.supply). */
   | { type: 'buySupply'; resource: string; amount: number }
-  | { type: 'sendExpedition'; members: EntityId[]; target: CellId; weapon: string }
+  | { type: 'sendExpedition'; members: EntityId[]; target: CellId; weapon: string; purpose?: ExpeditionPurpose }
   | { type: 'setPolicy'; autoBuyFood: boolean }
   // --- build / defense (06) ---
   | { type: 'placeBlueprint'; def: string; tx: number; ty: number; rot: 0 | 1 | 2 | 3 }

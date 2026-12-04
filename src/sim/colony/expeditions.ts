@@ -1,16 +1,17 @@
-// Scavenging expeditions (spec §4.4): send a party to a cell, wait, roll who comes back, bring home
-// loot, ears and sometimes people. Nothing of it is drawn — the result is told in the log.
+// Expeditions (spec §4.4): send a party to a cell, wait, roll who comes back, bring home loot, ears
+// and sometimes people. E1: a party goes either scavenging or to sweep the cell (many more kills, few
+// supplies, worse odds). Nothing of it is drawn — the result is told in the log.
 
 import { chance, randInt, randRange, stream } from '../../core/rng.ts';
 import { addMinutes, hasReached } from '../../core/time.ts';
-import { allocId, type CellId, type Expedition, type GameState, type ResourceId, type StaticGrid, type Survivor } from '../../core/types.ts';
+import { allocId, type CellId, type Expedition, type ExpeditionPurpose, type GameState, type ResourceId, type StaticGrid, type Survivor } from '../../core/types.ts';
 import { COLONY, expeditionWeapon, type ExpeditionWeapon } from '../../data/colony.ts';
 import { lootYield } from './loot.ts';
 import { RESEARCH } from '../../data/techs.ts';
 import { traitOf } from '../../data/traits.ts';
 import { techUnlocked } from '../build/structures.ts';
 import { getMod } from '../research/modifiers.ts';
-import { dangerOf, removeZombies } from '../world/derive.ts';
+import { dangerOf, isCleared, removeZombies } from '../world/derive.ts';
 import { cellDistance, cellsWithin } from '../world/grid.ts';
 import { findRoute } from '../world/travel.ts';
 import { expeditionHaul, stashTargets } from '../world/stash.ts';
@@ -22,11 +23,30 @@ import { rackHas } from './armory.ts';
 import { WEAPONS } from '../../data/weapons.ts';
 
 const X = COLONY.expedition;
+const SW = X.sweep;
 
-/** Chance that one member comes back unharmed (spec §4.4). */
-export function returnChance(s: Pick<Survivor, 'ath' | 'spd' | 'trait'>, weapon: ExpeditionWeapon, partySize: number, danger: number, bonus = 0): number {
-  const p = X.base + X.perAth * s.ath + X.perSpd * s.spd + weapon.bonus + bonus + X.perMember * (partySize - 1) - X.dangerWeight * danger + (traitOf(s.trait).returnBonus ?? 0);
-  return Math.min(X.max, Math.max(X.min, p));
+/** Chance that one member comes back unharmed (spec §4.4; E1: a sweep is riskier). */
+export function returnChance(s: Pick<Survivor, 'ath' | 'spd' | 'trait'>, weapon: ExpeditionWeapon, partySize: number, danger: number, bonus = 0, purpose: ExpeditionPurpose = 'scavenge'): number {
+  const sweep = purpose === 'sweep';
+  const dangerWeight = X.dangerWeight * (sweep ? SW.dangerWeightMul : 1);
+  const penalty = sweep ? SW.returnPenalty : 0;
+  const p = X.base + X.perAth * s.ath + X.perSpd * s.spd + weapon.bonus + bonus + X.perMember * (partySize - 1) - dangerWeight * danger - penalty + (traitOf(s.trait).returnBonus ?? 0);
+  return Math.min(X.max - penalty, Math.max(X.min, p));
+}
+
+/** Zombies a party of `members` with `weapon` puts down in a cell of `danger` (before the cell's Z and the rounds cap it). */
+export function expeditionKills(weapon: ExpeditionWeapon, members: number, danger: number, purpose: ExpeditionPurpose = 'scavenge'): number {
+  return Math.round(members * weapon.kills * (0.4 + danger) * (purpose === 'sweep' ? SW.killMul : 1));
+}
+
+/** Hours spent in the target cell. */
+export function expeditionHours(purpose: ExpeditionPurpose = 'scavenge'): number {
+  return purpose === 'sweep' ? SW.hours : X.searchHours;
+}
+
+/** E1: a weapon a sweep can be sent out with (one that kills at all). */
+export function canSweepWith(weapon: ExpeditionWeapon): boolean {
+  return weapon.kills > 0;
 }
 
 /** W1: a weapon on the rack at home equips a party before its technology (pistol, bow, any rifle). */
@@ -56,11 +76,41 @@ export function expeditionAmmo(state: GameState, weapon: ExpeditionWeapon, membe
   return Math.ceil(getMod(state, 'ammo.issue', weapon.ammo) * members);
 }
 
+/**
+ * E1: what a party would do out there, for the order screen and the sweep itself: the kills it
+ * plans (capped by the cell's Z now), the rounds it wants (`ammo`) and how many of those the
+ * stores can give (`rounds`), and the kills those rounds allow (`kills`).
+ */
+export interface ExpeditionPlan {
+  purpose: ExpeditionPurpose;
+  planned: number;
+  kills: number;
+  ammo: number;
+  rounds: number;
+  /** The least the party leaves with (the scavenging issue): fewer rounds in the stores and it cannot go. */
+  minAmmo: number;
+}
+export function expeditionPlan(state: GameState, weapon: ExpeditionWeapon, members: number, cell: CellId, purpose: ExpeditionPurpose = 'scavenge'): ExpeditionPlan {
+  const minAmmo = expeditionAmmo(state, weapon, members);
+  const z = Math.max(0, Math.floor(state.world.cells.Z[cell] ?? 0));
+  const planned = Math.min(z, expeditionKills(weapon, members, expeditionDanger(state, cell), purpose));
+  if (purpose !== 'sweep' || weapon.ammo <= 0) return { purpose, planned, kills: planned, ammo: minAmmo, rounds: minAmmo, minAmmo };
+  const ammo = Math.max(minAmmo, Math.ceil(planned * SW.ammoPerKill));
+  const rounds = Math.min(ammo, Math.max(minAmmo, Math.floor(state.colony.stock.ammo)));
+  return { purpose, planned, kills: Math.min(planned, sweepCap(weapon, rounds)), ammo, rounds, minAmmo };
+}
+/** Kills the rounds a sweep carries pay for (no cap for weapons without ammunition). */
+function sweepCap(weapon: ExpeditionWeapon, rounds: number): number {
+  return weapon.ammo > 0 && SW.ammoPerKill > 0 ? Math.floor(rounds / SW.ammoPerKill) : Infinity;
+}
+
 export interface ExpeditionTarget {
   cell: CellId;
   /** Minutes one way, and for the whole trip including the search. */
   travelMinutes: number;
   totalMinutes: number;
+  /** E1: the whole trip for a sweep. */
+  sweepMinutes: number;
   danger: number;
 }
 
@@ -77,13 +127,13 @@ export function expeditionTargets(state: GameState, grid: StaticGrid): Expeditio
     if (cell === home) continue;
     const route = findRoute(grid, home, cell);
     if (!route) continue;
-    out.push({ cell, travelMinutes: route.minutes, totalMinutes: Math.round((2 * route.minutes + X.searchHours * 60) * timeMul), danger: expeditionDanger(state, cell) });
+    out.push({ cell, travelMinutes: route.minutes, totalMinutes: Math.round((2 * route.minutes + X.searchHours * 60) * timeMul), sweepMinutes: Math.round((2 * route.minutes + SW.hours * 60) * timeMul), danger: expeditionDanger(state, cell) });
   }
   return out.sort((a, b) => a.travelMinutes - b.travelMinutes || a.cell - b.cell);
 }
 
 /** Handle `sendExpedition`. Returns a rejection reason or null. */
-export function sendExpedition(c: ColonyCtx, memberIds: number[], target: CellId, weaponId: string): string | null {
+export function sendExpedition(c: ColonyCtx, memberIds: number[], target: CellId, weaponId: string, purpose: ExpeditionPurpose = 'scavenge'): string | null {
   const { state, grid } = c;
   const home = state.world.homeCell;
   if (!grid || home === null) return 'noMap';
@@ -93,18 +143,21 @@ export function sendExpedition(c: ColonyCtx, memberIds: number[], target: CellId
   if (members.some((s) => !s || !isFit(s))) return 'memberUnavailable';
   const weapon = expeditionWeapon(weaponId);
   if (!weapon || !weaponAvailable(state, weapon)) return 'weapon';
+  if (purpose !== 'scavenge' && purpose !== 'sweep') return 'purpose';
+  if (purpose === 'sweep' && !canSweepWith(weapon)) return 'sweepWeapon';
   if (!grid.cells[target] || target === home || (cellDistance(grid, home, target) > expeditionRadius(state) && !stashTargets(state).includes(target))) return 'tooFar';
   const route = findRoute(grid, home, target);
   if (!route) return 'noRoute';
-  const ammo = expeditionAmmo(state, weapon, ids.length);
-  if (state.colony.stock.ammo < ammo) return 'noAmmo';
-  if (ammo > 0) moveStock(c, 'ammo', -ammo);
+  const plan = expeditionPlan(state, weapon, ids.length, target, purpose);
+  if (state.colony.stock.ammo < plan.minAmmo) return 'noAmmo';
+  if (plan.rounds > 0) moveStock(c, 'ammo', -plan.rounds);
 
-  const back = addMinutes({ day: c.day, minute: c.minute }, Math.round((2 * route.minutes + X.searchHours * 60) * getMod(state, 'expedition.time', 1)));
+  const back = addMinutes({ day: c.day, minute: c.minute }, Math.round((2 * route.minutes + expeditionHours(purpose) * 60) * getMod(state, 'expedition.time', 1)));
   const exp: Expedition = {
-    id: allocId(state), members: ids, target, from: home, weapon: weapon.id,
+    id: allocId(state), members: ids, target, from: home, weapon: weapon.id, purpose,
     departDay: c.day, departMinute: c.minute, returnDay: back.day, returnMinute: back.minute, resolved: false,
   };
+  if (purpose === 'sweep') exp.rounds = plan.rounds;
   state.world.expeditions.push(exp);
   for (const s of members as Survivor[]) {
     s.status = 'away';
@@ -112,8 +165,8 @@ export function sendExpedition(c: ColonyCtx, memberIds: number[], target: CellId
     s.weapon = weapon.id;
     s.task = null;
   }
-  logEntry(c, 'expedition', 'log.expSent', { names: (members as Survivor[]).map((s) => s.name).join('、'), n: ids.length, cell: target, weapon: weapon.id });
-  c.emit({ type: 'expeditionSent', id: exp.id, target, members: ids });
+  logEntry(c, 'expedition', purpose === 'sweep' ? 'log.expSentSweep' : 'log.expSent', { names: (members as Survivor[]).map((s) => s.name).join('、'), n: ids.length, cell: target, weapon: weapon.id, rounds: plan.rounds });
+  c.emit({ type: 'expeditionSent', id: exp.id, target, members: ids, purpose });
   return null;
 }
 
@@ -138,19 +191,21 @@ function resolve(c: ColonyCtx, exp: Expedition): void {
   const danger = expeditionDanger(state, exp.target);
   const bonus = expeditionBonus(state);
   const land = grid?.cells[exp.target]?.land ?? 'rural';
+  const purpose: ExpeditionPurpose = exp.purpose === 'sweep' ? 'sweep' : 'scavenge';
+  const sweep = purpose === 'sweep';
 
   const fine: Survivor[] = [];
   const hurt: Survivor[] = [];
   const dead: Survivor[] = [];
   for (const s of party) {
-    if (chance(rng, returnChance(s, weapon, party.length, danger, bonus))) fine.push(s);
+    if (chance(rng, returnChance(s, weapon, party.length, danger, bonus, purpose))) fine.push(s);
     else if (chance(rng, X.deathShare)) dead.push(s);
     else hurt.push(s);
   }
 
   // What they carry home: scavenging output over the search hours, scaled by what the cell still holds.
   const loot = Math.max(0, cells.loot[exp.target] ?? 0);
-  const pointsOf = (s: Survivor): number => outputPerHour({ ...s, status: 'ok' }, 'scavenging') * jobMul(state, 'scavenging') * X.searchHours;
+  const pointsOf = (s: Survivor): number => outputPerHour({ ...s, status: 'ok' }, 'scavenging') * jobMul(state, 'scavenging') * X.searchHours * (sweep ? SW.lootMul : 1);
   let points = 0;
   let best: Survivor | null = null;
   for (const s of fine) {
@@ -169,13 +224,18 @@ function resolve(c: ColonyCtx, exp: Expedition): void {
   }
   cells.loot[exp.target] = Math.max(0, loot - points * X.lootPerPoint);
 
-  // Zombies put down on the way, and their ears.
-  const kills = removeZombies(state, exp.target, Math.round(party.length * weapon.kills * (0.4 + danger)));
-  const ears = Math.floor(kills * X.earsPerKill * ((fine.length + hurt.length) / Math.max(1, party.length)));
+  // Zombies put down on the way (E1: a sweep, as many as its rounds pay for), and their ears.
+  const share = (fine.length + hurt.length) / Math.max(1, party.length);
+  const rounds = sweep ? Math.max(0, exp.rounds ?? 0) : 0;
+  const kills = removeZombies(state, exp.target, Math.min(expeditionKills(weapon, party.length, danger, purpose), sweep ? sweepCap(weapon, rounds) : Infinity));
+  const ears = Math.floor(kills * (sweep ? SW.earsPerKill : X.earsPerKill) * share);
   if (ears > 0) {
     moveEars(c, 'income', ears);
     haul.ears = ears;
   }
+  // Rounds a sweep did not fire come home with whoever came back.
+  const unfired = sweep && weapon.ammo > 0 ? Math.floor((rounds - kills * SW.ammoPerKill) * share) : 0;
+  if (unfired > 0) moveStock(c, 'ammo', unfired);
   if ((cells.intel[exp.target] ?? 0) < 2) cells.intel[exp.target] = 2;
   // O1: from a hidden stash, as much as the people who came back can carry and the stores can hold.
   const fromStash = expeditionHaul(c, exp.target, fine.length + hurt.length);
@@ -187,7 +247,12 @@ function resolve(c: ColonyCtx, exp: Expedition): void {
   else if (back > 0) logEntry(c, 'expedition', 'log.expEmpty', {});
   if (best && top) logEntry(c, 'expedition', 'log.expFind', { name: best.name, items: itemsParam({ [top]: haul[top] }) });
   if (Object.keys(fromStash).length > 0) logEntry(c, 'expedition', 'log.expStash', { items: itemsParam(fromStash) });
-  if (kills > 0) logEntry(c, 'expedition', 'log.expKills', { n: kills, weapon: weapon.id });
+  if (sweep) {
+    const left = Math.max(0, Math.floor(cells.Z[exp.target] ?? 0));
+    logEntry(c, 'expedition', 'log.expSwept', { cell: exp.target, n: kills, left, weapon: weapon.id });
+    if (isCleared(left) && kills > 0) logEntry(c, 'expedition', 'log.expCleared', { cell: exp.target });
+    if (unfired > 0) logEntry(c, 'expedition', 'log.expUnfired', { n: unfired });
+  } else if (kills > 0) logEntry(c, 'expedition', 'log.expKills', { n: kills, weapon: weapon.id });
 
   for (const s of [...fine, ...hurt]) {
     s.location = { kind: 'home' };
@@ -216,5 +281,5 @@ function resolve(c: ColonyCtx, exp: Expedition): void {
     const found = addCandidates(c, exp.target, randInt(rng, X.rescueGroup[0], X.rescueGroup[1]), 'expedition');
     if (found.length > 0) logEntry(c, 'expedition', 'log.expRescue', { names: found.map((s) => s.name).join('、'), n: found.length });
   }
-  c.emit({ type: 'expeditionReturned', id: exp.id, survivors: [...fine, ...hurt].map((s) => s.id), lost: dead.map((s) => s.id) });
+  c.emit({ type: 'expeditionReturned', id: exp.id, survivors: [...fine, ...hurt].map((s) => s.id), lost: dead.map((s) => s.id), purpose, kills });
 }

@@ -4486,3 +4486,59 @@ P1 の前に足元か 2m 外から入れなかった扉 24,540 枚のうち **24
 - 発注者「防衛担当の銃の方向とアバターの前後が逆（銃が背中側）」。人形の前は −Z（歩く向き・小銃・赤十字・クリップボードがこちら、背嚢が後ろ）だが、腕と脚の姿勢の角度が +Z を前として書かれていて、構えた腕が背中側へ回っていた。`render/tactical/survivors.ts` で腕と脚の角度の符号を反転（座った人の脚も前へ）
 - 持ち場にいる防衛担当は、`RENDER.survivors.guardSight`（250m）以内のいちばん近いゾンビの方を向く（描画だけ。射撃の判定は今までどおり sim）。隣のセルから見ている本拠の人は向きを変えない
 - 確認: 防衛担当の横 10m からのスクリーンショットで、腕と小銃が北のゾンビの方へ向く。`npm run check` 相当（tsc・eslint・vitest 1,392 件）通過
+
+## E1 掃討の遠征（物資ではなくゾンビを減らしに行く） — 2026-12-04
+
+発注者の要望「物資を探す遠征に加えて、遠征先の掃討を目的とした選択肢も欲しい。生存率は下げていい」。遠征に目的「掃討」を足した。今の物資探しの規則・数値は変えていない。
+
+### 完了したこと
+
+- **sim**（`src/sim/colony/expeditions.ts`、数値は `src/data/colony.ts` の `COLONY.expedition.sweep`）
+  - `sendExpedition` に目的 `purpose: 'scavenge' | 'sweep'`（省略は物資探し）
+  - 掃討: 倒す数 = 物資探しの式 `人数 × 武器の討伐数 × (0.4 + 危険度)` の **4 倍**、セルの `Z` と持っていった弾薬で頭打ち。弾薬は拳銃・小銃のとき倒す見込み 1 体あたり 1 発を出発時に本拠から引く（足りなければある分だけ。物資探しの支給量にも満たなければ `noAmmo`）。撃たなかった弾は戻った人の割合だけ持ち帰る。耳は倒した数 × 0.8 × 戻った割合。物資は 0.2 倍（セルの loot の減りも 0.2 倍）、隠れた生存者の連れ帰りはそのまま。帰還見込みは物資探しの `p` から 0.2 下げ、危険度の重み ×1.3、**上限も 0.99 − 0.2 = 0.79**（物資探しが上限に張り付く強い隊でも掃討は必ず危ない。下限 0.05 はそのまま）。所要は往復 ＋ 10 時間。素手では出せない（`sweepWeapon`）
+  - 倒した数は `removeZombies` でセルの `Z` から引く。`Z < 20` で掃討済み（遠征は情報 2 も付けるので、そのまま駐屯地を置ける）
+  - 共通の計算: `expeditionPlan`（倒す見込み・欲しい弾薬・持ち出せる弾薬・その弾で倒せる数）、`expeditionKills`、`expeditionHours`、`canSweepWith`、`returnChance(…, purpose)`。`ExpeditionTarget.sweepMinutes`
+- **UI**（`src/ui/command/CommandPanel.tsx`、文言は `ja.ts`）: 遠征の画面に目的の切り替え（物資探し / 掃討、説明 1 行）と、**2 つの目的を並べた表**（帰還見込み・倒す見込み（掃討はセルの残りも）・弾薬（足りなければ「60（155 必要）」）・所要）。選んだ行を強調。出発中の隊は「【掃討】…」。日誌: 出発（弾薬つき）、「◯◯でゾンビ N 体を倒した。残りは約 M 体」、「◯◯は掃討済みになった。駐屯地を置ける」、「使わなかった弾薬 N を持ち帰った」
+- **戦略地図**（`MapCanvas.tsx`・`WorldMap.tsx`）: 遠征中の隊の印を目的で見分ける（物資探し 黄土色の輪「調達班 N 名」、掃討 橙の破線の輪「⚔ 掃討班 N 名」）。遠征中だけ凡例にも出る
+- **セーブ**: `Expedition.purpose?`・`rounds?`。`STATE_VERSION` 10 → **11**（`MIGRATIONS[10]`: 遠征中の隊に `purpose: 'scavenge'`）
+- **釣り合い**（`docs/balance_log.md` §12）: ボットの方針 `sweep`（堅実型・拡張型。次の駐屯地の候補のうち掃討済みでないセルへ、人口 10 人以上で 1 隊ずつ）。`npm run balance` に `sweep`（掃討なしの比較 12 ゲーム）を加えて 159 → 171 ゲーム。結果（標準）: 建国 堅実型 105 → 105、**拡張型 97 → 102**（100 日以上に戻った）。堅実型の高だけ 107 → 104 だが、値を変えて回すと中央値は ±3 日の範囲で上下に揺れ（耳を減らしても 104、倒す数を ×3 にすると標準が 103）、乱数の揺れと判断した。数値は目安のまま変えていない。死者は 5 → 12（うち掃討で 3〜4 人）、150 日目の耳は 985 → 691（増えすぎない）。狙撃特化型・放置型・弾薬・本拠の場所は全項目一致
+
+### テスト
+
+- 単体（`tests/colony.test.ts` の `sweep (E1)`、5 件）: 同じ隊・武器・シード（近接・小銃 × 150 回ずつ）で掃討は倒す数 3 倍超・物資 0.4 倍未満・帰還率 0.1 以上低い（統計が `returnChance` と 0.07 以内）。どの武器・危険度でも掃討の `p` は物資探しより低く上限 0.79・下限 0.05。セルの `Z`（37 体なら 37 体だけ）と持ち出した弾薬（60 発なら 60 体）を超えない、撃たなかった弾が戻る、支給量に満たなければ出られない、素手は断る。`Z` 60 のセルを掃討すると掃討済みになり駐屯地の `notCleared` が消え、所要が `sweepMinutes`、日誌に掃討の 3 行。セーブ往復で目的と弾薬が保たれ、版 10 のセーブの遠征は物資探しになる
+- `tests/companions.test.ts` の版の固定値 10 を `STATE_VERSION` に直した（C1 のテスト。版が上がったため）
+- e2e（`e2e/sweep.spec.ts`、新規）: 指揮層で 4 人・小銃・`Z` 60 のセルを選ぶ → 表で掃討の帰還見込みが物資探しより低く（99% → 79%）、倒す数が多く（19 → 60）、弾薬が多い → 掃討を選ぶと見込みの行が掃討の値 → 幅 360px で横にはみ出さない → 出発（備蓄から弾薬 60）→ 戦略地図に「⚔ 掃討班 4 名」と凡例 → 時間を進めて帰還 → セルの `Z` < 20、日誌に「体を倒した」「掃討済みになった」。スクリーンショットは `test-results/sweep-*.png`
+- `npm run check`: 42 ファイル **1,397 件通過**（5 件は以前からのスキップ。E1 で 5 件追加）
+- `npm run build`: 通過
+- `npm run e2e`（共同体・遠征に関係するもの）: `sweep` `smoke`（共同体の遠征を含む全 8 件）`ui`（5 件）の **14 件すべて通過**
+- `npm run balance`（171 ゲーム、357 秒、違反 0、保存 → 読込 2/2）
+- 性能: 描画（WebGL）には何も足していない（戦略地図の印は Canvas 2D の輪 1 つ）。ドローコール・三角形・メインスレッド時間は変わらないので測り直していない。遠征の処理は帰還の 1 分に 1 回だけ
+
+### 未完了・既知の問題
+
+- ボットは駐屯地の候補（`Z` 400 まで）しか掃討しない。都市のセル（`Z` 数千〜数万）への掃討は釣り合いを測っていない（危険度 0.8 で小銃 6 人なら 1 回 290 体前後・帰還見込み 63%。`balance_log.md` §12.4）
+- 掃討の結果は隊が戻った時刻にまとめて `Z` から引く（行きの途中・掃討の最中に `Z` は減らない）。その区域にプレイヤーがいれば、補充が減るだけで今いる個体は消えない（物資探しの遠征と同じ）
+- 遠征の出発点は今までどおり本拠だけ（駐屯地からは出せない）
+
+### 仕様からの変更点（更新した docs）
+
+- `02_systems_spec.md` §4.4（目的: 物資探し / 掃討の表と規則）、§10（版 11）
+- `04_architecture.md`（`Expedition.purpose` / `rounds`、`sendExpedition.purpose`、E1 の節）
+- `balance_log.md` §12（新設）
+- `CLAUDE.md`・`README.md`（`npm run balance` 171 ゲーム）
+
+### 次のセッションへの注意
+
+- **G1**（`prompts/G1_outpost_autonomy.md` の末尾）: 遠征の出発点は本拠だけ。駐屯地から出すなら `Expedition.from` と弾薬・持ち帰り先を駐屯地に。E1 の後の建国の基準値と、中央値が乱数で ±3 日揺れること
+- **MP3**（`prompts/MP3_multiplayer_world.md` の末尾）: `sendExpedition.purpose`、日誌のキー、遠征の印は `state.world.expeditions` から作る
+- 掃討を強く / 弱くするなら、最初の手は `sweep.killMul`（倒す数）と `sweep.returnPenalty`（危なさ）。耳が増えすぎたときは `sweep.earsPerKill` だけを下げる（物資探しの 0.8 とは別の値）
+
+### 追加した共有型・コマンド・イベント
+
+- 型（追加のみ）: `ExpeditionPurpose`・`EXPEDITION_PURPOSES`、`Expedition.purpose?`・`rounds?`。`STATE_VERSION` 10 → **11**
+- コマンド: `sendExpedition` に `purpose?`。断る理由 `sweepWeapon`・`purpose`
+- イベント: `expeditionSent.purpose?`、`expeditionReturned.purpose?`・`kills?`
+- データ: `COLONY.expedition.sweep`（`killMul` 4・`ammoPerKill` 1・`earsPerKill` 0.8・`lootMul` 0.2・`returnPenalty` 0.2・`dangerWeightMul` 1.3・`hours` 10）
+- UI: `MapMarker.kind` に `scavenge` / `sweep`。テスト用の `data-testid`: `exp-purpose-{scavenge,sweep}`、`exp-compare`・`exp-compare-{purpose}`（`data-p` / `data-kills` / `data-ammo`）、`expedition-running[data-purpose]`、`exp-estimate[data-purpose]`
+- ボット: `Policy.sweep`、`Milestones.sweeps` / `sweepKills` / `sweepDead` / `firstOutpost`、`Job.noSweep`、`npm run balance` の suite `sweep`
+- 依存の追加なし

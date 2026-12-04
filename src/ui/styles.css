@@ -712,6 +712,13 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .command-panel .members .check.on { color: var(--khaki); }
 .command-panel .field { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 4px 0; }
 .command-panel .field select { flex: 1 1 220px; min-width: 0; }
+.command-panel .seg { display: inline-flex; gap: 0; }
+.command-panel .seg button { border-radius: 0; }
+.command-panel .seg button + button { margin-left: -1px; }
+.command-panel .seg button.on { background: var(--khaki-bg); color: var(--khaki); border-color: var(--khaki-2); }
+.command-panel .field > .note { flex: 1 1 100%; color: var(--paper-dim); font-size: var(--fs-s); }
+.command-panel table.exp-compare td:first-child, .command-panel table.exp-compare th:first-child { text-align: left; }
+.command-panel table.exp-compare tr.on td { color: var(--khaki); }
 .command-panel .table-wrap { overflow-x: auto; }
 .command-panel table { border-collapse: collapse; width: 100%; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: var(--fs-s); }
 .command-panel th, .command-panel td { padding: 3px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
