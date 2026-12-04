@@ -3,12 +3,14 @@
 //   node tests/balance/run.ts [suite ...] [--days 150] [--seeds 1,2,3,5,7,12] [--out tmp/balance]
 //
 // Suites (default: all of them):
-//   bots       4 bots x seeds x 3 difficulties                         (the targets of prompt 09 B)
+//   bots       5 bots x seeds x 3 difficulties                         (the targets of prompt 09 B)
 //   ammo       careful / average / sloppy shots with the solid policy  (do the rounds last?)
 //   branches   the solid bot with each exclusive branch the other way   (days to the declaration)
 //   land       the solid bot from a quiet, a busy and a suburban start  (income and damage)
 //   party      the solid bot taking 1-4 companions along (C1; 0 is the solid bot of `bots`)
 //   sweep      the solid and expand bots without sweep parties (E1; with them: their games in `bots`)
+//   outposts   the grow bot that stops looking after its outposts on day 60 (G1: do they shrink?)
+// BALANCE_BOTS=grow,expand narrows the bots of `bots` (for trying a change; the tables want all five).
 // Per game a CSV with one row per day goes to <out>/<suite>/<name>.csv; the summary of every game
 // to <out>/summary.json and, as tables, to <out>/summary.md. Games run in parallel worker processes.
 // Exit code 1 when an invariant was broken or a saved-and-loaded game came out differently.
@@ -39,6 +41,8 @@ export interface Job {
   companions?: number;
   /** E1: play without sweep parties (Policy.sweep removed). */
   noSweep?: boolean;
+  /** G1: the grow bot leaves its outposts alone from this day on (no more people, no visits). */
+  neglectFrom?: number;
   /** Save, load and continue on this day, and compare with the game played in one go. */
   reloadDay?: number;
 }
@@ -62,6 +66,8 @@ export interface Result {
   ms: number;
   saveBytes: number;
   saveMs: number;
+  /** G1: the outposts on some days (`residents60`, `facilities150`, ...; missing when the game ended before). */
+  at?: Record<string, number>;
 }
 
 function policyOf(job: Job): Policy {
@@ -70,6 +76,7 @@ function policyOf(job: Job): Policy {
   if (job.flip) p = { ...p, branch: { ...BRANCH_A, [job.flip]: 'b' } };
   if (job.companions !== undefined) p = { ...p, companions: job.companions };
   if (job.noSweep) p = { ...p, sweep: undefined };
+  if (job.neglectFrom !== undefined && p.grow) p = { ...p, grow: { ...p.grow, until: job.neglectFrom } };
   return p;
 }
 
@@ -125,7 +132,19 @@ export function runJob(job: Job, outDir: string | null): Result {
     peakPop: Math.max(0, ...g.rows.map((r) => Number(r.pop))),
     income10: [sum('income', 0, 10), sum('income', 10, 20), sum('income', 20, 30), sum('income', 30, 40)],
     startZ, startLand, invariants, reloadSame, ms: Math.round(performance.now() - t0), saveBytes: json.length, saveMs: Math.round(saveMs * 10) / 10,
+    at: outpostsAt(g.rows),
   };
+}
+
+/** G1: residents, room, facilities and tiers of all the outposts on days 30 / 60 / 100 / 150 / 240. */
+function outpostsAt(rows: Record<string, number | string>[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const day of [30, 60, 100, 150, 240]) {
+    const r = rows.find((x) => Number(x.day) === day);
+    if (!r) continue;
+    for (const key of ['residents', 'outpostCap', 'facilities', 'outpostTiers', 'outposts', 'homePop', 'ears']) out[`${key}${day}`] = Number(r[key]);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -136,7 +155,8 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
   const jobs: Job[] = [];
   const want = (s: string): boolean => suites.length === 0 || suites.includes(s);
   if (want('bots')) {
-    for (const bot of ['solid', 'expand', 'idle', 'sniper']) {
+    const only = process.env.BALANCE_BOTS?.split(',');
+    for (const bot of ['solid', 'expand', 'grow', 'idle', 'sniper'].filter((b) => !only || only.includes(b))) {
       for (const seed of seeds) {
         for (const difficulty of [0, 1, 2] as const) {
           jobs.push({ suite: 'bots', name: `${bot}_s${seed}_d${difficulty}`, bot, seed, difficulty, days, reloadDay: bot === 'solid' && difficulty === 1 && seed === seeds[0] ? 40 : undefined });
@@ -168,6 +188,10 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
   }
   if (want('sweep')) {
     for (const bot of ['solid', 'expand']) for (const seed of seeds) jobs.push({ suite: 'sweep', name: `${bot}_nosweep_s${seed}`, bot, seed, difficulty: 1, days, noSweep: true });
+  }
+  if (want('outposts')) {
+    // Through the winter (game days 184-274): the fields and the hunting give least.
+    for (const seed of seeds) jobs.push({ suite: 'outposts', name: `grow_neglect60_s${seed}`, bot: 'grow', seed, difficulty: 1, days: Math.max(days, 240), neglectFrom: 60 });
   }
   return jobs;
 }
@@ -250,6 +274,25 @@ function summarise(results: Result[], days: number): string {
         const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
         out.push(`| ${bot} | ${on ? 'あり' : 'なし'} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.firstOutpost)} | ${med((r) => r.m.era[2]!)} | ${med((r) => r.m.era[3]!)} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${med((r) => r.m.sweeps ?? 0)} | ${med((r) => r.m.sweepKills ?? 0)} | ${med((r) => r.m.sweepDead ?? 0)} | ${med((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!)} | ${med((r) => Number(r.end.ears))} |`);
       }
+    }
+    out.push('');
+  }
+  // G1: the outposts of the expand bot (the founding guard only), the grow bot, and the grow bot that leaves them alone from day 60.
+  const grow = results.filter((r) => r.job.suite === 'bots' && r.job.bot === 'grow' && r.job.difficulty === 1);
+  if (grow.length) {
+    const rows: [string, Result[]][] = [
+      ['expand', results.filter((r) => r.job.suite === 'bots' && r.job.bot === 'expand' && r.job.difficulty === 1)],
+      ['grow', grow],
+      ['grow（60 日目から放置）', results.filter((r) => r.job.suite === 'outposts')],
+    ];
+    const cell = (rs: Result[], key: string): string => fmt(median(nn(rs.map((r) => r.at?.[key] ?? null))));
+    out.push('### 駐屯地（標準。常駐者・上限・施設の数・等級の合計は全駐屯地の合計の中央値。その日まで続いたゲームだけ（崩壊したゲームを除く））', '',
+      '| ボット | 建国 | 建国到達 | 崩壊 | 最大人口 | 死者 | 常駐者 60 日 | 100 日 | 150 日 | 240 日 | 上限 150 日 | 施設 150 日 | 等級の合計 150 日 | 本拠の人口 150 日 | 引き揚げ | 陥落（廃墟） | 消えた駐屯地 | 150 日目の耳 |',
+      '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const [name, rs] of rows) {
+      if (rs.length === 0) continue;
+      const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
+      out.push(`| ${name} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${cell(rs, 'residents60')} | ${cell(rs, 'residents100')} | ${cell(rs, 'residents150')} | ${cell(rs, 'residents240')} | ${cell(rs, 'outpostCap150')} | ${cell(rs, 'facilities150')} | ${cell(rs, 'outpostTiers150')} | ${cell(rs, 'homePop150')} | ${med((r) => r.m.withdrew ?? 0)} | ${med((r) => r.m.outpostFalls ?? 0)} | ${med((r) => r.m.outpostsLost)} | ${cell(rs, 'ears150')} |`);
     }
     out.push('');
   }

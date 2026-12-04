@@ -72,3 +72,14 @@ MP1・MP2 で、部屋と同じ区域での協力戦闘ができました。あ�
 - `sendExpedition` に `purpose?: 'scavenge' | 'sweep'` が付いた（省略 = 物資探し）。ホストが受け付けるコマンドの一覧（`src/net/host.ts`）は種類だけを見ているので変更なし。誰が出したかのログ（3. 共同体）を足すときは、`log.expSent` / `log.expSentSweep` の 2 つのキーがある
 - 掃討の結果（`resolve`）は、隊が戻った時刻にセルの `Z` を一度に数十〜数百減らす。そのセルの区域に誰かがいるときの戦術マップのゾンビ（`Z` から作る補充）は、今は一人用と同じく **次の補充から少なくなるだけ**（今いる個体は消えない）。物資探しの遠征でも同じ挙動で、マルチでも変える必要は無いはず
 - 戦略地図の遠征の印（`MapMarker.kind` の `scavenge` / `sweep`）は `state.world.expeditions` から作るので、参加者の画面でも meta の world が届いていれば出る
+
+## G1 からの引き継ぎと案（駐屯地の自治、2026-12-04）
+
+- **いまの決まり**: 駐屯地への指示のうち、役割の割合 `outpostRoles`・建てる順番 `outpostPriority`・格上げ `upgradeOutpost`・駐屯地での雇用 `outpostHire` は **その駐屯地のセルにいる人だけ**（`sim/world/garrison.ts` の `isPresent`: 射撃場でない・移動中でない・`state.player.cell` が駐屯地のセル。参加者のコマンドは `asPlayer` で `state.player` を差し替えて判定するので、参加者の位置で判定される）。離れた所からは `notPresent` で断る。人の移動 `assignGarrison`（本拠 ⇄ 駐屯地・駐屯地どうし。移動中を経て着く）はどこからでも。`src/net/host.ts` の `GUEST_COMMANDS` に `outpostRoles` / `outpostPriority` / `outpostHire` を足した（`upgradeOutpost` / `assignGarrison` は前から）
+- **襲来の延期**: 参加者のだれか（`playersThere`、留守 `away` でない人）がそのセルにいる日は、駐屯地への襲来を翌日に延ばす（区域で戦う形は見送った）。全員が離れた翌日に、溜まった分と一緒に来る
+- **共同体の権限の案**（MP3 で決める）:
+  1. 駐屯地は「そこにいる人が決める」をそのまま権限の単位にする。ホストも離れていれば指示できない（ホスト特権にしない）。同じセルに 2 人いて食い違ったら、後から来たコマンドが勝つ（いまの動き）。日誌に誰が変えたかを出す（`log.outpostRoles` に名前を足す）
+  2. 人の移動は誰でもどこからでも、のままにする。ただし **本拠から人を出す**（`to` が駐屯地）のは本拠の人手を減らすので、MP3 の「本拠の指示」の権限（ホストか全員か）に合わせる。駐屯地から本拠・別の駐屯地へ戻すのは誰でも
+  3. 駐屯地の雇用の契約金は本拠の耳から払う。MP3 で雇用を ×2 にしてあるなら、`hireAtOutpost` の `payFee` も同じ倍率にそろえる（`signingFee` を通っているので倍率を `signingFee` 側に入れれば両方に効く）
+  4. 駐屯地の画面は参加者の画面でも開ける（meta の world で `outposts` が届く）。`isPresent` は参加者の画面では鏡の `state.player`（自分）で判定され、灰色の表示も自分の位置で決まる
+- **スナップショット**: 常駐者は `colony.survivors` の人（`location.kind = 'outpost'` と `role`、移動中は `transit`）。駐屯地の備蓄・施設・報告は `world.outposts` の中。区域の常駐者の姿（`render/tactical/residents.ts`）は状態から毎フレーム決まる（runtime なし）ので、meta で `colony` と `world` が届けば参加者の画面にも同じに出る

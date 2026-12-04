@@ -11,7 +11,7 @@
 
 import { chance, rand, stream } from '../../src/core/rng.ts';
 import type { GameEvent } from '../../src/core/events.ts';
-import { emptyInputFrame, type CellId, type GameState, type JobId, type ResourceId, type StaticGrid, type Survivor, type TechCategory } from '../../src/core/types.ts';
+import { emptyInputFrame, type CellId, type GameState, type JobId, type Outpost, type ResourceId, type StaticGrid, type Survivor, type TechCategory } from '../../src/core/types.ts';
 import { BALANCE } from '../../src/data/balance.ts';
 import { BUILD, BUILDINGS, footprint } from '../../src/data/buildings.ts';
 import { COLONY, EXPEDITION_WEAPONS, LOOT_TABLE, SUPPLY_IDS, type SupplyId } from '../../src/data/colony.ts';
@@ -32,7 +32,7 @@ import { canSweepWith, expeditionAmmo, expeditionPlan, expeditionTargets, weapon
 import { aptitude } from '../../src/sim/colony/jobs.ts';
 import { lootYield } from '../../src/sim/colony/loot.ts';
 import { ctxNow } from '../../src/sim/colony/stock.ts';
-import { addCandidates, hideoutGroup, isFit, populationCap, signingFee, statSum } from '../../src/sim/colony/survivors.ts';
+import { addCandidates, hideoutGroup, homePopulation, isFit, populationCap, signingFee, statSum } from '../../src/sim/colony/survivors.ts';
 import { createSim, SYSTEMS, type Sim } from '../../src/sim/index.ts';
 import { startError } from '../../src/sim/research/index.ts';
 import { techDone } from '../../src/sim/research/modifiers.ts';
@@ -41,6 +41,9 @@ import { weaponOf } from '../../src/sim/tactical/weapon.ts';
 import { cellTactical, dangerOf, isCleared, kindMix, removeZombies } from '../../src/sim/world/derive.ts';
 import { cellDistance, cellsWithin } from '../../src/sim/world/grid.ts';
 import { foundError } from '../../src/sim/world/outposts.ts';
+import { facilityError, outpostFoodDays } from '../../src/sim/world/autonomy.ts';
+import { garrisonOf, inbound, outpostCap, outpostRoom, watchRange } from '../../src/sim/world/garrison.ts';
+import { FACILITY_IDS, type FacilityId, type OutpostRole } from '../../src/data/outposts.ts';
 import { findRoute } from '../../src/sim/world/travel.ts';
 
 /** How well the modelled player shoots. One game hour is one real minute at x1. */
@@ -104,6 +107,16 @@ export interface Policy {
    * `minPeople` (a sweep loses people). Absent: scavenging only.
    */
   sweep?: { maxZ: number; leadDays: number; minPeople: number };
+  /**
+   * G1: grows its outposts — every morning posts people from home until each outpost holds
+   * `residents(d)` (or what it houses), keeping `minHome` at home, and goes to an outpost to raise
+   * its tier, set its work and its build order and hire whoever waits nearby: the first time, when an
+   * upgrade can be paid for, and every `visitEvery` days (0: never goes). People wanted (`pop`) are
+   * the home's; the residents are hired on top, with a week of wages in the box. Only who is beyond
+   * `homeShare` of the home's people (and `minHome`) is posted. From day `until` on the outposts are
+   * left alone (the neglect test). Absent: the founding guard only.
+   */
+  grow?: { residents(d: number): number; homeShare: number; minHome: number; visitEvery: number; until?: number };
 }
 
 export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
@@ -150,6 +163,9 @@ export interface Milestones {
   sweepKills?: number;
   sweepDead?: number;
   firstOutpost?: number | null;
+  /** G1: residents who gave up on a hungry outpost; outposts that fell but stood (a ruin left). */
+  withdrew?: number;
+  outpostFalls?: number;
 }
 
 export interface Game {
@@ -179,7 +195,7 @@ export function attach(state: GameState, grid: StaticGrid, policy: Policy): Game
   const sim = createSim({ grid, systems: HEADLESS, warn: () => {} });
   const g: Game = {
     state, sim, grid, policy, rows: [],
-    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null },
+    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0 },
     today: { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 },
   };
   sim.events.onAny((e: GameEvent) => onEvent(g, e));
@@ -207,7 +223,11 @@ function onEvent(g: Game, e: GameEvent): void {
     case 'eraAdvanced': m.era[e.era] = d; break;
     case 'victory': m.victory = d; break;
     case 'defeat': m.defeat = d; m.defeatReason = e.reason; break;
-    case 'outpostLost': m.outpostsLost++; break;
+    case 'outpostLost':
+      if (e.ruin) m.outpostFalls = (m.outpostFalls ?? 0) + 1;
+      else m.outpostsLost++;
+      break;
+    case 'outpostWithdrew': m.withdrew = (m.withdrew ?? 0) + e.n; break;
     case 'infectionStepped': m.inflow += e.homeInflow; break;
     case 'playerRevived': m.playerDeaths++; break;
     case 'expeditionReturned':
@@ -635,13 +655,16 @@ function hirePeople(g: Game): void {
   const d = dayOf(state);
   const target = Math.min(policy.pop(d), populationCap(state));
   if (policy.idle && d > 3) return;
+  // G1: the grow bot hires the residents on top of the home's people (they do not take room at home).
+  const full = (): boolean => (policy.grow ? colony.survivors.length >= policy.pop(d) + residentsWanted(g) || homePopulation(state) >= populationCap(state) : colony.survivors.length >= target);
   const list = [...colony.candidates].sort((a, b) => statSum(b) / b.wage - statSum(a) / a.wage || a.id - b.id);
   for (const s of list) {
-    if (colony.survivors.length >= target) break;
+    if (full()) break;
     const fee = signingFee(s, state);
     const purse = colony.stock.ears + (atHome(state) ? state.player.inv.ears ?? 0 : 0);
-    // Three days of everyone's wages stay in the box.
-    if (purse < fee + (wagesPerDay(state) + s.wage) * 3) continue;
+    // Three days of everyone's wages stay in the box (a week for the people hired for the outposts).
+    const days = colony.survivors.length >= target ? 7 : 3;
+    if (purse < fee + (wagesPerDay(state) + s.wage) * days) continue;
     g.sim.dispatch({ type: 'hire', candidate: s.id });
     g.sim.applyCommands(state);
   }
@@ -947,10 +970,103 @@ function sendSweep(g: Game, pool: Survivor[], size: number, reachable: CellId[],
   g.sim.applyCommands(state);
 }
 
+// --- G1: growing the outposts -------------------------------------------------------------------
+
+/** The work the grow bot sets at its outposts (the screen's "育てる" preset), and the order it builds in. */
+const GROW_ROLES: Record<OutpostRole, number> = { defense: 20, food: 30, scavenge: 25, build: 25 };
+const GROW_ORDER: readonly FacilityId[] = ['field', 'bunk', 'wall', 'store', 'watchtower', 'workshop'];
+
+/** People the grow bot means its outposts to hold: residents(d) each, up to what each houses. */
+function residentsWanted(g: Game): number {
+  const grow = g.policy.grow;
+  if (!grow || dayOf(g.state) >= (grow.until ?? Infinity)) return 0;
+  const per = grow.residents(dayOf(g.state));
+  return g.state.world.outposts.reduce((n, o) => n + Math.min(per, outpostCap(o)), 0);
+}
+
+/** Every morning: people from home to the outposts that hold fewer than wanted (a fed outpost first). */
+function postResidents(g: Game): void {
+  const { state, policy } = g;
+  const grow = policy.grow;
+  if (!grow || policy.idle || dayOf(state) >= (grow.until ?? Infinity)) return;
+  const per = grow.residents(dayOf(state));
+  const home = state.colony.survivors.filter((s) => s.location.kind === 'home' && s.status === 'ok');
+  const keep = Math.max(grow.minHome, Math.ceil(Math.min(policy.pop(dayOf(state)), populationCap(state)) * grow.homeShare));
+  let spare = home.length - keep;
+  // Whoever the base misses least: good on guard and in the fields, not at the bench.
+  const worth = (s: Survivor): number => aptitude(s, 'defense') + aptitude(s, 'farming') - aptitude(s, 'research');
+  const outposts = [...state.world.outposts].sort((a, b) => outpostFoodDays(state, b) - outpostFoodDays(state, a) || a.id - b.id);
+  for (const o of outposts) {
+    let want = Math.min(per - garrisonOf(state, o).length - inbound(state, o), outpostRoom(state, o));
+    while (want > 0 && spare > 0) {
+      let best: Survivor | null = null;
+      for (const s of home) if (s.location.kind === 'home' && (!best || worth(s) > worth(best) || (worth(s) === worth(best) && s.id < best.id))) best = s;
+      if (!best) return;
+      g.sim.dispatch({ type: 'assignGarrison', survivor: best.id, outpost: o.id });
+      g.sim.applyCommands(state);
+      if (best.location.kind !== 'transit') break; // refused (no route): the next outpost
+      want--;
+      spare--;
+    }
+  }
+}
+
+/** Whether the next tier of the outpost is researched, garrisoned and paid for (presence aside). */
+function canUpgrade(g: Game, o: Outpost): boolean {
+  const { state } = g;
+  if (o.tier >= 3) return false;
+  const T: { ears: number; cost: Partial<Record<ResourceId, number>>; garrison: number; tech?: string } = BUILD.outpost.tiers[(o.tier as number) % 3]!;
+  if (T.tech && !techDone(state, T.tech)) return false;
+  if (garrisonOf(state, o).length < T.garrison) return false;
+  const stock = state.colony.stock;
+  if (stock.ears < T.ears + wagesPerDay(state) * 3) return false;
+  return Object.entries(T.cost).every(([res, n]) => stock[res as ResourceId] >= (n ?? 0));
+}
+
+/** The outpost the grow bot goes to this morning: never visited yet, an upgrade due, or not seen for a while. */
+function visitTarget(g: Game): Outpost | null {
+  const { state, grid, policy } = g;
+  const grow = policy.grow;
+  if (!grow || grow.visitEvery <= 0 || dayOf(state) >= (grow.until ?? Infinity)) return null;
+  const home = state.world.homeCell!;
+  let best: Outpost | null = null;
+  let bestMinutes = Infinity;
+  for (const o of state.world.outposts) {
+    const last = flag(state, `visit.${o.id}`);
+    const since = state.time.day - last;
+    const due = last === 0 || since >= grow.visitEvery || (since >= 3 && canUpgrade(g, o));
+    if (!due || garrisonOf(state, o).length === 0) continue;
+    const route = findRoute(grid, home, o.cell);
+    if (route && route.minutes < bestMinutes) {
+      bestMinutes = route.minutes;
+      best = o;
+    }
+  }
+  return best;
+}
+
+/** At the outpost: the tier, the work, the build order, and anyone waiting nearby who would live there. */
+function visitOutpost(g: Game, o: Outpost): void {
+  const { state, grid } = g;
+  setFlag(state, `visit.${o.id}`, state.time.day);
+  if (canUpgrade(g, o)) g.sim.dispatch({ type: 'upgradeOutpost', id: o.id });
+  g.sim.dispatch({ type: 'outpostRoles', id: o.id, roles: { ...GROW_ROLES } });
+  g.sim.dispatch({ type: 'outpostPriority', id: o.id, order: GROW_ORDER.filter((f) => facilityError(state, o, f) !== 'locked') });
+  g.sim.applyCommands(state);
+  const near = state.colony.candidates.filter((s) => s.fromCell !== undefined && cellDistance(grid, s.fromCell, o.cell) <= Math.max(1, watchRange(o)));
+  for (const s of near) {
+    if (outpostRoom(state, o) <= 0) break;
+    if (state.colony.stock.ears + (state.player.inv.ears ?? 0) < signingFee(s, state) + (wagesPerDay(state) + s.wage) * 3) continue;
+    g.sim.dispatch({ type: 'outpostHire', id: o.id, candidate: s.id });
+    g.sim.applyCommands(state);
+  }
+}
+
 // --- trips: outposts, caches, hunting grounds ---------------------------------------------------
 
 const TRIP_OUTPOST = 1;
 const TRIP_HUNT = 2;
+const TRIP_VISIT = 3;
 
 function regionsHeld(g: Game): Set<number> {
   const out = new Set<number>();
@@ -1058,6 +1174,12 @@ function trips(g: Game): void {
       const target = outpostTarget(g);
       if (target !== null) return go(target, TRIP_OUTPOST);
     }
+    // G1: an outpost to look after.
+    const visit = visitTarget(g);
+    if (visit) {
+      setFlag(state, 'visitId', visit.id);
+      return go(visit.cell, TRIP_VISIT);
+    }
     // A few days in a neighbouring cell: for ears when the home cell has run dry, for the caches
     // when the rounds have, for its buildings when the ones at home are searched out.
     const ct = cellTactical(state, grid, home);
@@ -1076,6 +1198,13 @@ function trips(g: Game): void {
   const cell = state.player.cell;
   const days = state.time.day - flag(state, 'tripDay');
   setFlag(state, 'lastTrip', state.time.day);
+  if (kind === TRIP_VISIT) {
+    const o = state.world.outposts.find((x) => x.id === flag(state, 'visitId'));
+    if (o && o.cell === cell) visitOutpost(g, o);
+    else if (o) setFlag(state, `visit.${o.id}`, state.time.day); // did not get there: not again today
+    setFlag(state, 'visitId', 0);
+    return back();
+  }
   if (kind === TRIP_OUTPOST) {
     if (isCleared(state.world.cells.Z[cell] ?? 0)) {
       if (foundError(state, grid, cell) === null) {
@@ -1123,6 +1252,7 @@ function botHour(g: Game): void {
     }
   }
   hirePeople(g);
+  if (hour === 6) postResidents(g); // G1: before the day's jobs are handed out
   if (hour === 6 || hour === 13) assignJobs(g);
   if (hour === 6) pickCompanions(g);
   if (hour === 6 || hour === 12 || hour === 18) build(g);
@@ -1160,6 +1290,11 @@ function dayRow(g: Game): void {
     era: state.research.era,
     techs: state.research.done.length,
     outposts: state.world.outposts.length,
+    residents: state.world.outposts.reduce((n, o) => n + garrisonOf(state, o).length, 0),
+    outpostCap: state.world.outposts.reduce((n, o) => n + outpostCap(o), 0),
+    facilities: state.world.outposts.reduce((n, o) => n + FACILITY_IDS.reduce((k, f) => k + (o.facilities?.[f] ?? 0), 0), 0),
+    outpostTiers: state.world.outposts.reduce((n, o) => n + o.tier, 0),
+    homePop: homePopulation(state),
     walls,
     wallsLost: g.m.wallsLost,
     dead: g.m.dead,

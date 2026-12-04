@@ -97,9 +97,17 @@ export const OUTPOST = {
    */
   withdrawDays: 2,
   withdrawShare: 0.5,
-  /** Supply line: when the food falls below `supplyBelowDays` days, the convoy brings up to `supplyFoodDays` days' worth (never what the base needs for its own next day). */
+  /**
+   * Supply line: when the food falls below `supplyBelowDays` days (plus the days on the road), the
+   * convoy brings up to `supplyFoodDays` days' worth (never what the base needs for its own next day),
+   * at most `supplyFoodBase + supplyFoodPerTier x tier` a day of the road (the convoy's carts, like the
+   * rounds of BUILD.outpost.supplyBase): about four people's meals at tier 1, seven at tier 3. A larger
+   * outpost has to feed itself.
+   */
   supplyBelowDays: 1,
   supplyFoodDays: 2,
+  supplyFoodBase: 3,
+  supplyFoodPerTier: 2,
   /** When it falls: each facility is lost with this chance, the stores are lost. An outpost left with no facility is gone. */
   fallBreak: 0.5,
   /** Morale of residents who are fed and have a bed (the bunks are the beds; every tier has its tents). */

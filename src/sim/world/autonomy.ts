@@ -31,7 +31,7 @@ import { getMod, hasFlag } from '../research/modifiers.ts';
 import { dangerOf, isCleared, removeZombies } from './derive.ts';
 import {
   ammoCap, facilityCount, facilitySum, farmPlotsAt, garrisonOf, guardValue, isPresent, outpostById, outpostDefense, outpostRoom,
-  playersThere, prep, stockOf, moveOutpostStock, supplyDelay, tierOf, watchRange,
+  playersThere, prep, stockOf, storeCap, moveOutpostStock, supplyDelay, tierOf, watchRange,
 } from './garrison.ts';
 import { cellDistance, cellsWithin } from './grid.ts';
 import { findRoute, travelFactor } from './travel.ts';
@@ -574,21 +574,29 @@ function supply(c: ColonyCtx, o: Outpost, grid: StaticGrid): void {
     c.emit({ type: 'outpostSupplied', id: o.id, ammo: o.convoy.ammo });
     o.convoy = null;
   }
-  if (o.convoy || o.garrison.length === 0) return;
+  if (o.garrison.length === 0) return;
+  const delay = supplyDelay(state, grid, o);
+  // Food when the outpost is about to run out, counting the days on the road and what is already on
+  // it (never what the base needs for its own next day). It goes with a convoy that is on its way.
+  let food = 0;
+  const need = outpostFoodNeed(state, o);
+  const onRoad = o.convoy?.food ?? 0;
+  if (need > 0 && stockOf(o, 'food') + onRoad < (OUTPOST.supplyBelowDays + delay) * need) {
+    const spare = state.colony.stock.food - foodNeedPerDay(state);
+    const room = storeCap(o, 'food') - stockOf(o, 'food') - onRoad;
+    const carts = (OUTPOST.supplyFoodBase + OUTPOST.supplyFoodPerTier * o.tier) * Math.max(1, delay) - onRoad;
+    const want = Math.min((OUTPOST.supplyFoodDays + delay) * need - stockOf(o, 'food') - onRoad, spare, room, carts);
+    if (want > 0.05) food = moveStock(c, 'food', -Math.round(want * 10) / 10);
+  }
+  if (o.convoy) {
+    if (food > 0) o.convoy.food = (o.convoy.food ?? 0) + food;
+    return;
+  }
   const short = ammoCap(o) - o.ammo;
   const rate = getMod(state, 'outpost.supply', O.supplyBase + O.supplyPerTier * o.tier);
   const ammoWant = Math.floor(Math.min(short, rate, state.colony.stock.ammo));
   const ammo = ammoWant > 0 ? moveStock(c, 'ammo', -ammoWant) : 0;
-  // Food when the outpost is about to run out (never what the base needs for its own next day).
-  let food = 0;
-  const need = outpostFoodNeed(state, o);
-  if (need > 0 && stockOf(o, 'food') < OUTPOST.supplyBelowDays * need) {
-    const spare = state.colony.stock.food - foodNeedPerDay(state);
-    const want = Math.min(OUTPOST.supplyFoodDays * need - stockOf(o, 'food'), spare);
-    if (want > 0.05) food = moveStock(c, 'food', -Math.round(want * 10) / 10);
-  }
   if (ammo <= 0 && food <= 0) return;
-  const delay = supplyDelay(state, grid, o);
   if (delay <= 0) {
     o.ammo += ammo;
     if (food > 0) moveOutpostStock(o, 'food', food);

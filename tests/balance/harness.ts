@@ -6,6 +6,8 @@ import { stream } from '../../src/core/rng.ts';
 import { createInitialState, type CellId, type GameState, type StaticGrid } from '../../src/core/types.ts';
 import { BALANCE } from '../../src/data/balance.ts';
 import { bedsTotal } from '../../src/sim/build/structures.ts';
+import { OUTPOST_RES } from '../../src/data/outposts.ts';
+import { ammoCap, outpostCap, storeCap } from '../../src/sim/world/garrison.ts';
 import { parseGrid, type GridFile } from '../../src/sim/world/grid.ts';
 import { decodeScenario, initWorld, type ScenarioData } from '../../src/sim/world/scenario.ts';
 import { beginAt, findStartCandidates, type StartCandidate } from '../../src/sim/world/start.ts';
@@ -51,6 +53,16 @@ export const POLICIES: Record<string, Policy> = {
     keepDay: 5, outerDay: 50, towers: 2, party: 4, partyDanger: 0.4,
     outposts: steps([[0, 0], [10, 1], [22, 2], [35, 3], [50, 4], [65, 6]]), roam: true, research: true, branch: BRANCH_A,
     sweep: { maxZ: 400, leadDays: 3, minPeople: 10 },
+  },
+  /** G1: the expand bot that also grows its outposts: residents posted from home, visits to raise them. */
+  grow: {
+    id: 'grow', skill: SKILLS.average, huntHours: 9, searchPerDay: 4,
+    pop: steps([[0, 3], [3, 6], [8, 10], [15, 15], [25, 22], [40, 30], [60, 45], [80, 62]]),
+    jobs: { farming: 0.25, construction: 0.12, research: 0.22, defense: 0.1, crafting: 0.08 },
+    keepDay: 5, outerDay: 50, towers: 2, party: 4, partyDanger: 0.4,
+    outposts: steps([[0, 0], [10, 1], [22, 2], [35, 3], [50, 4], [65, 6]]), roam: true, research: true, branch: BRANCH_A,
+    sweep: { maxZ: 400, leadDays: 3, minPeople: 10 },
+    grow: { residents: steps([[0, 2], [20, 3], [35, 5], [50, 8], [70, 12]]), homeShare: 0.75, minHome: 8, visitEvery: 10 },
   },
   /** Hires a few people in the first days and then leaves everything alone. */
   idle: {
@@ -151,6 +163,13 @@ export function checkInvariants(state: GameState, deep = true): string[] {
       if (posted.has(id)) out.push(`guard ${id} at two outposts`);
       posted.add(id);
     }
+    // G1: no more residents than the outpost houses, its stores within their walls.
+    if (o.garrison.length > outpostCap(o)) out.push(`outpost ${o.id}: ${o.garrison.length} residents over ${outpostCap(o)}`);
+    for (const res of OUTPOST_RES) {
+      const v = o.stock?.[res] ?? 0;
+      if (!(v >= -1e-6) || v > storeCap(o, res) + 1e-6) out.push(`outpost ${o.id}: ${res} ${v} (cap ${storeCap(o, res)})`);
+    }
+    if (!(o.ammo >= -1e-6) || o.ammo > ammoCap(o) + 1e-6) out.push(`outpost ${o.id}: ammo ${o.ammo} (cap ${ammoCap(o)})`);
   }
   // Housing: beds are what the standing buildings give; the headquarters alone gives its own.
   const beds = bedsTotal(state);

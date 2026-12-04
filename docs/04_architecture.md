@@ -231,7 +231,9 @@ export interface Survivor {
   job: JobId; morale: number; hp: number;
   status: 'ok' | 'injured' | 'infected' | 'away' | 'dead';
   weapon: string;                      // weapons.ts の id
-  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId } | { kind: 'party' };  // party: C1
+  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId } | { kind: 'party' }  // party: C1
+          | { kind: 'transit'; to: EntityId | null; cell: CellId; arrive: number };  // G1: on the road (to: outpost id, null = home; arrive: abs. minute)
+  role?: OutpostRole;  // G1: the resident's role at an outpost
   party?: CompanionState;              // C1: 同行中だけ（下の「共同体」の C1）
   // 拠点内での描画・行動用（home のときのみ有効）
   pos: [number, number]; task: { kind: string; target: EntityId | null; t: number } | null;
@@ -259,7 +261,13 @@ export interface ResearchState {
   allocation: Record<TechCategory, number>;   // 合計 100
 }
 
-export interface Outpost { id: EntityId; cell: CellId; tier: 1|2|3; ammo: number; garrison: EntityId[]; defense: number; }
+export interface Outpost { id: EntityId; cell: CellId; tier: 1|2|3; ammo: number; garrison: EntityId[]; defense: number;
+  // G1 (all optional; MIGRATIONS[11] fills them): own stores, role shares, facilities, the one going up,
+  // the build order the player set, hungry days in a row, expected attack, an attack held over a day
+  // (the player was there), the day it fell (ruin), the last day's report.
+  stock?: Partial<Record<OutpostRes, number>>; roles?: Record<OutpostRole, number>; facilities?: Partial<Record<FacilityId, number>>;
+  building?: { id: FacilityId; work: number } | null; priority?: FacilityId[]; hungryDays?: number; threat?: number;
+  held?: { n: number; z: number } | null; fallenDay?: number; report?: OutpostReport; }
 export interface Expedition { id: EntityId; members: EntityId[]; target: CellId; from: CellId;
   weapon: string; departDay: number; departMinute: number; returnDay: number; returnMinute: number; resolved: boolean;
   purpose?: 'scavenge'|'sweep'; rounds?: number; }   // E1（STATE_VERSION 11）: 目的（省略 = 物資探し）と掃討の持ち出し弾薬
@@ -304,7 +312,12 @@ export interface Expedition { id: EntityId; members: EntityId[]; target: CellId;
 - `raids.ts`: `raidMinute`（発生・警告・到着・夜間接近・朝の耳回収）、`raidStep`（波状投入と終了判定）、`resolveAway`（不在時の数値戦闘）、`breachRoute`、`playerPresent`
 - `defense.ts`: `updateDefenders`（射撃と、屋外の生存者への噛みつき）、`guardPosts`, `standHeight`, `defenderWeapon`
 - ゾンビ側の接続は `sim/tactical/zombies.ts`: `followField`（次のタイルが構造物なら近づいて攻撃、堀なら縁から落ちる）、`barrierPush`（箱を持たない障壁からの押し戻し）、`killZombie(..., by)`。`Zombie.target` は攻撃中の構造物の id を持つ
-- 駐屯地は `sim/world/outposts.ts`（設置・拡張・常駐・日次の襲来と補給・補充・プレハブの配置）。コマンドは world システムが担当
+- 駐屯地は `sim/world/outposts.ts`（設置・拡張・補充・プレハブの配置。G1 の口を再輸出）。コマンドは world システムが担当
+- **駐屯地の自治（G1、STATE_VERSION 12）**: 数値は `data/outposts.ts`（`FACILITIES`、`OUTPOST`）。
+  - `sim/world/garrison.ts`（ほかの駐屯地のファイルを import しない土台）: `outpostAt` / `outpostById`、`garrisonOf`、`outpostCap`（等級 ＋ 宿舎）、`inbound`（向かっている人）、`outpostRoom`、`watchRange`、`storeCap` / `ammoCap`、`stockOf` / `moveOutpostStock`（駐屯地の備蓄はここだけで動かす）、`guardValue` / `outpostDefense`、`isPresent`（指示できるか）、`playersThere`（襲来を延ばすか）、`supplyDelay`
+  - `sim/world/autonomy.ts`: 役割（`assignRoles`、`apportion`）、食料（`foodMade`、`outpostFoodNeed`、`outpostFoodDays`）、施設（`facilityError`、`nextFacility`）、移動（`assignGarrison` → `depart`、毎分の `transitMinute` が `colony/index.ts` の `colonyMinute` から到着を処理。`moveError`）、指示（`setRoles` / `setPriority` / `hireAtOutpost`、いずれも `isPresent` でなければ `notPresent`）、日次 `outpostsDay(c, inflow)`（world の `day` から感染の後。順は 攻撃（延期）→ 陥落か持ちこたえ → 前の朝の役割で生産・調達・建築 → 補給 → 食事 → 引き揚げ → 翌日の役割）
+  - 本拠の人口は `colony/survivors.ts` の `homePopulation` / `homeRoom`（駐屯地の常駐者と駐屯地へ向かう人を除く）。`hire`・無線の来訪・呼び戻しはこれで判定
+  - 区域の見た目: `outpostPrefab(map, tier, facilities)`（`prefabRev(o)` で当たり判定のキャッシュを作り直す）、常駐者の立ち位置は `render/tactical/residents.ts`（`residentSpots`。描くのは `survivors.ts`）。UI は `ui/command/outposts.tsx`（指揮層の「駐屯地」タブ、`outpostLabel`）
 - 指揮層の視点とカーソルは `core/view.ts` の `commandView`（`GameState` の外。UI が書き、描画が読む）
 
 ### 共同体（`sim/colony/`、05）
@@ -354,6 +367,8 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 02 が追加したイベント: `travelStarted{from, to, minutes}`, `cellEntered{cell, from}`, `travelArrived{cell}`, `travelEncounter{cell, danger}`（枠のみ）, `infectionStepped{day, homeInflow}`。
 04 が追加したイベント: `dryFire`, `reloadStarted{seconds}`, `reloadDone{mag}`, `knifeSwing{hit, killed}`, `playerInfected{untilDay, untilMinute}`, `playerRevived`, `zombieAlerted{id, chase}`。`bulletHit` に `surface`（ゾンビ以外に当たったときの種類）・`dir`・`range`・`killed`、`zombieKilled` に `knife`、`playerHurt` / `playerDied` に `cause`、`shotFired` に `scoped` を追加。
 05 が追加: コマンド `setPolicy{autoBuyFood}`（`resupply` は colony システムが担当）。イベント `candidateFound{id, cell, by}`, `spotSearched{spot, items}`, `expeditionSent`, `earsDeposited{amount}`, `resupplied{ammo}`, `foodBought{amount, cost, source}`, `colonyLog{kind, text}`。`defeat{reason:'noColony'}` と `playerRevived` は共同体が発火。
+G1 が追加: コマンド `outpostRoles{id, roles}`・`outpostPriority{id, order}`・`outpostHire{id, candidate}`（world。駐屯地のセルにいる参加者だけ、`GUEST_COMMANDS` にも）。`assignGarrison` は移動中を経る。イベント `outpostBuilt{id, facility}`・`residentMoving{id, to, minutes}`・`residentArrived{id, to}`（id は生存者、to は駐屯地か null = 本拠）・`outpostWithdrew{id, n}`、`outpostLost.ruin?`（施設が残って廃墟になった）。断る理由 `notPresent` / `onTheRoad` / `samePlace` / `notPosted` / `outpostFull` / `badRoles` / `unknownFacility` / `maxed` / `unknownOutpost` / `notAvailable` / `unknownCandidate`
+
 06 が追加: コマンド `setStructurePriority{id, priority}`, `upgradeOutpost{id}`, `assignGarrison{survivor, outpost|null}`、`travel` に `fast?`。`placeBlueprint` / `cancelStructure` / `setStructurePriority` は build、`foundOutpost` / `upgradeOutpost` / `assignGarrison` は world、`resupply` は colony（本拠でなければ駐屯地から）。イベント `blueprintPlaced`, `structureRemoved`, `raidStarted{kind, size, dir, away}`, `raidEnded{kind, killed, repelled, away}`, `defenderFired{id, pos, target, hit}`, `survivorHurt`, `outpostUpgraded`, `outpostSupplied`。`structureDamaged`（耐久の 1/20 ごと）, `structureDestroyed`, `structureBuilt`, `moatBridged`, `hordeWarning`, `hordeArrived`, `outpostFounded`, `outpostLost`, `defeat{reason:'hqDestroyed'}` を発火。`zombieKilled.by` は防衛担当か構造物（有刺鉄線・堀）の id になり得る。
 08 が追加: コマンド `markSeen{key}`（time システムが担当。`state.flags['seen.<key>'] = true`、キーは英数字と `._-` の 32 文字まで）。イベントの追加はなし。
 07 が追加: コマンド `dismissEnding`、`startResearch` / `setAllocation` を実装（research システム）。イベント `techCompleted{id}`, `eraAdvanced{era}`, `victory{tech}` を発火。`candidateFound.by` に `'radio'`。拒否理由 `unknownTech` / `techDone` / `techLocked` / `techEra` / `techPrereq` / `badAllocation` / `popCap`、`assignJob` の `locked`。

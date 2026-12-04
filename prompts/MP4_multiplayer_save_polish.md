@@ -43,3 +43,9 @@ MP1〜MP3 でマルチプレイが遊べる形になりました。あなたの�
 - 「仲間の体力を画面の端に」: C1 が同行者の一覧を左下の体力ゲージの上に出している（`hud-party`、`ui/components/Tactical.tsx` の `PartyList`、CSS `.party-list`）。マルチの他のプレイヤーの一覧を足すなら同じ箱に並べるか、同じ見た目（名前・体力のゲージ・状態の 1 行）にそろえる。設定の「画面端に仲間の一覧」（`settings.companionPanel`）で消せる
 - 方位計に仲間の印を足すなら、同行者の位置は `companionPoses(state)`（参加者の画面でも鏡から同じ値）
 - 釣り合い: `npm run balance` に `party`（堅実型 × 同行 1〜4 人）がある。人数の想定と組み合わせるなら `Job.companions` と同じ形で
+
+## G1 からの注意（駐屯地の自治、2026-12-04）
+- `STATE_VERSION` は 12（`MIGRATIONS[11]`: 駐屯地に備蓄・役割・施設・建設中・優先・空腹の日数・脅威・延期を足す）。駐屯地の状態は全部 `world.outposts` と `colony.survivors`（`location: transit` と `role`）にあるので、マルチのセーブでも特別な扱いはいらない
+- 移動中の人（`transit`）の到着は絶対分（`arrive`）で持っている。ホストの交代で時刻を引き継ぐときは `colony.lastMinute` と一緒に渡すこと（ずれると着くのが早すぎる・遅すぎる）
+- 遊びの釣り合い: `npm run balance` に駐屯地を育てるボット `grow`（拡張型 ＋ 常駐者を送る・駐屯地を訪ねて格上げ・役割・雇用）と、60 日目から駐屯地を放っておく `outposts` の組がある。人数の想定を足すなら、駐屯地の常駐者は本拠の上限に数えないので、人数を増やすと駐屯地の人口も増える点に注意（`docs/balance_log.md` §13）
+- 「仲間の位置を戦略地図に」: 駐屯地の印は「人数 / 上限・食料の残り日数」を出している（`ui/command/outposts.tsx` の `outpostLabel`）。仲間の印と重ならないようにする

@@ -35,6 +35,7 @@ import type { PinKind } from './net/protocol.ts';
 import { initWorld } from './sim/world/scenario.ts';
 import { beginAt, findStartCandidates } from './sim/world/start.ts';
 import { cluesOf, stashSite, type ClueBoard, type StashSite } from './sim/world/stash.ts';
+import { outpostSite } from './sim/world/outposts.ts';
 import { commandView } from './core/view.ts';
 import { buildNow } from './sim/build/blueprints.ts';
 import { createUi } from './ui/index.tsx';
@@ -528,6 +529,8 @@ interface DebugApi {
   audioTest(): void;
   /** O1: the hidden stash of the current map (supply point, hides, landings) and its clue boards. */
   stash(): { site: StashSite | null; clues: ClueBoard[] };
+  /** G1: the middle of the outpost compound on the current map (x, z), or null. */
+  outpostSite(): [number, number] | null;
 }
 declare global {
   interface Window {
@@ -619,6 +622,10 @@ window.__game = {
     stash() {
       const map = state ? mapOf(state) : null;
       return { site: map ? stashSite(map) : null, clues: map ? cluesOf(map) : [] };
+    },
+    outpostSite() {
+      const map = state ? mapOf(state) : null;
+      return map ? outpostSite(map) : null;
     },
     setClock(hour) {
       if (!state) return;

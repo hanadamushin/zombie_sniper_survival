@@ -1,5 +1,6 @@
 // G1: outposts that run themselves — moving people along the road, orders that need the player
-// there, hunger and withdrawal, the fall, facilities gated by the base's research, the save.
+// there, hunger and withdrawal, the fall, facilities gated by the base's research, the food supply
+// line, the attack that waits for the player, the save.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../src/core/events.ts';
@@ -8,6 +9,7 @@ import { deserialize, serialize } from '../src/core/save.ts';
 import { toAbsMinutes } from '../src/core/time.ts';
 import { createInitialState, emptyInputFrame, STATE_VERSION, type GameState, type JobId, type Outpost, type StaticGrid, type Survivor } from '../src/core/types.ts';
 import { BALANCE } from '../src/data/balance.ts';
+import { BUILD } from '../src/data/buildings.ts';
 import { OUTPOST } from '../src/data/outposts.ts';
 import { centreOf, hqOf } from '../src/sim/build/structures.ts';
 import { ctxNow } from '../src/sim/colony/stock.ts';
@@ -15,7 +17,7 @@ import { generateSurvivor, homePopulation, populationCap } from '../src/sim/colo
 import { createSim, type Sim } from '../src/sim/index.ts';
 import { invalidateMods } from '../src/sim/research/modifiers.ts';
 import { areaOf } from '../src/sim/tactical/area.ts';
-import { assignRoles, facilityError, outpostsDay } from '../src/sim/world/autonomy.ts';
+import { assignRoles, facilityError, outpostFoodNeed, outpostsDay } from '../src/sim/world/autonomy.ts';
 import { inbound, outpostAt, outpostCap, outpostDefense } from '../src/sim/world/garrison.ts';
 import { cellDistance, parseGrid, type GridFile } from '../src/sim/world/grid.ts';
 import { decodeScenario, initWorld } from '../src/sim/world/scenario.ts';
@@ -28,6 +30,7 @@ const buf = readFileSync(new URL('infection_0.bin', DATA));
 const scenario = decodeScenario(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
 const DT = BALANCE.time.fixedStep;
 const idle = emptyInputFrame();
+const O_FALL = BUILD.outpost.fallFactor;
 
 interface Rig {
   state: GameState;
@@ -307,6 +310,74 @@ describe('G1: outposts that run themselves', () => {
     expect(o.garrison).toHaveLength(4);
     // The defence counts the walls and every resident (the defenders in full).
     expect(outpostDefense(state, o)).toBeGreaterThan(12);
+  });
+
+  it('the supply line brings food before it runs out, no more than the carts take, and it rides on a convoy on the road', () => {
+    const r = rig();
+    const { state } = r;
+    const o = r.found();
+    o.tier = 3;
+    for (let i = 0; i < 11; i++) r.post(o, r.add('idle'));
+    const people = o.garrison.map((id) => state.colony.survivors.find((x) => x.id === id)!);
+    // Everyone on guard: nobody makes food, so all of it comes down the road.
+    const guard = (): void => people.forEach((s) => (s.role = 'defense'));
+    const need = outpostFoodNeed(state, o);
+    const carts = OUTPOST.supplyFoodBase + OUTPOST.supplyFoodPerTier * o.tier;
+    expect(need).toBeGreaterThan(carts); // a big outpost eats more than the base sends
+    o.stock = { food: 0 };
+    state.colony.stock.food = 500;
+    guard();
+    outpostsDay(ctxOf(r), [0]); // two cells from the base: no delay, the food arrives today
+    expect(state.colony.stock.food).toBeCloseTo(500 - carts, 5);
+    expect(o.report!.eaten).toBeCloseTo(carts, 5);
+    expect(o.hungryDays).toBe(1);
+    // A convoy (ammunition) on the road: the food goes with it, and what is on it counts.
+    o.hungryDays = 0;
+    o.convoy = { day: state.time.day + 2, ammo: 5 };
+    guard();
+    outpostsDay(ctxOf(r), [0]);
+    expect(o.convoy?.food).toBeCloseTo(carts, 5);
+    o.hungryDays = 0;
+    guard();
+    outpostsDay(ctxOf(r), [0]);
+    expect(o.convoy?.food).toBeCloseTo(carts, 5); // the carts are full
+    // Enough at the outpost (more than a day): nothing goes.
+    o.convoy = null;
+    o.stock = { food: need * 3 };
+    const food = state.colony.stock.food;
+    guard();
+    outpostsDay(ctxOf(r), [0]);
+    expect(state.colony.stock.food).toBe(food);
+    expect(o.hungryDays).toBe(0);
+  });
+
+  it('an attack waits a day while the player stands in the cell, and comes smaller for the zombies they shot', () => {
+    const r = rig();
+    const { state, sim } = r;
+    const o = r.found();
+    for (let i = 0; i < 3; i++) r.post(o, r.add('idle'));
+    assignRoles(state, o);
+    sim.dispatch({ type: 'travel', to: o.cell, fast: true });
+    r.run(600, () => state.world.travel === null && state.player.cell === o.cell);
+    expect(state.player.cell).toBe(o.cell);
+    const defense = outpostDefense(state, o);
+    const big = Math.ceil(defense * O_FALL * 1.6); // enough to take it
+    state.world.cells.Z[o.cell] = 200;
+    outpostsDay(ctxOf(r), [big]);
+    expect(outpostAt(state, o.cell)).toBe(o);
+    expect(o.garrison).toHaveLength(4);
+    expect(o.held).toEqual({ n: big, z: 200 });
+    expect(o.report!.held).toBe(true);
+    expect(r.events.some((e) => e.type === 'colonyLog' && e.text === 'log.outpostAttackHeld')).toBe(true);
+    // The player shot half the cell and left: the attack comes the next day, half as big — it holds.
+    state.world.cells.Z[o.cell] = 100;
+    state.player.cell = state.world.homeCell!;
+    outpostsDay(ctxOf(r), [0]);
+    expect(o.held).toBeNull();
+    expect(o.report!.attack).toBeCloseTo(big / 2, 5);
+    expect(big / 2).toBeLessThan(outpostDefense(state, o) * O_FALL);
+    expect(o.garrison).toHaveLength(4);
+    expect(o.fallenDay ?? null).toBeNull();
   });
 
   it('keeps an outpost\'s stores, facilities and roles in the save; a version-11 save gets none of them', () => {
