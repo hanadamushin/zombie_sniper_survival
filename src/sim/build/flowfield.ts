@@ -14,6 +14,7 @@
 import type { GameState, TacticalState } from '../../core/types.ts';
 import { BUILD } from '../../data/buildings.ts';
 import type { TacticalMap } from '../../gen/index.ts';
+import { fieldBodyOf } from '../tactical/party.ts';
 import { forTiles, hqOf, isBuilt, defOf, overlayOf, TILE, TILES, type Overlay } from './structures.ts';
 
 const N = TILES * TILES;
@@ -177,7 +178,8 @@ const chases = new WeakMap<TacticalState, Map<number, Chase>>();
  */
 export function chaseField(state: GameState, map: TacticalMap): FlowField {
   const t = state.tactical!;
-  const p = state.player;
+  // C1: a companion near the player runs at the player's field (one Dijkstra for the party).
+  const p = fieldBodyOf(state.player);
   const home = map.params.isHome;
   const rev = home ? state.build.gridRev : -1;
   const step = t.step ?? 0;

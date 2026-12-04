@@ -195,7 +195,7 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
         if (best < 0) break;
         const z = zombieById(t, best)!;
         const pos: Vec3 = [p0[0] + d[0] * bestT, p0[1] + d[1] * bestT, p0[2] + d[2] * bestT];
-        const killed = damageZombie(state, area, c, z, bestPart, b.dmgMul, d, undefined, b.torsoMul ?? 1);
+        const killed = damageZombie(state, area, c, z, bestPart, b.dmgMul, d, undefined, b.torsoMul ?? 1, b.companion ?? 'player');
         c.emit({ type: 'bulletHit', zombie: best, part: bestPart, pos, dir: [d[0], d[1], d[2]], range: b.dist + bestT, killed });
         b.lastHit = best;
         b.pierceLeft -= 1;
@@ -218,7 +218,8 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
     }
     state.player = self;
     if (done) {
-      if (rest && WEAPONS[b.weapon]?.ammo === 'arrows') dropArrow(state, rest);
+      // C1: a companion's arrows are their own (they gather them up themselves).
+      if (rest && WEAPONS[b.weapon]?.ammo === 'arrows' && b.companion === undefined) dropArrow(state, rest);
       bullets[bi] = bullets[bullets.length - 1]!;
       bullets.pop();
     }

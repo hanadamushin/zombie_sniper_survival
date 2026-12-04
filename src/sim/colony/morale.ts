@@ -20,6 +20,9 @@ import { moraleBonus } from '../build/structures.ts';
 import { housingBeds } from './jobs.ts';
 import { ctxNow, ledgerOf, logEntry, moveEars, moveStock, type ColonyCtx } from './stock.ts';
 import { isAlive, isHome, returnHidden } from './survivors.ts';
+import { leavePack } from './pack.ts';
+import { companionsHome } from './companions.ts';
+import { COMPANION } from '../../data/companions.ts';
 
 const M = COLONY.morale;
 const H = COLONY.health;
@@ -34,6 +37,8 @@ export function changeMorale(s: Survivor, delta: number): void {
 export function killSurvivor(c: ColonyCtx, s: Survivor, cause: string): void {
   const colony = c.state.colony;
   if (!colony.survivors.includes(s)) return;
+  // C1: a companion's pack stays where they fell.
+  if (s.location.kind === 'party') leavePack(c.state, s);
   s.status = 'dead';
   colony.survivors = colony.survivors.filter((x) => x !== s);
   colony.memorial.push({ name: s.name, day: c.day, cause });
@@ -74,6 +79,15 @@ export function dailyMorale(c: ColonyCtx): void {
         homeless++;
       }
       changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + comforts);
+    } else if (s.location.kind === 'party') {
+      // C1: out with the player: their meals count as at home (packed food), no bed, the strain of it.
+      if (s.missed === 0) changeMorale(s, M.fed);
+      else if (s.meals > 0) changeMorale(s, M.hungry * hungerMul);
+      else {
+        changeMorale(s, M.starving * hungerMul);
+        if (!noStarve) s.hp -= H.starveHp;
+      }
+      changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + COMPANION.moralePerDay);
     }
     if (s.morale > moraleMax) s.morale = moraleMax;
     s.meals = 0;
@@ -111,9 +125,11 @@ export function playerAtHome(state: GameState): boolean {
 export function healthHour(c: ColonyCtx): void {
   const { state } = c;
   const colony = state.colony;
-  const atHome = colony.survivors.filter(isHome);
+  // C1: companions in the home cell with the player rest and are treated like everyone at home.
+  const home = playerAtHome(state);
+  const atHome = colony.survivors.filter((s) => isHome(s) || (home && s.location.kind === 'party' && s.party?.cell === state.world.homeCell));
   // MP2: every player at the base (single-player: the player).
-  const here = playerAtHome(state) ? party(state).filter((p) => !p.away && p.aim.deadT <= 0) : [];
+  const here = home ? party(state).filter((p) => !p.away && p.aim.deadT <= 0) : [];
   if (atHome.length > 0 || here.length > 0) colony.work.medical = Math.min(COLONY.buffers.medical, colony.work.medical + H.firstAidPerHour);
 
   const rest = getMod(state, 'heal.rest', H.restPerHour); // first aid (S1)
@@ -240,6 +256,8 @@ function revivePlayer(state: GameState, _grid: StaticGrid | null, c: ColonyCtx):
   p.inv.ammo = moveStock(c, 'ammo', -give);
   ledgerOf(state, c.day);
   logEntry(c, 'death', 'log.playerDown', { days: H.recoverDays, ears: lostEars, ammo: lostAmmo });
+  // C1: the companions who lived made their way home and are back at their jobs.
+  companionsHome(c);
   // Three days pass (sim/index.ts fast-forwards minute by minute; the colony carries on meanwhile).
   state.flags.skipMinutes = H.recoverDays * BALANCE.time.minutesPerDay;
 }

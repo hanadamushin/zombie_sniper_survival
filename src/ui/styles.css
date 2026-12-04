@@ -427,6 +427,22 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .gauge.hp > span { background: var(--blood-2); }
 .gauge.stamina > span { background: var(--khaki); }
 .infected { color: #d9c45a; font-size: var(--fs-s); margin-left: 6px; }
+/* C1: companions — a small list above the vitals (name, health, rounds, order). */
+.party-list { left: 12px; bottom: 84px; display: flex; flex-direction: column; gap: 3px; width: 214px; max-width: calc(50% - 16px); font-size: var(--fs-s); pointer-events: none; }
+.party-list .party-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; color: var(--paper); font-weight: 700; }
+.party-list .party-head small { color: var(--paper-dim); font-weight: 400; font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.party-list .mate { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name ammo' 'hp hp' 'order order'; gap: 1px 6px; padding-top: 3px; border-top: 1px solid var(--line); }
+.party-list .mname { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--paper); }
+.party-list .mammo { grid-area: ammo; font-family: var(--font-num); color: var(--paper-2); }
+.party-list .mammo[data-low='true'] { color: var(--blood-2); }
+.party-list .gauge { grid-area: hp; width: 100%; height: 4px; }
+.party-list .morder { grid-area: order; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--paper-2); font-size: var(--fs-xs); }
+.party-list .morder .hold { color: #f0b47a; font-weight: 700; }
+.party-list .morder .hurt { color: var(--blood-2); font-weight: 700; }
+.party-list .morder i { font-style: normal; color: var(--khaki); }
+.party-list .mate[data-state='hurt'] .gauge.hp > span { background: #d9a64a; }
+.party-list .mate[data-state='injured'] .mname { color: #f0b47a; }
+.party-list .mate[data-state='infected'] .mname { color: #d9c45a; }
 
 .weapon-box {
   right: 12px;
@@ -595,6 +611,7 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 /* Through the scope: ammunition, breath, zero and magnification — nothing else. */
 .mode-layer.tactical.scoped .compass,
 .mode-layer.tactical.scoped .vitals,
+.mode-layer.tactical.scoped .party-list,
 .mode-layer.tactical.scoped .supply-hint,
 .mode-layer.tactical.scoped .supply-stack,
 .mode-layer.tactical.scoped .prompt,
@@ -732,7 +749,7 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .row-card .stats { grid-area: stats; }
 .row-card .meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
 .row-card .jobsel { grid-area: job; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.row-card .act { grid-area: act; display: flex; justify-content: flex-end; }
+.row-card .act { grid-area: act; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; justify-content: flex-end; }
 .row-card[data-status='injured'], .row-card[data-status='infected'] { border-left-color: var(--blood-2); }
 .row-card[data-status='away'] { opacity: 0.7; }
 .row-card[data-job='idle'] { border-left-color: var(--rust); }
@@ -919,6 +936,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .weapon-box { max-width: calc(100% - 140px); font-size: var(--fs-s); gap: 2px 8px; }
   .weapon-box .ammo b { font-size: 20px; }
   .vitals { min-width: 0; }
+  .party-list { bottom: 74px; width: 112px; gap: 2px; }
+  .party-list .party-head small { display: none; }
   .gauge { width: 84px; }
   .hint { display: none; }
   .hint-line { bottom: 84px; font-size: var(--fs-s); }
@@ -952,6 +971,14 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .credit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .credit-list li { display: flex; flex-direction: column; gap: 2px; border-left: 2px solid var(--line); padding-left: var(--s2); overflow-wrap: anywhere; }
 .credit-list small { color: var(--paper-2); }
+
+/* C1: companions in the people tab. */
+.party-summary { margin: 4px 0; font-size: var(--fs-s); color: var(--paper-2); line-height: 1.5; }
+.party-summary b { color: var(--paper); margin-right: 6px; }
+.party-summary small { color: var(--paper-dim); font-size: var(--fs-xs); }
+.party-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.party-ctl select { max-width: 150px; }
+.party-ctl .cmp-ammo { font-family: var(--font-num); font-size: var(--fs-s); color: var(--paper-2); white-space: nowrap; }
 
 /* W1: weapon rack and workshop (expedition tab). */
 .armory { margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.12); padding-top: 8px; }

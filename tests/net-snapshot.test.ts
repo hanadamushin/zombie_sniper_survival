@@ -94,6 +94,23 @@ describe('snapshots (net/snapshot.ts)', () => {
     expect(snap.zombies.changed).toHaveLength(52);
   });
 
+  it('C1: carries the host\'s companions in this area (position, facing, health, what they do)', () => {
+    const s = world();
+    const mk = (id: number, cell: number, pos: [number, number, number]) => ({
+      id, name: `仲間${id}`, ath: 5, kno: 5, spd: 5, sta: 5, trait: 'none', origin: 0, hp: 63, morale: 60, status: 'ok', job: 'idle',
+      location: { kind: 'party' }, pos: [0, 0], wage: 1, unpaidDays: 0,
+      party: { order: 'follow', hold: false, cell, pos, yaw: 1.2, goal: null, issued: 'melee', gun: null, mag: 0, ammo: 0, carry: {}, slot: 0 },
+    });
+    s.colony.survivors.push(mk(7, 42, [510, 11, 495]) as never, mk(8, 43, [1, 1, 1]) as never);
+    const snap = decodeSnapshot(new SnapshotEncoder().encode(s, opts(1)));
+    expect(snap.companions).toHaveLength(1); // the one in another area is not sent
+    const c = snap.companions[0]!;
+    expect(c).toMatchObject({ id: 7, hp: 63, aiming: false, task: null });
+    expect(Math.abs(c.x - 510)).toBeLessThan(0.02);
+    expect(Math.abs(c.y - 11)).toBeLessThan(0.04);
+    expect(c.yaw).toBeCloseTo(1.2, 3);
+  });
+
   it('guest input round-trips', () => {
     const input = { ...emptyInputFrame(), moveX: -1, moveZ: 0.5, lookDX: 12.5, fire: true, sprint: true, interactHeld: true, stance: 'prone' as const, weaponSlot: 2, zoomDelta: -1 };
     const bytes = encodeInput({ id: 0, pos: [1, 2, 3], yaw: -2, pitch: 0.3, stance: 'stand', scoped: false, dead: false, hp: 100, weapon: 3 }, input);

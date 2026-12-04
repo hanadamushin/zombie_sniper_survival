@@ -7,7 +7,7 @@
 // Single-player: `state.players` is absent, `party()` is just the player and nothing here changes
 // what the game does.
 
-import { emptyInputFrame, type GameState, type InputFrame, type PlayerState } from '../../core/types.ts';
+import { emptyInputFrame, type GameState, type InputFrame, type PlayerState, type TacticalState } from '../../core/types.ts';
 import type { SimContext } from '../system.ts';
 
 const NO_INPUT: InputFrame = Object.freeze(emptyInputFrame());
@@ -101,4 +101,39 @@ export function nearestPlayerDist(state: GameState, x: number, z: number): numbe
     if (d < best) best = d;
   }
   return best;
+}
+
+// --- C1: companions' bodies --------------------------------------------------------------------
+// tactical/companions.ts walks a PlayerState-shaped body for each companion (negative id: -survivor
+// id). The zombies go for those bodies as for a player (zombies.ts adds them to the field), bite
+// them through hurtPlayer, and chase them along the flow field of the player they keep with.
+
+const bodiesOf = new WeakMap<TacticalState, PlayerState[]>();
+const leads = new WeakMap<PlayerState, PlayerState>();
+/** A companion this close to their player shares the player's chase field (no extra Dijkstra). */
+const SHARE_FIELD = 30;
+
+/** Set by tactical/companions.ts every step: the companions' bodies that are up and in this area. */
+export function setCompanionBodies(t: TacticalState, bodies: PlayerState[], lead: PlayerState): void {
+  bodiesOf.set(t, bodies);
+  for (const b of bodies) leads.set(b, lead);
+}
+
+/** The companions' bodies in the field (empty without companions). */
+export function companionBodies(state: GameState): readonly PlayerState[] {
+  const t = state.tactical;
+  const list = t ? bodiesOf.get(t) : undefined;
+  return list ?? NONE;
+}
+const NONE: readonly PlayerState[] = Object.freeze([]);
+
+/** Whose chase field a body uses: a companion near their player uses the player's. */
+export function fieldBodyOf(p: PlayerState): PlayerState {
+  const lead = leads.get(p);
+  return lead && Math.hypot(lead.pos[0] - p.pos[0], lead.pos[2] - p.pos[2]) < SHARE_FIELD ? lead : p;
+}
+
+/** Is this one of the companions' bodies (not a player)? */
+export function isCompanionBody(p: PlayerState): boolean {
+  return (p.id ?? 0) < 0;
 }

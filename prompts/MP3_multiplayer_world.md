@@ -54,3 +54,15 @@ MP1・MP2 で、部屋と同じ区域での協力戦闘ができました。あ�
 
 ## 追加の指示（取りまとめ役、G1 の予定）
 - G1（駐屯地の自治）が MP3 の前に入る。駐屯地は自分の備蓄・施設・常駐者の役割を持ち、指示はその駐屯地のセルにいる人だけが出せる（離れていると「人の移動」だけ）。MP3 で共同体の権限を決めるとき、駐屯地の指示もこの規則に合わせること（G1 が末尾に案を書く）
+
+## C1 からの引き継ぎ（生存者の同行、2026-12-04）
+- **状態**: 同行者は `colony.survivors` の中の人で、`location: { kind: 'party' }` と `Survivor.party`（`CompanionState`: 指示 `order`・`hold`、いる区域 `cell`、位置 `pos` / `yaw`、行き先 `goal`、支給品 `issued` か棚の銃 `gun`、`mag` / `ammo`、持ち物 `carry`、列の順 `slot`）。区域での体（歩き・狙い・跡）は `sim/tactical/companions.ts` の `TacticalState` ごとの runtime（WeakMap、セーブしない）。体は `PlayerState` を流用して `updatePlayer` で歩く（id は −生存者 id）。ゾンビは `party.ts` の `companionBodies` で同行者も追い、噛む（`Zombie.pid = −id`）
+- **マルチの今の決まり**: `companion` / `companionOrder` / `companionWeapon` は `cmd.pid` 付き（参加者から）だと `hostOnly` で断る。上限 `COMPANION.max` = 4 は部屋全体で 4（同行者は共同体の人なので数え方は 1 か所）。参加者の T / Y / U は断られて「ホストだけ」のトーストが出る
+- **スナップショット**: `Snapshot.companions`（ホストの区域にいる同行者を毎回全部。1 人 17 バイト: 位置・向き・ピッチ・体力・狙い / 歩き / 走り / 装填 / 探索・耳の印・最後の射撃からの秒）。参加者は `GuestSession` で補間して鏡の `Survivor.party.pos` / `yaw` と `setCompanionMirror` に書く（描画と HUD は一人用と同じ関数）。指示・弾・持ち物は meta の colony で届く。仲間の銃声・被弾・指名の変化は `FORWARDED_EVENTS` で参加者にも出る
+- **一緒に移動**: 同行者は `cp.cell !== t.cell` を見ると新しい区域で `state.player`（ホスト）の後ろに並び直す（`updateCompanions`。指示は「ついて来い」に戻る）。戦略地図・端越え・船はホストの移動に付いて行くので、1 の「全員一緒に移動」はホストが動けば同行者もそのまま付く
+- **参加者にも同行者を持たせる案**（決めるのは MP3。`docs/PROGRESS.md` の C1 にも同じ案）:
+  1. `CompanionState` に `leader?: number`（部屋の id。無ければホスト）を足し、`updateCompanions` の `lead` を `state.players[leader]` にする（体の参照を替えるだけで、`asPlayer` の差し替えは要らない）
+  2. `companionOrder` は `cmd.pid` の人の同行者にだけ効かせる（`giveOrder` の `who` を「leader が pid の人全員」に）。指名 `companion` も参加者に開く。上限は部屋全体で 4 のまま（1 人 1〜2 人の目安）
+  3. 注意: プレイヤーの通った跡（`Runtime.trail`）と追跡の流れ場の共有（`fieldBodyOf`）はいまリーダー 1 人ぶん。リーダーごとに `trail` を持たせること。照準線をよける相手（`giveWay`）もリーダーだけを見ている
+  4. 賃金は同行中 ×1.5（`COMPANION.wageMul`）。マルチの賃金 ×2 と掛けると ×3 になる。高すぎれば同行の倍率をマルチでは 1.25 にする案
+- **全員が倒れて時間を進めるとき**（`sim/colony/party.ts`）、同行者はいまは何もしない（区域に残る）。一人用の「プレイヤーが死ぬと同行者は自力で本拠へ」（`companionsHome`）はマルチでは呼んでいない。合わせるかを決めること

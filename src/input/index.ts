@@ -8,7 +8,7 @@ import type { EventBus } from '../core/events.ts';
 import { emptyInputFrame, type GameState, type InputFrame, type Mode, type Speed } from '../core/types.ts';
 import { INPUT } from '../data/input.ts';
 import { TACTICAL } from '../data/tactical.ts';
-import { actionForCode, PIN_KEYS, SPEED_KEYS, WEAPON_KEYS, type Action } from './bindings.ts';
+import { actionForCode, COMPANION_KEYS, PIN_KEYS, SPEED_KEYS, WEAPON_KEYS, type Action } from './bindings.ts';
 import { settings } from '../settings.ts';
 
 export interface InputDeps {
@@ -160,6 +160,10 @@ export function createInput(deps: InputDeps): Input {
       case 'weapon2':
       case 'weapon3':
       case 'weaponNext': frame.weaponSlot = WEAPON_KEYS[action]; break;
+      // C1: orders to the companions (the sim works out the point the view rests on for Y).
+      case 'companionWait':
+      case 'companionGoto':
+      case 'companionFire': dispatch({ type: 'companionOrder', order: COMPANION_KEYS[action] }); break;
       default: break;
     }
   };

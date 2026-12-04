@@ -14,7 +14,7 @@ import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
-export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.layers', 'help.layers2', 'help.time', 'help.menu'];
+export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.layers', 'help.layers2', 'help.time', 'help.menu'];
 
 type MenuTab = 'game' | 'settings' | 'help' | 'credits';
 
@@ -164,6 +164,8 @@ export function SettingsPanel({ actions }: { actions?: UiActions }) {
       <div class="ctl"><input type="checkbox" data-testid="set-hints" checked={s.hints} onChange={(e) => set({ hints: (e.target as HTMLInputElement).checked })} /></div>
       <label>{t('set.perf')}</label>
       <div class="ctl"><input type="checkbox" data-testid="set-perf" checked={s.showPerf} onChange={(e) => set({ showPerf: (e.target as HTMLInputElement).checked })} /></div>
+      <label>{t('set.companionPanel')}</label>
+      <div class="ctl"><input type="checkbox" data-testid="set-companions" checked={s.companionPanel} onChange={(e) => set({ companionPanel: (e.target as HTMLInputElement).checked })} /></div>
 
       <h3>{t('set.keys')}</h3>
       <ul class="help keys" style={{ gridColumn: '1 / -1' }}>

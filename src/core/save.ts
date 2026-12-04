@@ -170,6 +170,13 @@ export function validate(state: GameState): GameState {
     if (!isObj(person) || !isObj(person.location)) bad('colony.survivors');
     num(person.id, 'survivor.id');
     num(person.hp, 'survivor.hp');
+    // C1: a companion carries where they are and what they hold.
+    if (person.location.kind === 'party') {
+      const cp = person.party as unknown;
+      if (!isObj(cp) || !Array.isArray(cp.pos) || cp.pos.length !== 3 || !isObj(cp.carry)) bad('colony.survivors.party');
+      for (const v of (cp as { pos: unknown[] }).pos) num(v, 'survivor.party.pos');
+      num((cp as { ammo: unknown }).ammo, 'survivor.party.ammo');
+    }
   }
   if (!Array.isArray(state.build.structures)) bad('build.structures');
   for (const st of state.build.structures) {
@@ -210,6 +217,10 @@ MIGRATIONS[8] = (old) => {
   if (Array.isArray(research.locked)) research.locked = (research.locked as string[]).filter((id) => done.some((d) => locksOf(d, done).includes(id)));
   return { ...old, research };
 };
+
+// 9 -> 10 (C1): companions (`Survivor.party`, location `party`, `Bullet.companion`). Nobody is out
+// with the player in an older save: nothing to convert.
+MIGRATIONS[9] = (old) => ({ ...old });
 
 export function migrate(raw: Record<string, unknown>): GameState {
   let data = raw;

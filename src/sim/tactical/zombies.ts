@@ -34,7 +34,7 @@ import { GROUND } from '../../gen/index.ts';
 import { hurtPlayer, isDead } from './health.ts';
 import { RANGE_SPOTS } from './range.ts';
 import { segmentCapsule, segmentSphere } from './shapes.ts';
-import { activeParty, ctxFor, nearestPlayerDist } from './party.ts';
+import { activeParty, companionBodies, ctxFor, nearestPlayerDist } from './party.ts';
 import { recordHistory } from './rewind.ts';
 
 const Z = BALANCE.zombie;
@@ -238,15 +238,15 @@ export function killZombie(state: GameState, area: TacticalArea, ctx: Pick<SimCo
 
 /**
  * Apply one hit. `mul` scales the damage table (pierced bullets, weapon). Returns true when it killed.
- * `amount` overrides the table (knife).
+ * `amount` overrides the table (knife). `by`: whose hit it was (C1: a companion's survivor id).
  */
-export function damageZombie(state: GameState, area: TacticalArea, ctx: SimContext, z: Zombie, part: 'head' | 'torso' | 'legs', mul: number, _dir?: Readonly<Vec3>, amount?: number, torsoMul = 1): boolean {
+export function damageZombie(state: GameState, area: TacticalArea, ctx: SimContext, z: Zombie, part: 'head' | 'torso' | 'legs', mul: number, _dir?: Readonly<Vec3>, amount?: number, torsoMul = 1, by: number | 'player' = 'player'): boolean {
   if (z.state === 'down') return false;
   const def = ZOMBIES[z.kind];
   const base = amount ?? def[part];
   z.hp -= base >= KILL ? KILL : base * mul * (part === 'torso' ? torsoMul : 1);
   if (z.hp <= 0) {
-    killZombie(state, area, ctx, z, part === 'head' && amount === undefined, amount !== undefined);
+    killZombie(state, area, ctx, z, part === 'head' && amount === undefined, amount !== undefined, by);
     return true;
   }
   z.flinch = z.kind === 'brute' ? Z.flinchSeconds * 0.4 : Z.flinchSeconds;
@@ -1181,7 +1181,11 @@ export function updateZombies(state: GameState, area: TacticalArea, ctx: SimCont
   // MP2: with several players each zombie goes for one of them (pickTarget) and the rest of this
   // loop runs with `state.player` set to that player. Single-player: always the player.
   const self = state.player;
-  const field = state.players ? activeParty(state) : null;
+  // C1: the companions' bodies are in the field too (single-player as well): whoever is nearest.
+  const comp = companionBodies(state);
+  const field = state.players
+    ? comp.length > 0 ? [...activeParty(state), ...comp] : activeParty(state)
+    : comp.length > 0 ? (self.aim.deadT <= 0 ? [self, ...comp] : [...comp]) : null;
   perches.clear();
   const zombies = t.zombies;
   for (let i = zombies.length - 1; i >= 0; i--) {
@@ -1230,7 +1234,7 @@ export function updateZombies(state: GameState, area: TacticalArea, ctx: SimCont
       updateOne(state, area, c, z, dt * lod, sense, night, perch, lod === 1, seen);
       state.player = self;
     }
-    if (field && (z.state === 'chase' || z.state === 'attack') && p.id !== undefined) z.pid = p.id;
+    if (field && (z.state === 'chase' || z.state === 'attack') && (p.id !== undefined || comp.length > 0)) z.pid = p.id ?? 0;
     area.dynamic.set(z.id, z.pos[0], z.pos[2]);
   }
   // MP2: where every zombie was, for the rewind of other players' shots (ballistics.ts).
@@ -1273,7 +1277,7 @@ function pickTarget(z: Zombie, field: readonly PlayerState[]): PlayerState {
       nearD = d;
       near = o;
     }
-    if (after && o.id === z.pid) {
+    if (after && (o.id ?? 0) === z.pid) {
       mine = o;
       mineD = d;
     }

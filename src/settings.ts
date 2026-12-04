@@ -24,6 +24,8 @@ export interface Settings {
   hints: boolean;
   /** fps / draw calls in the top bar. */
   showPerf: boolean;
+  /** C1: the list of companions at the screen's edge (names, health, rounds, orders). */
+  companionPanel: boolean;
 }
 
 export const SETTINGS_LIMITS = {
@@ -46,6 +48,7 @@ export function defaultSettings(): Settings {
     renderScale: 1,
     hints: true,
     showPerf: false,
+    companionPanel: true,
   };
 }
 
@@ -78,6 +81,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     renderScale: clamp(r.renderScale, L.renderScale.min, L.renderScale.max, d.renderScale),
     hints: typeof r.hints === 'boolean' ? r.hints : d.hints,
     showPerf: typeof r.showPerf === 'boolean' ? r.showPerf : d.showPerf,
+    companionPanel: typeof r.companionPanel === 'boolean' ? r.companionPanel : d.companionPanel,
   };
 }
 

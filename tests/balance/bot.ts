@@ -17,6 +17,11 @@ import { BUILD, BUILDINGS, footprint } from '../../src/data/buildings.ts';
 import { COLONY, EXPEDITION_WEAPONS, LOOT_TABLE, SUPPLY_IDS, type SupplyId } from '../../src/data/colony.ts';
 import { TECHS } from '../../src/data/techs.ts';
 import { ZOMBIES } from '../../src/data/zombies.ts';
+import { COMPANION } from '../../src/data/companions.ts';
+import { issuedWeapons } from '../../src/sim/colony/companions.ts';
+import { WEAPONS } from '../../src/data/weapons.ts';
+import { companionGun, companionsOf, usesRounds } from '../../src/sim/tactical/companions.ts';
+import { toAbsMinutes } from '../../src/core/time.ts';
 import { cacheAmmo } from '../../src/gen/caches.ts';
 import { mapSeedFor } from '../../src/gen/index.ts';
 import { placementError } from '../../src/sim/build/blueprints.ts';
@@ -91,6 +96,8 @@ export interface Policy {
   branch: Record<BranchId, Branch>;
   /** Does next to nothing (the neglect bot): no building, no research, no orders after the first hires. */
   idle?: boolean;
+  /** C1: companions taken along on the hunt (0-4; at least three people always stay at home). */
+  companions?: number;
 }
 
 export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
@@ -129,6 +136,9 @@ export interface Milestones {
   deserted: number;
   outpostsLost: number;
   inflow: number;
+  /** C1: companions killed (bitten to death) and the zombies they shot. */
+  mateDead: number;
+  mateKills: number;
 }
 
 export interface Game {
@@ -139,7 +149,7 @@ export interface Game {
   m: Milestones;
   rows: Record<string, number | string>[];
   /** Ears earned by the rifle per day (for the income curve), kills per day. */
-  today: { ears: number; kills: number; shots: number; dry: boolean };
+  today: { ears: number; kills: number; shots: number; dry: boolean; mateKills: number };
 }
 
 const START = BALANCE.time.startDay;
@@ -158,8 +168,8 @@ export function attach(state: GameState, grid: StaticGrid, policy: Policy): Game
   const sim = createSim({ grid, systems: HEADLESS, warn: () => {} });
   const g: Game = {
     state, sim, grid, policy, rows: [],
-    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0 },
-    today: { ears: 0, kills: 0, shots: 0, dry: false },
+    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0 },
+    today: { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 },
   };
   sim.events.onAny((e: GameEvent) => onEvent(g, e));
   return g;
@@ -181,7 +191,7 @@ function onEvent(g: Game, e: GameEvent): void {
       break;
     }
     case 'structureDamaged': if (g.state.build.structures.find((s) => s.id === e.id)?.def === 'hq') m.firstHqHit ??= d; break;
-    case 'survivorDied': m.dead++; break;
+    case 'survivorDied': m.dead++; if (e.cause === 'bitten') m.mateDead++; break;
     case 'survivorLeft': if (e.reason === 'deserted') m.deserted++; break;
     case 'eraAdvanced': m.era[e.era] = d; break;
     case 'victory': m.victory = d; break;
@@ -300,6 +310,7 @@ function huntHour(g: Game): void {
     if (r.killed && spent >= r.shots * perShot) kills++;
   }
   kills = removeZombies(state, cell, kills);
+  const armed = mateHour(g, ct, onMap, pace);
   if (kills > 0) {
     const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * policy.skill.collect);
     state.player.inv.ears = (state.player.inv.ears ?? 0) + ears;
@@ -308,7 +319,115 @@ function huntHour(g: Game): void {
     g.today.ears += ears;
     g.today.kills += kills;
   }
-  if (chance(rng, policy.skill.risk * ct.danger * (knife ? 3 : 1) * (onMap > 0 ? 1 : 0))) state.player.aim.deadT = 0.001; // colony/morale.ts takes it from here
+  // C1: armed companions watch the player's back.
+  const cover = Math.max(0, 1 - MATE.cover * armed);
+  if (chance(rng, policy.skill.risk * ct.danger * (knife ? 3 : 1) * (onMap > 0 ? 1 : 0) * cover)) state.player.aim.deadT = 0.001; // colony/morale.ts takes it from here
+}
+
+// ---------------------------------------------------------------------------------------------
+// C1: companions on the hunt — the same kind of model as the player's rifle, with their own aim
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * share: their engagements per hour as a share of the player's (they shoot only what they see,
+ * and a companion at the rear half as much); hit: chance a round hits for athletics 5 (the error
+ * of data/companions.ts scales it); collect: share of their kills whose ears they cut; risk: their
+ * chance of a bite per hour, times the player's risk (melee twice as much); bite: health lost;
+ * cover: the player's own risk falls by this much per armed companion.
+ */
+const MATE = { share: 0.45, rear: 0.4, hit: 0.55, hitMax: 0.85, maxShots: 4, collect: 0.7, melee: 0.3, risk: 1.5, bite: [25, 55] as const, cover: 0.08 };
+
+/** Morning at home: the hurt stay at home; the fittest fill the party up to the policy's number. */
+function pickCompanions(g: Game): void {
+  const { state, policy } = g;
+  const want = policy.companions ?? 0;
+  if (want <= 0 || policy.idle || !atHome(state)) return;
+  for (const s of companionsOf(state)) if (s.status !== 'ok') g.sim.dispatch({ type: 'companion', survivor: s.id, on: false });
+  g.sim.applyCommands(state);
+  const home = state.colony.survivors.filter((s) => s.location.kind === 'home' && s.status !== 'dead');
+  const room = Math.min(want - companionsOf(state).length, home.length - 3);
+  const fit = home.filter((s) => s.status === 'ok').sort((a, b) => b.ath - a.ath || a.id - b.id);
+  for (let i = 0; i < room && i < fit.length; i++) g.sim.dispatch({ type: 'companion', survivor: fit[i]!.id, on: true });
+  g.sim.applyCommands(state);
+  // A better issued weapon came with a tech (bow W3, rifle W4): they take it, as a player would in the people tab.
+  const best = issuedWeapons(state)[0];
+  for (const s of companionsOf(state)) if (best && !s.party!.gun && s.party!.issued !== best) g.sim.dispatch({ type: 'companionWeapon', survivor: s.id, issued: best });
+  g.sim.dispatch({ type: 'resupply' });
+  g.sim.applyCommands(state);
+}
+
+/** Rounds a companion holds, taken out of the gun last. */
+function spendRounds(s: Survivor, rounds: number): void {
+  const cp = s.party!;
+  const fromPouch = Math.min(cp.ammo, rounds);
+  cp.ammo = Math.round((cp.ammo - fromPouch) * 1000) / 1000;
+  const per = WEAPONS[companionGun(cp) ?? '']?.ammoPerShot ?? 1;
+  cp.mag = Math.max(0, cp.mag - Math.ceil((rounds - fromPouch) / per - 1e-9));
+}
+
+/** One hour of the companions' shooting where the player hunts. Returns how many of them carry a gun with something in it. */
+function mateHour(g: Game, ct: { danger: number }, onMap: number, pace: number): number {
+  const { state, policy } = g;
+  const list = companionsOf(state);
+  if (list.length === 0) return 0;
+  const rng = stream(state, 'bot');
+  const cell = state.player.cell;
+  let kills = 0;
+  let armed = 0;
+  for (const s of list) {
+    const cp = s.party!;
+    cp.cell = cell; // they walk with the player (on the map the tactical layer does this)
+    if (s.hp <= 0) continue;
+    const gun = companionGun(cp);
+    const def = gun ? WEAPONS[gun] : undefined;
+    const rounds = (): number => cp.ammo + (usesRounds(cp) ? cp.mag * (def?.ammoPerShot ?? 1) : 0);
+    const perShot = def && usesRounds(cp) ? def.ammoPerShot : 0;
+    const loaded = def !== undefined && (perShot === 0 || rounds() >= perShot);
+    if (loaded && s.status === 'ok') armed++;
+    const want = policy.skill.perHour * MATE.share * pace * Math.min(1, onMap / FULL_MAP) * (s.status === 'ok' ? 1 : MATE.rear);
+    let n = Math.floor(want) + (chance(rng, want - Math.floor(want)) ? 1 : 0);
+    const aim = Math.max(0.3, COMPANION.skill.base - COMPANION.skill.perAth * s.ath);
+    const hit = Math.min(MATE.hitMax, MATE.hit / aim);
+    const head = gun ? (COMPANION.guns[gun]?.head ?? 0.2) : 0;
+    let melee = !loaded;
+    for (; n > 0; n--) {
+      if (!def || (perShot > 0 && rounds() < perShot)) {
+        melee = true;
+        if (chance(rng, MATE.melee)) kills++;
+        break;
+      }
+      const brute = chance(rng, kindMix(g.grid.cells[cell]!.land).brute);
+      const z = brute ? ZOMBIES.brute : ZOMBIES.walker;
+      let hp = z.hp;
+      let shots = 0;
+      while (shots < MATE.maxShots * (brute ? 3 : 1) && (perShot === 0 || rounds() >= perShot)) {
+        shots++;
+        if (perShot > 0) spendRounds(s, perShot);
+        if (!chance(rng, hit)) continue;
+        hp -= chance(rng, head) ? z.head * def.damageMul : z.torso * def.damageMul * def.torsoMul;
+        if (hp <= 0) break;
+      }
+      if (hp <= 0) kills++;
+    }
+    // A bite: health, maybe the infection; at 0 the colony buries them (colony/companions.ts).
+    if (onMap > 0 && chance(rng, policy.skill.risk * ct.danger * MATE.risk * (melee ? 2 : 1))) {
+      s.hp = Math.max(0, s.hp - (MATE.bite[0] + rand(rng) * (MATE.bite[1] - MATE.bite[0])));
+      if (s.hp > 0 && s.infectedUntil === null && chance(rng, BALANCE.player.infectionChance)) {
+        const at = toAbsMinutes(state.time) + BALANCE.player.infectionHours * 60;
+        s.infectedUntil = { day: Math.floor(at / 1440), minute: at % 1440 };
+        s.status = 'infected';
+      } else if (s.status === 'ok' && s.hp < COMPANION.retreatHp) s.status = 'injured';
+    }
+  }
+  kills = removeZombies(state, cell, kills);
+  if (kills > 0) {
+    // Their ears go into their packs and to the stores when they are back at the base.
+    const cp = list[0]!.party!;
+    cp.carry.ears = (cp.carry.ears ?? 0) + Math.round(kills * BALANCE.combat.ears.perCorpse * MATE.collect);
+    g.today.mateKills += kills;
+    g.m.mateKills += kills;
+  }
+  return armed;
 }
 
 /** Rounds kept back: the night's visitors, and a horde once its meter is half full. */
@@ -375,33 +494,76 @@ function buySupplies(g: Game): void {
 
 /** The player's part in a raid fought in numbers: one aimed round every few seconds from the roof of the headquarters. */
 function raidGun(g: Game): (state: GameState, seconds: number, alive: number) => number {
-  return (state, seconds) => {
+  return (state, seconds, alive) => {
     if (state !== g.state || !atHome(state) || state.flags.skipping === true || state.flags.defeat) return 0;
-    const w = weaponOf(state);
-    const perShot = Math.max(1, Math.round(w.ammoPerShot));
-    const k = g.policy.skill;
-    // Whole rounds only; the fractions wait in the state (a bot remembers nothing by itself).
-    const due = flag(state, 'shotCarry') + seconds / (RAID_AIM_SECONDS + w.boltTime);
-    const shots = Math.min(Math.floor(carried(state) / perShot), Math.floor(due));
-    setFlag(state, 'shotCarry', shots > 0 ? due - shots : Math.min(due, 1));
-    if (shots <= 0) return 0;
-    // A walker falls to a head shot, or to two in the body (one with the large calibre).
-    const body = ZOMBIES.walker.torso * w.damageMul * w.torsoMul >= ZOMBIES.walker.hp ? 1 : 0.5;
-    const carry = flag(state, 'killCarry') + shots * k.hit * (k.head + (1 - k.head) * body) * 0.8; // night
-    state.player.inv.ammo = carried(state) - shots * perShot;
-    state.player.stats.shots += shots;
-    g.today.shots += shots;
-    const kills = Math.floor(carry);
-    setFlag(state, 'killCarry', carry - kills);
-    if (kills > 0) {
-      const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * k.collect);
-      state.player.inv.ears = (state.player.inv.ears ?? 0) + ears;
-      state.player.stats.kills += kills;
-      g.today.ears += ears;
-      g.today.kills += kills;
-    }
-    return kills;
+    const mine = playerRaid(g, state, seconds);
+    return mine + mateRaid(g, state, seconds, alive - mine);
   };
+}
+
+function playerRaid(g: Game, state: GameState, seconds: number): number {
+  const w = weaponOf(state);
+  const perShot = Math.max(1, Math.round(w.ammoPerShot));
+  const k = g.policy.skill;
+  // Whole rounds only; the fractions wait in the state (a bot remembers nothing by itself).
+  const due = flag(state, 'shotCarry') + seconds / (RAID_AIM_SECONDS + w.boltTime);
+  const shots = Math.min(Math.floor(carried(state) / perShot), Math.floor(due));
+  setFlag(state, 'shotCarry', shots > 0 ? due - shots : Math.min(due, 1));
+  if (shots <= 0) return 0;
+  // A walker falls to a head shot, or to two in the body (one with the large calibre).
+  const body = ZOMBIES.walker.torso * w.damageMul * w.torsoMul >= ZOMBIES.walker.hp ? 1 : 0.5;
+  const carry = flag(state, 'killCarry') + shots * k.hit * (k.head + (1 - k.head) * body) * 0.8; // night
+  state.player.inv.ammo = carried(state) - shots * perShot;
+  state.player.stats.shots += shots;
+  g.today.shots += shots;
+  const kills = Math.floor(carry);
+  setFlag(state, 'killCarry', carry - kills);
+  if (kills > 0) {
+    const ears = Math.round(kills * BALANCE.combat.ears.perCorpse * k.collect);
+    state.player.inv.ears = (state.player.inv.ears ?? 0) + ears;
+    state.player.stats.kills += kills;
+    g.today.ears += ears;
+    g.today.kills += kills;
+  }
+  return kills;
+}
+
+/**
+ * C1: the companions on the roof beside the player, each with their own rounds and aim (as on the
+ * hunt; the injured shoot from the back, `MATE.rear` as often). Melee weapons wait for the breach
+ * (not counted). Their ears go into a pack and to the stores (they are at home).
+ */
+function mateRaid(g: Game, state: GameState, seconds: number, alive: number): number {
+  const list = companionsOf(state);
+  if (list.length === 0 || alive <= 0) return 0;
+  const rng = stream(state, 'bot');
+  let carry = flag(state, 'mateKillCarry');
+  for (const s of list) {
+    const cp = s.party!;
+    const gun = companionGun(cp);
+    const def = gun ? WEAPONS[gun] : undefined;
+    const spec = gun ? COMPANION.guns[gun] : undefined;
+    if (s.hp <= 0 || !def || !spec) continue;
+    const perShot = usesRounds(cp) ? def.ammoPerShot : 0;
+    const rate = (seconds / (RAID_AIM_SECONDS + spec.interval)) * (s.status === 'ok' ? 1 : MATE.rear);
+    let n = Math.floor(rate) + (chance(rng, rate - Math.floor(rate)) ? 1 : 0);
+    if (perShot > 0) n = Math.min(n, Math.floor((cp.ammo + cp.mag * perShot) / perShot));
+    if (n <= 0) continue;
+    if (perShot > 0) spendRounds(s, n * perShot);
+    const aim = Math.max(0.3, COMPANION.skill.base - COMPANION.skill.perAth * s.ath);
+    const hit = Math.min(MATE.hitMax, MATE.hit / aim);
+    const body = ZOMBIES.walker.torso * def.damageMul * def.torsoMul >= ZOMBIES.walker.hp ? 1 : 0.5;
+    carry += n * hit * (spec.head + (1 - spec.head) * body) * 0.8; // night
+  }
+  const kills = Math.min(alive, Math.floor(carry));
+  setFlag(state, 'mateKillCarry', Math.min(carry - kills, 1));
+  if (kills > 0) {
+    const cp = list[0]!.party!;
+    cp.carry.ears = (cp.carry.ears ?? 0) + Math.round(kills * BALANCE.combat.ears.perCorpse * MATE.collect);
+    g.today.mateKills += kills;
+    g.m.mateKills += kills;
+  }
+  return kills;
 }
 
 /** Search one building of the cell the player is in (the land table; rooms differ, the sum is close). */
@@ -898,6 +1060,8 @@ function botHour(g: Game): void {
   if (state.flags.defeat || state.world.homeCell === null) return;
   const hour = state.time.minute / 60;
   const travelling = state.world.travel !== null;
+  // C1: the companions are wherever the player is (on the road: nowhere near the stores).
+  for (const s of companionsOf(state)) s.party!.cell = travelling ? -1 : state.player.cell;
   if (!travelling) {
     if (hour >= 7 && hour < 7 + policy.huntHours) {
       if (hour === 7) meetPeople(g);
@@ -917,6 +1081,7 @@ function botHour(g: Game): void {
   }
   hirePeople(g);
   if (hour === 6 || hour === 13) assignJobs(g);
+  if (hour === 6) pickCompanions(g);
   if (hour === 6 || hour === 12 || hour === 18) build(g);
   research(g);
   if (hour === 6) sendParty(g);
@@ -967,8 +1132,10 @@ function dayRow(g: Game): void {
     beds: bedsTotal(state),
     morale: colony.survivors.length ? Math.round(colony.survivors.reduce((s, x) => s + x.morale, 0) / colony.survivors.length) : 0,
     away: atHome(state) ? 0 : 1,
+    mates: companionsOf(state).length,
+    mateKills: g.today.mateKills,
   });
-  g.today = { ears: 0, kills: 0, shots: 0, dry: false };
+  g.today = { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 };
 }
 
 /** Advance the game by `minutes` game minutes with the bot at the controls. */

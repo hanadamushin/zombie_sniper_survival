@@ -7,6 +7,7 @@
 //   ammo       careful / average / sloppy shots with the solid policy  (do the rounds last?)
 //   branches   the solid bot with each exclusive branch the other way   (days to the declaration)
 //   land       the solid bot from a quiet, a busy and a suburban start  (income and damage)
+//   party      the solid bot taking 1-4 companions along (C1; 0 is the solid bot of `bots`)
 // Per game a CSV with one row per day goes to <out>/<suite>/<name>.csv; the summary of every game
 // to <out>/summary.json and, as tables, to <out>/summary.md. Games run in parallel worker processes.
 // Exit code 1 when an invariant was broken or a saved-and-loaded game came out differently.
@@ -33,6 +34,8 @@ export interface Job {
   land?: 'suburb';
   skill?: keyof typeof SKILLS;
   flip?: BranchId;
+  /** C1: companions taken along (Policy.companions). */
+  companions?: number;
   /** Save, load and continue on this day, and compare with the game played in one go. */
   reloadDay?: number;
 }
@@ -62,6 +65,7 @@ function policyOf(job: Job): Policy {
   let p: Policy = POLICIES[job.bot]!;
   if (job.skill) p = { ...p, skill: SKILLS[job.skill] as Skill };
   if (job.flip) p = { ...p, branch: { ...BRANCH_A, [job.flip]: 'b' } };
+  if (job.companions !== undefined) p = { ...p, companions: job.companions };
   return p;
 }
 
@@ -151,6 +155,13 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
       jobs.push({ suite: 'land', name: `suburb_s${seed}`, bot: 'solid', seed, difficulty: 1, days: Math.min(days, 40), land: 'suburb' });
     }
   }
+  if (want('party')) {
+    for (const companions of [1, 2, 3, 4]) {
+      for (const seed of seeds) {
+        jobs.push({ suite: 'party', name: `c${companions}_s${seed}`, bot: 'solid', companions, seed, difficulty: 1, days, reloadDay: companions === 4 && seed === seeds[0] ? 40 : undefined });
+      }
+    }
+  }
   return jobs;
 }
 
@@ -207,6 +218,17 @@ function summarise(results: Result[], days: number): string {
     out.push('### 本拠の場所（堅実型・標準、40 日）', '', '| 場所 | 開始時の Z（中央値） | 30 日の耳の収入 | 襲来の流入（40 日の合計） | 大群の回数 | 壁の損失 | 死者 | 崩壊 | 10 日もった |', '|---|---|---|---|---|---|---|---|---|');
     for (const [kind, rs] of by(land, (r) => r.job.name.split('_')[0]!)) {
       out.push(`| ${kind} | ${fmt(median(rs.map((r) => r.startZ)))} | ${fmt(median(rs.map((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!)))} | ${fmt(median(rs.map((r) => r.m.inflow)))} | ${fmt(median(rs.map((r) => r.m.hordes)))} | ${fmt(median(rs.map((r) => r.m.wallsLost)))} | ${fmt(median(rs.map((r) => r.m.dead)))} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat === null || r.m.defeat >= 10).length}/${rs.length} |`);
+    }
+    out.push('');
+  }
+  // C1: the solid bot with 0-4 companions (0: its games in `bots` at the standard difficulty).
+  const party = [...results.filter((r) => r.job.suite === 'bots' && r.job.bot === 'solid' && r.job.difficulty === 1), ...results.filter((r) => r.job.suite === 'party')];
+  if (results.some((r) => r.job.suite === 'party')) {
+    out.push(`### 仲間の同行（堅実型・標準、${days} 日。0 人は「ボット × 難易度」の堅実型・標準）`, '',
+      '| 仲間 | 建国 | 建国到達 | 崩壊 | 再建期 | 最大人口 | 死者 | うち同行中 | 離反 | 30 日の耳の収入 | 撃破（プレイヤー / 仲間） | 弾切れの日数 | プレイヤー死亡 | 150 日目の士気 |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const [n, rs] of by(party, (r) => String(r.job.companions ?? 0))) {
+      const med = (f: (r: Result) => number | null): string => fmt(median(nn(rs.map(f))));
+      out.push(`| ${n} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.era[2]!)} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${med((r) => r.m.mateDead ?? 0)} | ${med((r) => r.m.deserted)} | ${med((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!)} | ${med((r) => r.kills)} / ${med((r) => r.m.mateKills ?? 0)} | ${med((r) => r.m.dryDays)} | ${med((r) => r.m.playerDeaths)} | ${med((r) => Number(r.end.morale))} |`);
     }
     out.push('');
   }

@@ -78,4 +78,8 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   mateDown: { sound: '低い音', notice: 'トースト（危険）「○○が倒れた」' },
   mateBack: { notice: 'トースト「○○が本拠に戻った」' },
   remainsLooted: { sound: '袋に入れる音', notice: 'ログのトースト「○○の所持品を拾った」' },
+  companionShot: { sound: '仲間の銃声（武器ごと、距離で遅れて小さく）', notice: '仲間の銃口の閃光・着弾の土煙' },
+  companionHurt: { sound: '短いうめき（近いときだけ）', notice: 'トースト「○○が噛まれた」・画面端の仲間一覧の体力' },
+  companionChanged: { sound: 'UI のクリック', notice: 'ログのトースト「○○が同行する／仕事に戻った」' },
+  companionOrdered: { sound: 'UI のクリック', notice: 'トースト「仲間: 待て」など・画面端の仲間一覧の指示' },
 };

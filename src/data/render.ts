@@ -484,6 +484,13 @@ export const RENDER = {
     /** Length of the gun in the hands by weapon class (m). */
     gunLength: { rifle: 1.1, shotgun: 0.95, pistol: 0.26, bow: 1.15 },
   },
+  /** C1: companions (drawn with the peers' figure, render/tactical/companions.ts): clothes by formation slot, the name tag by health. */
+  companions: {
+    colors: [0x6b7a3a, 0x7a4f3a, 0x3f6f6a, 0x6a5a86],
+    tag: { ok: '#d8eec0', hurt: '#f0d880', injured: '#f09a70', infected: '#d8a0f0' },
+    /** Health below this shows as hurt (still fit). */
+    hurtBelow: 75,
+  },
   /** MP2: pins on the ground (render/tactical/pins.ts): a column of light, the label above it. */
   pins: {
     colors: { here: 0x7fd4ff, enemy: 0xff5a4a, rally: 0x8fd48a, supply: 0xffd54a },

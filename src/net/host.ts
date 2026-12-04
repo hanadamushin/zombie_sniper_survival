@@ -28,6 +28,8 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
   'survivorDied', 'expeditionReturned', 'outpostFounded', 'outpostLost', 'travelStarted', 'travelArrived',
   // MP2
   'peerShot', 'mateDown', 'mateBack', 'colonyLog', 'gunshotHeard',
+  // C1: the host's companions are seen and heard by everyone
+  'companionShot', 'companionHurt', 'companionChanged',
 ]);
 
 /** Commands a guest may give the shared colony (MP1). Travel and speed wait for MP3's agreement rules. */

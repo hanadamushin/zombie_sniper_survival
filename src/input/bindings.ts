@@ -33,6 +33,10 @@ export const KEYS = {
   pinEnemy: ['KeyH'],
   pinRally: ['KeyJ'],
   pinSupply: ['KeyK'],
+  // C1: companions — T follow / wait, Y go there (where the view points), U fire at will / hold fire.
+  companionWait: ['KeyT'],
+  companionGoto: ['KeyY'],
+  companionFire: ['KeyU'],
   resupply: ['KeyB'],
   toggleCommand: ['Tab'],
   toggleWorld: ['KeyM'],
@@ -60,3 +64,6 @@ export const PIN_KEYS = { pinHere: 'here', pinEnemy: 'enemy', pinRally: 'rally',
 
 /** Speeds selected by the 1 / 2 / 3 keys. */
 export const SPEED_KEYS = { speed1: 1, speed2: 3, speed3: 10 } as const;
+
+/** C1: the order each companion key gives. */
+export const COMPANION_KEYS = { companionWait: 'toggleWait', companionGoto: 'goto', companionFire: 'toggleFire' } as const;

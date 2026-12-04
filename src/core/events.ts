@@ -104,6 +104,15 @@ export type GameEvent = { pid?: number } & (
   | { type: 'mateBack'; name: string }
   /** The player took what a fallen player (`owner`, their name) carried. */
   | { type: 'remainsLooted'; owner: string; items: string }
+  // --- companions (C1) ---
+  /** A companion fired (seen and heard like a team-mate's shot; their rounds fly as the player's do). */
+  | { type: 'companionShot'; survivor: EntityId; pos: Vec3; dir: Vec3; weapon: string }
+  /** A companion was bitten (`infected`: the bite took). */
+  | { type: 'companionHurt'; survivor: EntityId; hp: number; infected: boolean }
+  /** A companion joined / was sent home. */
+  | { type: 'companionChanged'; survivor: EntityId; on: boolean }
+  /** An order was given to the companions (the toggles resolved: what they do now). */
+  | { type: 'companionOrdered'; order: 'follow' | 'wait' | 'goto' | 'fire' | 'hold' }
 );
 
 /**

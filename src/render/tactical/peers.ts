@@ -13,11 +13,21 @@ import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
 export interface PeerBody {
   pose: { id: number; pos: [number, number, number]; yaw: number; pitch?: number; stance: 'stand' | 'crouch' | 'prone'; dead: boolean; weapon?: number };
   name: string;
+  /** C1: the clothes' colour (default: the player's colour by id) and the name tag's (default: pale). */
+  colour?: number;
+  tagColour?: string;
+  /** C1: a melee weapon in the hands (a club; `weapon` is then -1). */
+  club?: boolean;
 }
 
-/** Bodies shown at once: three other players, the packs left on the ground. */
-const MAX_PLAYERS = 3;
-const MAX = MAX_PLAYERS + 8;
+/** C1: the same figures for the companions (more bodies, no packs; colours and tags of their own). */
+export interface PeerRenderOptions {
+  id?: string;
+  /** Bodies shown at once (MP: three other players). */
+  max?: number;
+  /** Draw the packs left on the ground (TacticalState.remains; only one renderer does). */
+  remains?: boolean;
+}
 /** Clothes boxes per body: two legs, the body, two arms, the pack. */
 const PARTS = 6;
 
@@ -37,8 +47,11 @@ const PACK: Box = [0.45, 0.12, 0.2, 0.36, 0.24, 0.28];
 /** Crouching: the legs are shorter and everything above them comes down. */
 const CROUCH_DROP = 0.38;
 
-export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody[]): SubRenderer {
+export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody[], opts: PeerRenderOptions = {}): SubRenderer {
   const R = RENDER.peers;
+  const MAX_PLAYERS = opts.max ?? 3;
+  const withRemains = opts.remains !== false;
+  const MAX = MAX_PLAYERS + (withRemains ? 8 : 0);
   let cloth: THREE.InstancedMesh;
   let head: THREE.InstancedMesh;
   let gun: THREE.InstancedMesh;
@@ -56,10 +69,10 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
   let nh = 0;
   let ng = 0;
 
-  const tagFor = (i: number, text: string): THREE.Sprite => {
+  const tagFor = (i: number, text: string, fill = '#efe6cf'): THREE.Sprite => {
     const t = tags[i]!;
-    if (t.text !== text) {
-      t.text = text;
+    if (t.text !== text + fill) {
+      t.text = text + fill;
       const g = t.canvas.getContext('2d')!;
       g.clearRect(0, 0, t.canvas.width, t.canvas.height);
       g.font = `bold ${R.tagFontPx}px sans-serif`;
@@ -68,7 +81,7 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
       g.lineWidth = 6;
       g.strokeStyle = 'rgba(20,22,16,0.85)';
       g.strokeText(text, t.canvas.width / 2, t.canvas.height / 2);
-      g.fillStyle = '#efe6cf';
+      g.fillStyle = fill;
       g.fillText(text, t.canvas.width / 2, t.canvas.height / 2);
       t.tex.needsUpdate = true;
     }
@@ -86,7 +99,7 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
   };
 
   /** A figure at `pos` facing `yaw`; lying (prone, dead) it lies on its front along its facing. */
-  const figure = (pos: readonly number[], yaw: number, pitch: number, stance: 'stand' | 'crouch' | 'prone', lying: boolean, colour: number, weapon: number, pack: boolean): void => {
+  const figure = (pos: readonly number[], yaw: number, pitch: number, stance: 'stand' | 'crouch' | 'prone', lying: boolean, colour: number, weapon: number, pack: boolean, club = false): void => {
     e.set(lying ? -Math.PI / 2 : 0, yaw, 0, 'YXZ');
     q.setFromEuler(e);
     root.compose(v.set(pos[0]!, pos[1]! + (lying ? 0.14 : 0), pos[2]!), q, sc.set(1, 1, 1));
@@ -113,6 +126,12 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
     } else {
       box(cloth, nc++, root, ARM_DOWN_R, drop);
       box(cloth, nc++, root, ARM_DOWN_L, drop);
+      if (club && !lying && ng < MAX_PLAYERS) {
+        // C1: a club / tool hanging from the right hand.
+        box(gun, ng++, root, [0.3, 0.62, -0.08, 0.06, 0.7, 0.06], drop);
+        gun.setColorAt(ng - 1, c.setHex(R.bow));
+        c.setHex(colour);
+      }
     }
     if (pack) box(cloth, nc++, root, PACK);
     for (let i = first; i < nc; i++) cloth.setColorAt(i, i === nc - 1 && pack ? c.setHex(R.pack) : c.setHex(colour));
@@ -120,7 +139,7 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
   };
 
   return {
-    id: 'peers',
+    id: opts.id ?? 'peers',
     init(ctx: RenderContext) {
       const unit = new THREE.BoxGeometry(1, 1, 1);
       cloth = new THREE.InstancedMesh(unit, new THREE.MeshLambertMaterial(), MAX * PARTS);
@@ -148,7 +167,7 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
     update(state: GameState, frame: FrameInfo) {
       const t = state.tactical;
       const list = t && state.mode !== 'world' ? bodies(frame.realDt) : [];
-      const remains = t && state.mode !== 'world' ? (t.remains ?? []) : [];
+      const remains = t && state.mode !== 'world' && withRemains ? (t.remains ?? []) : [];
       nc = nh = ng = 0;
       const colourOf = (id: number): number => R.colors[(Math.max(1, id) - 1) % R.colors.length]!;
       const shade = (hex: number): number => c.setHex(hex).multiplyScalar(R.deadShade).getHex();
@@ -160,9 +179,10 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
         // A fallen player whose pack lies there is drawn as that pack's body (below).
         if (pose.dead && remains.some((r) => r.pid === pose.id)) continue;
         const lying = pose.dead || pose.stance === 'prone';
-        figure(pose.pos, pose.yaw, pose.pitch ?? 0, pose.stance, lying, pose.dead ? shade(colourOf(pose.id)) : colourOf(pose.id), pose.dead ? -1 : (pose.weapon ?? -1), false);
+        const colour = b.colour ?? colourOf(pose.id);
+        figure(pose.pos, pose.yaw, pose.pitch ?? 0, pose.stance, lying, pose.dead ? shade(colour) : colour, pose.dead ? -1 : (pose.weapon ?? -1), false, b.club === true);
         const h = lying ? 0.45 : pose.stance === 'crouch' ? R.height - CROUCH_DROP : R.height;
-        const tag = tagFor(tagsShown++, b.name);
+        const tag = tagFor(tagsShown++, b.name, b.tagColour);
         tag.position.set(x, y + h + R.tagLift, z);
         tag.visible = true;
       }

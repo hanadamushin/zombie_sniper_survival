@@ -19,10 +19,11 @@ import { raycastWorld } from '../sim/tactical/collision.ts';
 import { fallDamage } from '../sim/tactical/combat.ts';
 import { updateLoadout, weaponDef } from '../sim/tactical/loadout.ts';
 import { updatePlayer } from '../sim/tactical/player.ts';
+import { setCompanionMirror, type CompanionPose } from '../sim/tactical/companions.ts';
 import { lookScale, updateWeapon } from '../sim/tactical/weapon.ts';
 import { BIN, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
 import { jsonFrame, poseOf } from './host.ts';
-import { decodeSnapshot, encodeInput, WALK_PERIOD, Writer, type BulletRec, type PeerPose, type Snapshot, type ZombieRec } from './snapshot.ts';
+import { decodeSnapshot, encodeInput, WALK_PERIOD, Writer, type BulletRec, type CompanionRec, type PeerPose, type Snapshot, type ZombieRec } from './snapshot.ts';
 import { decodeState, StateAssembler, type StatePayload } from './sync.ts';
 
 const FIXED = BALANCE.time.fixedStep;
@@ -106,6 +107,9 @@ export class GuestSession {
   private corpses = new Map<number, Corpse>();
   private corpsesDirty = false;
   private survivors = new Map<number, Track>();
+  /** C1: the host's companions (survivor id): where they go and what they do. */
+  private mates = new Map<number, { track: Track; rec: CompanionRec }>();
+  private matePoses = new Map<number, CompanionPose>();
   private peers = new Map<number, { track: Track; pose: PeerPose }>();
   private bullets: { rec: BulletRec; t: number }[] = [];
   /** MP2: the guest's own bullets, flying in its own picture until they hit something static. */
@@ -304,6 +308,7 @@ export class GuestSession {
     this.zombieList = [];
     this.corpses.clear();
     this.survivors.clear();
+    this.mates.clear();
     this.bullets = [];
     this.zombiesDirty = this.corpsesDirty = true;
     if (s.tactical) {
@@ -415,6 +420,13 @@ export class GuestSession {
     for (const s of sn.survivors.changed) this.survivors.set(s.id, push(this.survivors.get(s.id), sn.hostTime, [s.x, s.z], interval));
     for (const id of sn.survivors.removed) this.survivors.delete(id);
 
+    const mates = new Set<number>();
+    for (const c of sn.companions) {
+      mates.add(c.id);
+      this.mates.set(c.id, { track: push(this.mates.get(c.id)?.track, sn.hostTime, [c.x, c.y, c.z, c.yaw, c.pitch], interval), rec: c });
+    }
+    for (const id of [...this.mates.keys()]) if (!mates.has(id)) this.mates.delete(id);
+
     this.bullets = sn.bullets.filter((b) => b.owner !== selfId).map((rec) => ({ rec, t: sn.hostTime }));
     for (const e of sn.events) {
       if (e.pid === selfId && e.type === 'peerShot') continue;
@@ -511,6 +523,26 @@ export class GuestSession {
         s.pos[0] = sv[0]!;
         s.pos[1] = sv[1]!;
       }
+    }
+    // --- C1: the host's companions (their slow state comes with the colony in the meta messages) ---
+    if (m.tactical) {
+      this.matePoses.clear();
+      for (const s of m.colony.survivors) {
+        const e = s.party ? this.mates.get(s.id) : undefined;
+        if (!e || !s.party) continue;
+        sample(e.track, rt, v, [3]);
+        const cp = s.party;
+        cp.pos = [v[0]!, v[1]!, v[2]!];
+        cp.yaw = v[3]!;
+        cp.cell = m.tactical.cell;
+        s.hp = e.rec.hp;
+        const r = e.rec;
+        this.matePoses.set(s.id, {
+          id: s.id, pos: cp.pos, yaw: cp.yaw, aimYaw: cp.yaw, aimPitch: v[4]!, aiming: r.aiming, moving: r.moving,
+          running: r.running, shotT: r.shotT, task: r.task, reloading: r.reloading,
+        });
+      }
+      setCompanionMirror(m.tactical, this.matePoses);
     }
     // --- bullets: straight on from their last record; the guest's own from its own copy ---
     if (m.tactical) {

@@ -7,6 +7,7 @@ import { useRef } from 'preact/hooks';
 import type { GameState, StaticGrid } from '../../core/types.ts';
 import { toAbsMinutes } from '../../core/time.ts';
 import { BALANCE } from '../../data/balance.ts';
+import { RENDER } from '../../data/render.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPONS } from '../../data/weapons.ts';
@@ -26,6 +27,9 @@ import { bearingName, raidStragglers, type Straggler } from '../../sim/build/rai
 import { BUILD } from '../../data/buildings.ts';
 import { cellsWithin } from '../../sim/world/grid.ts';
 import { cacheInReach, nearestSupply, outpostAt } from '../../sim/world/outposts.ts';
+import { roundsHeld } from '../../sim/colony/pack.ts';
+import { companionGun, companionPoses, companionsOf, usesRounds } from '../../sim/tactical/companions.ts';
+import { settings } from '../../settings.ts';
 import { tk } from '../command/format.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
 import { setStyle, useLive } from '../live.ts';
@@ -218,6 +222,44 @@ function KillMark() {
   );
 }
 
+/** C1: the companions at the left edge — name, health, rounds, the standing order (and what they are doing). */
+function PartyList({ state }: { state: GameState }) {
+  const mates = companionsOf(state).sort((a, b) => a.party!.slot - b.party!.slot);
+  if (mates.length === 0 || !settings.companionPanel) return null;
+  const poses = new Map(companionPoses(state).map((q) => [q.id, q]));
+  const here = state.tactical?.cell;
+  return (
+    <div class="hud-box party-list" data-testid="hud-party" data-n={mates.length}>
+      <div class="party-head">
+        <span>{t('cmp.title')}</span>
+        <small>{t('cmp.keys')}</small>
+      </div>
+      {mates.map((s) => {
+        const cp = s.party!;
+        const pose = poses.get(s.id);
+        const gun = companionGun(cp);
+        const look = s.status === 'infected' ? 'infected' : s.status === 'injured' ? 'injured' : s.hp < RENDER.companions.hurtBelow ? 'hurt' : 'ok';
+        const rounds = Math.floor(roundsHeld(s) + 1e-9);
+        const arms = gun === null ? t('cmp.melee') : usesRounds(cp) ? String(rounds) : t('cmp.arrows');
+        const doing = cp.cell !== here ? t('cmp.away') : pose?.reloading ? t('cmp.reload') : pose?.task ? t(`cmp.task.${pose.task}`) : '';
+        return (
+          <div key={s.id} class="mate" data-testid="hud-mate" data-id={s.id} data-state={look} data-order={cp.order} data-hold={cp.hold} data-ammo={rounds} data-hp={Math.round(s.hp)}>
+            <span class="mname">{s.name}</span>
+            <span class="gauge hp"><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, s.hp / BALANCE.player.hp)).toFixed(3)})` }} /></span>
+            <span class="mammo" data-low={gun !== null && usesRounds(cp) && rounds < 10}>{arms}</span>
+            <span class="morder">
+              {t(`cmp.order.${cp.order}`)}
+              {(look === 'injured' || look === 'infected') && <b class="hurt">{t(`cmp.${look}`)}</b>}
+              {cp.hold && <b class="hold">{t('cmp.hold')}</b>}
+              {doing && <i>{doing}</i>}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function TacticalLayer({ state, grid, actions }: { state: GameState; grid: StaticGrid | null; actions: UiActions }) {
   const p = state.player;
   const aim = p.aim;
@@ -350,6 +392,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       <Toasts />
       <Banner />
       <Vitals state={state} />
+      {!range && <PartyList state={state} />}
       <div class="hud-box weapon-box" data-testid="hud-weapon" data-weapon={w.id}>
         <span class="wname" data-testid="hud-weapon-name">{tk(`weapon.${w.id}`)}</span>
         <span class="slots" data-testid="hud-slots" title={t('hud.weaponKeys')}>

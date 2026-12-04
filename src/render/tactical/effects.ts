@@ -131,6 +131,18 @@ export function createEffectsRenderer(): SubRenderer {
           emit(x + d[0] * ahead, y + d[1] * ahead - 0.1, z + d[2] * ahead, d[0] * sp + rnd(0.25), 0.25 + Math.random() * 0.35, d[2] * sp + rnd(0.25), S.smoke, 0.06, 0.4, 0.7 + Math.random() * 0.6, -0.15);
         }
       }));
+      // C1: a companion's shot: the same flash and puff.
+      offs.push(ctx.events.on('companionShot', (e) => {
+        const [x, y, z] = e.pos;
+        const d = e.dir;
+        const S = RENDER.shots;
+        emit(x + d[0] * 1.1, y + d[1] * 1.1 - 0.1, z + d[2] * 1.1, 0, 0, 0, E.flash, 0.25, 0.05, 0.06, 0);
+        for (let i = 0; i < 4; i++) {
+          const ahead = 0.9 + Math.random() * 0.5;
+          const sp = 0.4 + Math.random() * 0.9;
+          emit(x + d[0] * ahead, y + d[1] * ahead - 0.1, z + d[2] * ahead, d[0] * sp + rnd(0.25), 0.25 + Math.random() * 0.35, d[2] * sp + rnd(0.25), S.smoke, 0.06, 0.4, 0.7 + Math.random() * 0.6, -0.15);
+        }
+      }));
       offs.push(ctx.events.on('bulletHit', (e) => {
         const [x, y, z] = e.pos;
         const d = e.dir ?? [0, 0, -1];

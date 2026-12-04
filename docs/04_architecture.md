@@ -231,7 +231,8 @@ export interface Survivor {
   job: JobId; morale: number; hp: number;
   status: 'ok' | 'injured' | 'infected' | 'away' | 'dead';
   weapon: string;                      // weapons.ts の id
-  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId };
+  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId } | { kind: 'party' };  // party: C1
+  party?: CompanionState;              // C1: 同行中だけ（下の「共同体」の C1）
   // 拠点内での描画・行動用（home のときのみ有効）
   pos: [number, number]; task: { kind: string; target: EntityId | null; t: number } | null;
   unpaidDays: number; lowMoraleDays: number;
@@ -312,6 +313,10 @@ export interface Expedition { id: EntityId; members: EntityId[]; target: CellId;
 - 他セッション向けの口（`jobs.ts`）: `distributeBuildWork(state, points, workOf?)`、`takeResearchPoints(state)`、`defenders(state)`、`farmPlots` / `housingBeds` / `facilityFactor`（`COLONY.facilities` の def id を `BuildState` から数える）
 - 拠点内の移動は `ai.ts`（見た目のみ。プレイヤーが本拠セルにいる間だけ動く）。仮の配置は `COLONY.camp`
 - プレイヤーの死: `tactical/combat.ts` は `deadT` を `DEATH_HOLD` で止めるだけ。`colony/morale.ts` の `updatePlayerDeath` が復帰か敗北を決める
+- **同行（C1、STATE_VERSION 10）**: 同行者は `colony.survivors` の人のまま `location: { kind: 'party' }` と `Survivor.party: CompanionState`（指示 `order: 'follow'|'wait'|'goto'`・`hold`、いる区域 `cell`（−1 = 道中・まだ置いていない）、`pos` / `yaw`、`goal`、支給品 `issued` か棚の銃 `gun`、`mag` / `ammo`、持ち物 `carry`、列の順 `slot`）。数値は `data/companions.ts`
+  - `colony/companions.ts`: 指名・解除（`join` / `release`、理由は `cannotJoin`）、武器（`arm`、`issuedWeapons`）、B での補充（`resupplyCompanions`）、本拠の区域での納品（`depositCompanions`、毎分）、食事（`companionMeal`: 本拠の備蓄 → 持参 → プレイヤーの所持）、死（`companionStep` が体力 0 の人を `killSurvivor(…, 'bitten')`）、プレイヤーの一人用の死で全員帰宅（`companionsHome`）。持ち物を倒れた場所に残すのは `colony/pack.ts` の `leavePack`（MP2 の `remains` を `pid = −生存者 id` で使う）。賃金 ×`wageMul` は `economy.ts payWages`、食事は `serveMeal`、士気は `morale.ts dailyMorale`
+  - `tactical/companions.ts`（tactical システムの step、`updateZombies` の前に `updateCompanions`、後に `companionsAfterZombies`）: 区域での体は **`TacticalState` ごとの runtime（WeakMap、セーブしない）** にあり、`PlayerState`（id = −生存者 id）を合成の `InputFrame` で `updatePlayer` に歩かせる（建物・階段・はしご・橋はプレイヤーと同じ当たり判定）。行き先は 列の位置 → 直線が通らなければプレイヤーの通った跡 → `indoorStep` → `findPath`。射撃は `spawnBullet` に `Bullet.companion` を付けた本物の弾（`killZombie(…, by = 生存者 id)`、プレイヤーの戦績に数えない）。噛みつきはゾンビが `party.ts companionBodies` の体を追って `hurtPlayer` で与え、`companionsAfterZombies` が生存者の体力・感染に写す。追跡の流れ場はリーダーから 30m 以内ならリーダーのものを使う（`fieldBodyOf`）
+  - コマンド: `companion{survivor, on}`・`companionWeapon{survivor, issued?|rack?}`（colony）、`companionOrder{order, survivor?, at?}`（tactical。`pid` 付きは `hostOnly`）。イベント: `companionShot` / `companionHurt` / `companionChanged` / `companionOrdered`
 
 ### 乱数（`core/rng.ts`）
 
@@ -350,6 +355,7 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 06 が追加: コマンド `setStructurePriority{id, priority}`, `upgradeOutpost{id}`, `assignGarrison{survivor, outpost|null}`、`travel` に `fast?`。`placeBlueprint` / `cancelStructure` / `setStructurePriority` は build、`foundOutpost` / `upgradeOutpost` / `assignGarrison` は world、`resupply` は colony（本拠でなければ駐屯地から）。イベント `blueprintPlaced`, `structureRemoved`, `raidStarted{kind, size, dir, away}`, `raidEnded{kind, killed, repelled, away}`, `defenderFired{id, pos, target, hit}`, `survivorHurt`, `outpostUpgraded`, `outpostSupplied`。`structureDamaged`（耐久の 1/20 ごと）, `structureDestroyed`, `structureBuilt`, `moatBridged`, `hordeWarning`, `hordeArrived`, `outpostFounded`, `outpostLost`, `defeat{reason:'hqDestroyed'}` を発火。`zombieKilled.by` は防衛担当か構造物（有刺鉄線・堀）の id になり得る。
 08 が追加: コマンド `markSeen{key}`（time システムが担当。`state.flags['seen.<key>'] = true`、キーは英数字と `._-` の 32 文字まで）。イベントの追加はなし。
 07 が追加: コマンド `dismissEnding`、`startResearch` / `setAllocation` を実装（research システム）。イベント `techCompleted{id}`, `eraAdvanced{era}`, `victory{tech}` を発火。`candidateFound.by` に `'radio'`。拒否理由 `unknownTech` / `techDone` / `techLocked` / `techEra` / `techPrereq` / `badAllocation` / `popCap`、`assignJob` の `locked`。
+C1 が追加: コマンド `companion{survivor, on}`・`companionWeapon{survivor, issued?, rack?}`（colony）、`companionOrder{order: 'follow'|'wait'|'toggleWait'|'goto'|'fire'|'hold'|'toggleFire', survivor?, at?}`（tactical）。イベント `companionShot{survivor, pos, dir, weapon}`・`companionHurt{survivor, hp, infected}`・`companionChanged{survivor, on}`・`companionOrdered{order}`。拒否理由 `hostOnly` / `already` / `outNow` / `notFit` / `partyFull` / `noCompanions` / `noPoint` / `unknownWeapon` / `unknownSurvivor`。`Bullet.companion?`、死因 `bitten`。
 `dayStarted` は 00:00 に、同じ tick の `hourStarted{hour:0}` より先に発火する。
 
 イベントは tick 中にバッファされ、tick 末に購読者へ配信（`sim.events.on(type, fn)` / `onAny`）。sim 内システムが他システムのイベントを見る場合は「次の tick で処理」と決め、`ctx.prevEvents`（直前の tick で出たイベント）を読む。
@@ -512,5 +518,6 @@ export interface InputFrame { moveX: number; moveZ: number; lookDX: number; look
 - **ゾンビの相手**: 追う相手は生きている参加者のうち最も近い人（いまの相手より `retarget`（0.6）倍以上近いときだけ乗り換える）。歩いているゾンビは見えている人のうち最も近い人に気づく。流れ場（chase flow field）は人ごとにキャッシュ
 - **ホストの送るもの**: スナップショットのプレイヤー姿勢は sim の体から（参加者の弾は `owner` 付き。本人は自分の弾を表示から外し、手元の弾を見せる）。世界のイベントは `pid` 付きで全員へ（ホスト自身の分は `pid = ホストの id`、ホストの `shotFired` は `peerShot` に）。本人あてのイベントは `SelfMsg`（10Hz、イベントがあれば即）。参加者は自分の `pid` のイベントから `pid` を外して受け取る（キルマーク・ヒットストップ・音が自分のものとして働く）
 - **ピン**（`BIN.pin`）: G ここ／H 敵／J 集合／K 物資。戦術画面では視線の先の地面、戦略地図ではカーソルの下（無ければ選んだ）セル。1 人 1 本、90 秒で消える。sim の状態ではない（通信の層が持つ）
+- **同行者（C1）**: ホストだけが連れられ、部屋全体で 4 人。スナップショットに `companions`（ホストの区域の同行者全員、毎回）を載せ、参加者は補間して鏡の `Survivor.party.pos` と `setCompanionMirror` に書く（描画・HUD は一人用と同じ `companionPoses`）
 - **描画**: `render/tactical/peers.ts` が他のプレイヤーを人の形（脚・胴・腕・頭＋武器の種類ごとの長さの銃）で描き、倒れた人と `remains` は横たわる（所持品があれば荷物）。他人の銃声と閃光は `peerShot`（`render/tactical/effects.ts`、`audio`）。地面のピンは `render/tactical/pins.ts`（光の柱＋札）、地図のピンは `MapCanvas` の `pin` 印
 

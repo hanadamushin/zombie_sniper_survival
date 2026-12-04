@@ -3,7 +3,7 @@
 
 import { outpostAt, resupplyAtOutpost, resupplyFromCache } from '../world/outposts.ts';
 import { randRange, stream } from '../../core/rng.ts';
-import type { GameState, ResourceId, StaticGrid } from '../../core/types.ts';
+import type { EntityId, GameState, ResourceId, StaticGrid, Survivor, TacticalState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { COLONY } from '../../data/colony.ts';
 import { lootYield } from './loot.ts';
@@ -13,7 +13,8 @@ import { ctxNow, itemsParam, logEntry, moveEars, moveStock, type ColonyCtx } fro
 import { addCandidates, hideoutGroup } from './survivors.ts';
 import { applyKeys, mapOf } from '../tactical/area.ts';
 import { heightAt, isWalkable } from '../tactical/collision.ts';
-import { foundWeapon, pickupInReach, takePickup, weaponAtSpot } from '../tactical/loadout.ts';
+import { dropItem, foundWeapon, freshItem, pickupInReach, takePickup, weaponAtSpot } from '../tactical/loadout.ts';
+import { sendToSearch } from '../tactical/companions.ts';
 import { GROUND, type TacticalMap } from '../../gen/index.ts';
 import { clueInReach, dockInReach, eliteHideouts, eliteReachable, meetElite, openVault, readClue, stashInReach, takeBoat, takeFromStash } from '../world/stash.ts';
 
@@ -209,22 +210,11 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
   }
   const spot = t.lootSpots.find((s) => s.id === at.spot)!;
   // Search the building: a handful of things into the pack, and the cell is that much poorer.
-  spot.taken = true;
-  const land = grid?.cells[t.cell]?.land ?? 'rural';
-  const rng = stream(state, 'colony.search');
-  const cells = state.world.cells;
-  const items: Partial<Record<ResourceId, number>> = {};
-  // 07d: a shelf inside a building yields what its room holds.
-  for (const [res, expected] of lootYield(spot.table ? { table: spot.table, land } : land, COLONY.search.points)) {
-    const n = integerShare(expected * randRange(rng, COLONY.search.spread[0], COLONY.search.spread[1]), randRange(rng, 0, 1));
-    if (n <= 0) continue;
-    items[res] = n;
-    state.player.inv[res] = (state.player.inv[res] ?? 0) + n;
-  }
-  cells.loot[t.cell] = Math.max(0, (cells.loot[t.cell] ?? 0) - 1 / BALANCE.world.lootSpots[land]);
-  const text = itemsParam(items);
+  const text = rollSpot(c, spot, state.player.inv, grid);
   logEntry(c, 'search', text ? 'log.searched' : 'log.searchedNothing', { items: text });
   c.emit({ type: 'spotSearched', spot: spot.id, items: text });
+  // C1: the companions with the player take the other shelves nearby.
+  sendToSearch(state, spot.id, [spot.pos[0], spot.y ?? state.player.pos[1], spot.pos[1]]);
   // W1: armories, police lockers, farmhouse cupboards may hold a weapon (data/weapons.ts WEAPON_FINDS).
   const searchMap = mapOf(state);
   const gun = searchMap ? weaponAtSpot(state, searchMap, spot) : null;
@@ -238,6 +228,43 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
     if (map) applyKeys(state, map);
     logEntry(c, 'search', 'log.keyFound', {});
     openVault(c, spot); // O1: the hidden stash's safe also holds its ears
+  }
+}
+
+/** Search a shelf: its finds go into `inv` (the player's pack or a companion's); the cell is that much poorer. Returns the finds (itemsParam). */
+function rollSpot(c: ColonyCtx, spot: TacticalState['lootSpots'][number], inv: Partial<Record<ResourceId, number>>, grid: StaticGrid | null): string {
+  const { state } = c;
+  const t = state.tactical!;
+  spot.taken = true;
+  const land = grid?.cells[t.cell]?.land ?? 'rural';
+  const rng = stream(state, 'colony.search');
+  const cells = state.world.cells;
+  const items: Partial<Record<ResourceId, number>> = {};
+  // 07d: a shelf inside a building yields what its room holds.
+  for (const [res, expected] of lootYield(spot.table ? { table: spot.table, land } : land, COLONY.search.points)) {
+    const n = integerShare(expected * randRange(rng, COLONY.search.spread[0], COLONY.search.spread[1]), randRange(rng, 0, 1));
+    if (n <= 0) continue;
+    items[res] = n;
+    inv[res] = (inv[res] ?? 0) + n;
+  }
+  cells.loot[t.cell] = Math.max(0, (cells.loot[t.cell] ?? 0) - 1 / BALANCE.world.lootSpots[land]);
+  return itemsParam(items);
+}
+
+/** C1: a companion searched a shelf (tactical/companions.ts walked them there): the finds go into their pack; a weapon is left on the shelf for the player. */
+export function companionSearch(c: ColonyCtx, s: Survivor, spotId: EntityId): void {
+  const { state } = c;
+  const t = state.tactical;
+  const spot = t?.lootSpots.find((x) => x.id === spotId);
+  if (!t || !spot || spot.taken || !s.party) return;
+  const text = rollSpot(c, spot, s.party.carry, c.grid);
+  logEntry(c, 'search', text ? 'log.companionSearched' : 'log.companionSearchedNothing', { name: s.name, items: text });
+  const map = mapOf(state);
+  const gun = map ? weaponAtSpot(state, map, spot) : null;
+  if (gun && map) {
+    const y = spot.y ?? s.party.pos[1];
+    dropItem(state, freshItem(gun), [spot.pos[0], y, spot.pos[1]]);
+    logEntry(c, 'search', 'log.companionWeapon', { name: s.name, gun });
   }
 }
 

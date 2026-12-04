@@ -20,7 +20,7 @@ import { t, type TextKey } from './i18n/ja.ts';
 
 export type StepId = 'move' | 'scope' | 'shoot' | 'ears' | 'meet' | 'hire' | 'job' | 'fence' | 'research' | 'map' | 'expedition' | 'outpost';
 /** Hints that are not part of the sequence: shown once, when the situation comes up. */
-export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons';
+export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party';
 
 export interface Hint {
   id: StepId | TipId;
@@ -136,6 +136,8 @@ function tipFor(s: GameState): Hint | null {
   if (!seen(s, 'ammo') && ammo + s.player.weapon.mag <= 40 && stepDone(s, 'shoot')) return tip('ammo', 'tut.tip.ammo', 'tactical');
   // W1: the second weapon picked up: how to switch, and that gunshots carry.
   if (!seen(s, 'weapons') && s.player.loadout.slots.filter(Boolean).length >= 2) return tip('weapons', 'tut.tip.weapons', 'tactical');
+  // C1: the first companion out: the three order keys.
+  if (!seen(s, 'party') && s.colony.survivors.some((x) => x.location.kind === 'party')) return tip('party', 'tut.tip.party', 'tactical');
   if (!seen(s, 'hq') && s.build.raid) return tip('hq', 'tut.tip.hq');
   if (!seen(s, 'tower') && (isUnlocked('tower', s) || hasStructure(s, (d) => d === 'tower')) && people(s) > 0) return tip('tower', 'tut.tip.tower');
   if (!seen(s, 'moat') && isUnlocked('moat', s)) return tip('moat', 'tut.tip.moat');

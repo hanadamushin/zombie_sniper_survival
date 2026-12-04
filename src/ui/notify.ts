@@ -63,7 +63,7 @@ const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, dange
 /** MP2: kinds of colony log lines that are news for every player, whoever's doing they were. */
 const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health']);
 
-const SAY_NO = new Set(['mp', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison']);
+const SAY_NO = new Set(['mp', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'companion', 'companionOrder', 'companionWeapon']);
 
 export interface Notifier {
   /** Toasts still on screen, oldest first. */
@@ -129,6 +129,15 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         break;
       case 'playerInfected':
         push('danger', t('note.infected'));
+        break;
+      // C1: a companion bitten (the death itself comes through the colony log).
+      case 'companionHurt': {
+        const who = s.colony.survivors.find((x) => x.id === e.survivor);
+        if (who && e.hp > 0) push(e.infected ? 'danger' : 'warn', t(e.infected ? 'note.companionInfected' : 'note.companionHurt', { name: who.name, hp: Math.round(e.hp) }));
+        break;
+      }
+      case 'companionOrdered':
+        if (e.pid === undefined) push('info', t(`note.order.${e.order}` as TextKey));
         break;
       case 'raidStarted':
         // The colony log announces it too (that becomes the toast); here only the banner.

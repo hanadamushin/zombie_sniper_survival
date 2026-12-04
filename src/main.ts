@@ -44,6 +44,10 @@ import { createAudio } from './audio/index.ts';
 import { onSettings, settings } from './settings.ts';
 import { createNet } from './net/index.ts';
 import { createPeerRenderer } from './render/tactical/peers.ts';
+import { companionFigures } from './render/tactical/companions.ts';
+import { COMPANION } from './data/companions.ts';
+import { companionPoses, companionsOf } from './sim/tactical/companions.ts';
+import { roundsHeld } from './sim/colony/pack.ts';
 import { createPinRenderer, type GroundPin } from './render/tactical/pins.ts';
 import type { Command } from './core/commands.ts';
 
@@ -288,6 +292,8 @@ const net = createNet({
   changed: (view) => ui.setNet(view),
 });
 renderer.register(createPeerRenderer((dt) => net.bodies(dt)));
+// C1: the companions: the same figures (no packs: those are drawn above), with their own colours and tags.
+renderer.register(createPeerRenderer(() => companionFigures(state), { id: 'companions', max: COMPANION.max, remains: false }));
 // MP2: the party's pins on the ground ("name: kind" above a column of light).
 renderer.register(createPinRenderer(() => net.pins().map((p) => ({ kind: p.kind as GroundPin['kind'], cell: p.cell, pos: p.pos, label: t('pin.label', { name: p.name, kind: t(`pin.${p.kind}` as TextKey) }) }))));
 
@@ -457,6 +463,8 @@ requestAnimationFrame(frame);
 // Debug / e2e handle (read-only use; mutate through dispatch). `debug` bypasses the rules on
 // purpose: it exists for screenshots and perf checks, never call it from game code.
 interface DebugApi {
+  /** C1 e2e: the companions in this area (where they stand, what they do) and their health and orders. */
+  companions(): { id: number; name: string; hp: number; status: string; order: string; hold: boolean; cell: number; ammo: number; pos: [number, number, number]; aiming: boolean; task: string | null }[];
   /** MP2 e2e: nothing static (terrain, walls, trees) between two points of this area. */
   lineClear(a: [number, number, number], b: [number, number, number]): boolean;
   /** MP2 e2e: take away the zombies within `radius` m of (x, z) (as a revival does). */
@@ -549,6 +557,15 @@ window.__game = {
   net,
   debug: {
     saves: () => listSaves(store),
+    companions() {
+      if (!state) return [];
+      const poses = new Map(companionPoses(state).map((q) => [q.id, q]));
+      return companionsOf(state).map((s) => {
+        const cp = s.party!;
+        const q = poses.get(s.id);
+        return { id: s.id, name: s.name, hp: s.hp, status: s.status, order: cp.order, hold: cp.hold, cell: cp.cell, ammo: roundsHeld(s), pos: [...cp.pos] as [number, number, number], aiming: q?.aiming ?? false, task: q?.task ?? null };
+      });
+    },
     gotoCell(cell) {
       if (!state || !grid || !grid.cells[cell]) return null;
       state.world.travel = null;

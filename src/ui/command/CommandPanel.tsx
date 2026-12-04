@@ -17,6 +17,10 @@ import { techUnlocked } from '../../sim/build/structures.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
 import { playerAtHome } from '../../sim/colony/morale.ts';
 import { isFit, isHome, populationCap, signingFee } from '../../sim/colony/survivors.ts';
+import { cannotJoin, isCompanion, issuedWeapons } from '../../sim/colony/companions.ts';
+import { roundsHeld } from '../../sim/colony/pack.ts';
+import { companionGun, companionsOf } from '../../sim/tactical/companions.ts';
+import { COMPANION } from '../../data/companions.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
 import { cellName, formatDuration } from '../world/info.ts';
@@ -86,7 +90,7 @@ class SurvivorRow extends Component<RowProps> {
           {rec && rec !== s.job && <span class="rec" title={t('cmd.recommendTitle', { job: tk(`job.${rec}`) })}>{t('cmd.recommend')}: {tk(`job.${rec}`)}</span>}
         </div>
         <div class="meta">
-          <span class="wage">{s.job === 'farming' ? t('cmd.wageFarmer') : t('cmd.wage', { n: num(wageDue(state, s)) })}</span>
+          <span class="wage">{s.job === 'farming' && !isCompanion(s) ? t('cmd.wageFarmer') : t('cmd.wage', { n: num(wageDue(state, s) * (isCompanion(s) ? COMPANION.wageMul : 1)) })}</span>
           <span class="morale" title={t('cmd.morale', { n: Math.round(s.morale) })} data-low={s.morale < COLONY.morale.desertBelow}>
             <span style={{ width: `${Math.round(s.morale)}%` }} />
             <em>{t('cmd.morale', { n: Math.round(s.morale) })}</em>
@@ -94,11 +98,48 @@ class SurvivorRow extends Component<RowProps> {
           <span class="status">{status}</span>
         </div>
         <div class="act">
+          <PartyControls s={s} state={state} actions={actions} />
           <button class="chip" disabled={s.location.kind !== 'home'} onClick={() => actions.dispatch({ type: 'dismiss', survivor: s.id })}>{t('cmd.dismiss')}</button>
         </div>
       </div>
     );
   }
+}
+
+/** C1: take a survivor along (or bring them back), and what they carry while out. */
+function PartyControls({ s, state, actions }: { s: Survivor; state: GameState; actions: UiActions }) {
+  const home = playerAtHome(state);
+  if (!isCompanion(s)) {
+    const why = cannotJoin(state, s);
+    // Only worth a button for those who could go (others would only clutter the row).
+    if (why === 'outNow' || why === 'already') return null;
+    return (
+      <button class="chip" data-testid={`party-${s.id}`} disabled={why !== null} title={why ? t(`reject.${why}` as TextKey) : t('cmd.partyHint')} onClick={() => actions.dispatch({ type: 'companion', survivor: s.id, on: true })}>
+        {t('cmd.join')}
+      </button>
+    );
+  }
+  const cp = s.party!;
+  const rack = state.colony.rack ?? [];
+  const value = cp.gun ? 'gun' : `issued:${cp.issued}`;
+  const onArm = (v: string): void => {
+    if (v.startsWith('rack:')) actions.dispatch({ type: 'companionWeapon', survivor: s.id, rack: Number(v.slice(5)) });
+    else if (v.startsWith('issued:')) actions.dispatch({ type: 'companionWeapon', survivor: s.id, issued: v.slice(7) });
+  };
+  const g = companionGun(cp);
+  return (
+    <span class="party-ctl" data-testid={`party-ctl-${s.id}`}>
+      <select data-testid={`arm-${s.id}`} value={value} disabled={!home} title={home ? t('cmd.arm') : t('reject.notHome')} onChange={(e) => onArm((e.target as HTMLSelectElement).value)}>
+        {cp.gun && <option value="gun">{tk(`weapon.${cp.gun.id}`)}</option>}
+        {issuedWeapons(state).map((w) => <option key={w} value={`issued:${w}`}>{tk(`xweapon.${w}`)}</option>)}
+        {rack.map((it, i) => <option key={`r${i}`} value={`rack:${i}`}>{t('cmd.arm.rack', { gun: tk(`weapon.${it.id}`) })}</option>)}
+      </select>
+      {g !== null && <span class="cmp-ammo" data-testid={`cmp-ammo-${s.id}`}>{t('cmd.cmpAmmo', { n: Math.floor(roundsHeld(s) + 1e-9) })}</span>}
+      <button class="chip" data-testid={`party-${s.id}`} disabled={!home} title={home ? '' : t('reject.notHome')} onClick={() => actions.dispatch({ type: 'companion', survivor: s.id, on: false })}>
+        {t('cmd.leave')}
+      </button>
+    </span>
+  );
 }
 
 /** The job this survivor would do best (abilities and trait), among the jobs open now. */
@@ -124,6 +165,9 @@ function People({ state, actions }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const list = state.colony.survivors;
   if (list.length === 0) return <p class="empty">{t('cmd.noSurvivors')}</p>;
+  // C1: what the join / arm controls depend on besides the row itself.
+  const mates = companionsOf(state).length;
+  const partySig = `${mates}|${playerAtHome(state) ? 1 : 0}|${(state.colony.rack ?? []).map((w) => w.id).join(',')}`;
   const counts = new Map<JobId, number>();
   for (const x of list) counts.set(x.job, (counts.get(x.job) ?? 0) + 1);
   const trouble = (x: Survivor): boolean => x.status !== 'ok' || x.morale < COLONY.morale.desertBelow + 10 || x.unpaidDays > 0;
@@ -147,6 +191,9 @@ function People({ state, actions }: Props) {
         ))}
         <button class={filter === 'trouble' ? 'active' : ''} onClick={() => setFilter(filter === 'trouble' ? 'all' : 'trouble')}>{t('cmd.filter.trouble')} <b>{list.filter(trouble).length}</b></button>
       </div>
+      <p class="party-summary" data-testid="party-summary" data-n={mates} title={t('cmd.partyHint')}>
+        <b>{t('cmd.party', { n: mates, max: COMPANION.max })}</b> <small>{t('cmd.partyHint')}</small>
+      </p>
       <div class="people-tools">
         <label class="field">
           <span class="label">{t('cmd.sort')}</span>
@@ -157,7 +204,7 @@ function People({ state, actions }: Props) {
       </div>
       {shown.map((s) => {
         const status = statusText(state, s);
-        return <SurvivorRow key={s.id} s={s} state={state} status={status} actions={actions} sig={`${s.job}|${Math.round(s.morale)}|${Math.round(s.hp / 5)}|${s.status}|${s.location.kind}|${status}|${state.research.done.length}|${s.kno}`} />;
+        return <SurvivorRow key={s.id} s={s} state={state} status={status} actions={actions} sig={`${s.job}|${Math.round(s.morale)}|${Math.round(s.hp / 5)}|${s.status}|${s.location.kind}|${status}|${state.research.done.length}|${s.kno}|${partySig}|${s.party ? `${s.party.gun?.id ?? s.party.issued}:${Math.floor(roundsHeld(s))}` : ''}`} />;
       })}
       {state.colony.memorial.length > 0 && (
         <p class="empty" title={state.colony.memorial.map((m) => `${m.name}（${m.day}日目・${tk(`cause.${m.cause}`)}）`).join('\n')}>

@@ -7,11 +7,13 @@
 // sway, trigger, reload), ballistics.ts (bullets), zombies.ts (spawning, AI, hit shapes, damage),
 // combat.ts (knife, ears, falls, death), health.ts (damage to the player), range.ts (debug firing range).
 // MP2: party.ts (several players), peers.ts (the other players' bodies and shots), rewind.ts (lag compensation).
+// C1: companions.ts (survivors out with the player: following, fighting, searching).
 import { emptyInputFrame } from '../../core/types.ts';
 import type { System } from '../system.ts';
-import { ensureArea, walkAcross } from './area.ts';
+import { ensureArea, mapOf, walkAcross } from './area.ts';
 import { updateBullets } from './ballistics.ts';
 import { updateCombat } from './combat.ts';
+import { companionsAfterZombies, giveOrder, resolvedOrder, updateCompanions } from './companions.ts';
 import { checkInfection, isDead } from './health.ts';
 import { updatePlayer } from './player.ts';
 import { collectArrows, updateLoadout, weaponDef } from './loadout.ts';
@@ -24,7 +26,15 @@ const NO_CONTROLS = Object.freeze(emptyInputFrame());
 
 export const tacticalSystem: System = {
   id: 'tactical',
-  commands: peerCommands,
+  commands: {
+    ...peerCommands,
+    // C1: T / Y / U (the host only in a multiplayer game: the companions are theirs).
+    companionOrder(state, cmd, ctx) {
+      const reason = cmd.pid !== undefined ? 'hostOnly' : giveOrder(state, mapOf(state), cmd.order, cmd.survivor, cmd.at);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+      else ctx.emit({ type: 'companionOrdered', order: resolvedOrder(state, cmd.order) });
+    },
+  },
   // `resupply` (stock -> carried ammunition) is handled by the colony system (sim/colony/encounters.ts).
   step(state, ctx) {
     let area = ensureArea(state, ctx.grid);
@@ -40,6 +50,8 @@ export const tacticalSystem: System = {
     const live = dead ? { ...ctx, input: NO_CONTROLS } : ctx;
     updateLoadout(state, live);
     updateWeapon(state, live, area);
+    // C1: the companions walk and shoot (their rounds fly with the player's below).
+    updateCompanions(state, area, ctx);
     if (!dead) collectArrows(state, ctx.emit);
     if (state.players) {
       for (const p of others(state)) if (!p.away && p.aim.deadT <= 0) asPlayer(state, p, ctx, (c) => collectArrows(state, c.emit));
@@ -47,6 +59,7 @@ export const tacticalSystem: System = {
     // 3. bullets  4. zombies  5. knife, ears, falls, death
     updateBullets(state, area, ctx);
     updateZombies(state, area, ctx);
+    companionsAfterZombies(state, ctx);
     updateCombat(state, area, ctx);
     if (state.players) {
       const a = area;

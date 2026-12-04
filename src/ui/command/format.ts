@@ -58,6 +58,12 @@ export function statusText(state: GameState, s: Survivor): string {
     const exp = state.world.expeditions.find((e) => e.id === id);
     return t('status.away', { time: exp ? formatDuration(exp.returnDay * 1440 + exp.returnMinute - now) : '?' });
   }
+  // C1: out with the player (and what they are told to do).
+  if (s.location.kind === 'party' && s.party) {
+    const order = t(`cmp.order.${s.party.order}` as TextKey);
+    const health = s.status === 'infected' ? t('status.infected', { time: s.infectedUntil ? formatDuration(toAbsMinutes(s.infectedUntil) - now) : '?' }) : s.status === 'injured' ? t('status.injured', { hp: Math.round(s.hp) }) : '';
+    return health ? `${t('status.party', { order })}・${health}` : t('status.party', { order });
+  }
   if (s.status === 'infected' && s.infectedUntil) return t('status.infected', { time: formatDuration(toAbsMinutes(s.infectedUntil) - now) });
   if (s.status === 'injured') return t('status.injured', { hp: Math.round(s.hp) });
   const activity = tk(`activity.${activityAt(s, state.time.minute)}`);

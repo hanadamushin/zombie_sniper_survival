@@ -17,7 +17,8 @@ import { COLONY } from '../../data/colony.ts';
 import type { SimContext, System } from '../system.ts';
 import { updateSurvivorMotion } from './ai.ts';
 import { buyFromVillage, buySupply, craftMinute, marketHour, payWages, serveMeal } from './economy.ts';
-import { depositCarried, interactStep, resupply, updateEncounters } from './encounters.ts';
+import { companionSearch, depositCarried, interactStep, resupply, updateEncounters } from './encounters.ts';
+import { arm, companionStep, depositCompanions, join, release, resupplyCompanions } from './companions.ts';
 import { forOthers, updatePartyDeath } from './party.ts';
 import { asPlayer, others } from '../tactical/party.ts';
 import { craft, rackStore, rackTake } from './armory.ts';
@@ -50,6 +51,7 @@ export function colonyMinute(c: ColonyCtx): void {
   ledgerOf(state, c.day);
   depositCarried(c);
   forOthers(c, depositCarried); // MP2: everyone hands in at home
+  depositCompanions(c); // C1: and the companions
   if (m % 60 === 0) {
     healthHour(c);
     marketHour(c);
@@ -129,9 +131,23 @@ export const colonySystem: System = {
       const reason = craft(ctxNow(state, ctx.grid, ctx.emit), cmd.item);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
-    resupply(state, _cmd, ctx) {
+    // C1: companions — join / release, arm.
+    companion(state, cmd, ctx) {
       const c = ctxNow(state, ctx.grid, ctx.emit);
-      const reason = resupply(c);
+      const reason = cmd.on ? join(c, cmd.survivor, cmd.pid) : release(c, cmd.survivor, cmd.pid);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    companionWeapon(state, cmd, ctx) {
+      const reason = arm(ctxNow(state, ctx.grid, ctx.emit), cmd.survivor, cmd.issued, cmd.rack, cmd.pid);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    resupply(state, cmd, ctx) {
+      const c = ctxNow(state, ctx.grid, ctx.emit);
+      const self = resupply(c);
+      // C1: the companions are topped up from the same place (the host's only).
+      const mates = cmd.pid === undefined ? resupplyCompanions(c) : 0;
+      if (mates > 0) logEntry(c, 'economy', 'log.companionResupplied', { n: mates });
+      const reason = mates > 0 && (self === 'full' || self === 'noAmmo') ? null : self;
       if (reason) {
         ctx.emit({ type: 'commandRejected', command: 'resupply', reason });
         // 07c (playtest: "pressed B at the blue light, nothing happened"): say why on the HUD.
@@ -149,6 +165,7 @@ export const colonySystem: System = {
     // MP2: E pressed by the other players (whatever the host's screen shows).
     if (state.players) for (const p of others(state)) if (!p.away) asPlayer(state, p, ctx, (c) => interactStep(state, c));
     updateSurvivorMotion(state, ctx.dt);
+    companionStep(state, ctx, companionSearch); // C1: the shelves the companions searched
   },
   minute(state, ctx) {
     catchUp(state, ctx);

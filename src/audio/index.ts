@@ -349,6 +349,9 @@ export function createAudio(deps: Deps): Audio {
       }
       case 'defenderFired': defenderShot(e.pos[0], e.pos[2]); break;
       case 'peerShot': if (e.pid !== undefined) defenderShot(e.pos[0], e.pos[2]); break;
+      // C1: a companion's shot sounds like a team-mate's (by distance); a bite, a low note.
+      case 'companionShot': defenderShot(e.pos[0], e.pos[2]); break;
+      case 'companionHurt': if (tactical) low(e.infected ? 0.3 : 0.18); break;
       case 'mateDown': if (e.pid !== undefined) low(0.3); break;
       case 'hordeWarning': bell(S.alarm.rings, S.alarm.level); break;
       case 'raidStarted': if (!e.away) bell(e.kind === 'horde' ? S.alarm.rings + 1 : 2, S.alarm.level); break;

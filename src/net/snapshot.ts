@@ -10,6 +10,7 @@
 import type { GameEvent } from '../core/events.ts';
 import type { Bullet, Corpse, GameState, InputFrame, Stance, Zombie, ZombieKind } from '../core/types.ts';
 import { NET } from '../data/net.ts';
+import { companionPoses } from '../sim/tactical/companions.ts';
 import { BIN, ROUTE_ALL } from './protocol.ts';
 
 export const KINDS: readonly ZombieKind[] = ['walker', 'runner', 'brute', 'crawler'];
@@ -125,6 +126,22 @@ export interface CorpseRec {
 
 export interface SurvivorRec { id: number; x: number; z: number }
 
+/** C1: a companion of the host's party in this area (survivor id). `yaw` / `pitch` as drawn (aim while aiming). */
+export interface CompanionRec {
+  id: number;
+  x: number; y: number; z: number;
+  yaw: number;
+  pitch: number;
+  hp: number;
+  aiming: boolean;
+  moving: boolean;
+  running: boolean;
+  reloading: boolean;
+  task: 'spot' | 'ears' | null;
+  /** Seconds since the last shot (to 25.5). */
+  shotT: number;
+}
+
 /** `owner`: room id of the player who fired it (0: a defender's or unknown). */
 export interface BulletRec { pos: [number, number, number]; vel: [number, number, number]; dist: number; owner: number }
 
@@ -143,6 +160,8 @@ export interface Snapshot {
   zombies: Table<ZombieRec>;
   corpses: Table<CorpseRec>;
   survivors: Table<SurvivorRec>;
+  /** C1: every companion in the host's area, each snapshot (at most 4). */
+  companions: CompanionRec[];
   bullets: BulletRec[];
   events: GameEvent[];
 }
@@ -272,6 +291,22 @@ export class SnapshotEncoder {
     }
     this.survivors.end(w);
 
+    // C1: the companions (few and always moving: sent whole every time).
+    const mates = t ? companionPoses(state) : [];
+    w.u8(mates.length);
+    for (const q of mates) {
+      const s = state.colony.survivors.find((x) => x.id === q.id);
+      w.u32(q.id);
+      w.u16(qx(q.pos[0]));
+      w.u16(qx(q.pos[2]));
+      w.u16(qy(q.pos[1]));
+      w.u16(qa(q.aiming ? q.aimYaw : q.yaw));
+      w.i16(Math.round((q.aiming ? q.aimPitch : 0) * 10000));
+      w.u8(Math.max(0, Math.min(255, Math.round(s?.hp ?? 0))));
+      w.u8((q.aiming ? 1 : 0) | (q.moving ? 2 : 0) | (q.running ? 4 : 0) | (q.reloading ? 8 : 0) | (q.task === 'spot' ? 16 : q.task === 'ears' ? 32 : 0));
+      w.u8(Math.max(0, Math.min(255, Math.round(q.shotT * 10))));
+    }
+
     const bullets = t?.bullets ?? [];
     const nb = Math.min(255, bullets.length);
     w.u8(nb);
@@ -398,12 +433,30 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot {
   const zombies = readTable(r, readZombie);
   const corpses = readTable(r, readCorpse);
   const survivors = readTable(r, (rr, id) => ({ id, x: dx(rr.u16()), z: dx(rr.u16()) }));
+  const companions: CompanionRec[] = [];
+  const nm = r.u8();
+  for (let i = 0; i < nm; i++) {
+    const id = r.u32();
+    const x = dx(r.u16());
+    const z = dx(r.u16());
+    const y = dy(r.u16());
+    const yaw = da(r.u16());
+    const pitch = r.i16() / 10000;
+    const hp = r.u8();
+    const f = r.u8();
+    const shotT = r.u8() / 10;
+    companions.push({
+      id, x, y, z, yaw, pitch, hp, shotT,
+      aiming: (f & 1) !== 0, moving: (f & 2) !== 0, running: (f & 4) !== 0, reloading: (f & 8) !== 0,
+      task: (f & 16) !== 0 ? 'spot' : (f & 32) !== 0 ? 'ears' : null,
+    });
+  }
   const bullets: BulletRec[] = [];
   const nb = r.u8();
   for (let i = 0; i < nb; i++) bullets.push({ pos: [r.f32(), r.f32(), r.f32()], vel: [r.f32(), r.f32(), r.f32()], dist: r.u16(), owner: r.u8() });
   const ne = r.u32();
   const events = ne ? (JSON.parse(new TextDecoder().decode(r.bytes(ne))) as GameEvent[]) : [];
-  return { seq, hostTime, full, time, cell, mapSeed, players, zombies, corpses, survivors, bullets, events };
+  return { seq, hostTime, full, time, cell, mapSeed, players, zombies, corpses, survivors, companions, bullets, events };
 }
 
 // ---------------------------------------------------------------------------------------------

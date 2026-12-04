@@ -6,6 +6,9 @@ import type { CellId, EntityId, JobId, Mode, Speed, TechCategory } from './types
 
 type Vec3 = [number, number, number];
 
+/** C1: follow / wait toggle (T), go there (Y), fire at will / hold fire toggle (U), and the explicit forms. */
+export type CompanionOrder = 'follow' | 'wait' | 'toggleWait' | 'goto' | 'fire' | 'hold' | 'toggleFire';
+
 /**
  * MP2: `pid` = the room id of the player a command comes from (set by the host's network layer for
  * a guest's command; absent = the local player). The sim runs the handler as that player.
@@ -48,6 +51,13 @@ export type Command = { pid?: number } & (
   | { type: 'rackTake'; index: number; slot?: number }
   /** Make something in the workshop at home (data/weapons.ts CRAFT). */
   | { type: 'craft'; item: string }
+  // --- companions (C1) ---
+  /** Take a survivor along (on) or send them back to their job (off). At the base; MP: the host only. */
+  | { type: 'companion'; survivor: EntityId; on: boolean }
+  /** An order to the companions (all of them, or one): see CompanionOrder. `at`: goto point (default: where the player looks). */
+  | { type: 'companionOrder'; order: CompanionOrder; survivor?: EntityId; at?: Vec3 }
+  /** Arm a companion (at the base): an issued weapon (data/companions.ts) or a gun from the rack (index). */
+  | { type: 'companionWeapon'; survivor: EntityId; issued?: string; rack?: number }
   // --- presentation (08) ---
   /** The player has seen a tutorial hint / notice: sets `state.flags['seen.<key>']` so that it is not shown again. */
   | { type: 'markSeen'; key: string }

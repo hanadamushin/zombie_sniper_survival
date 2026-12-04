@@ -2,8 +2,10 @@
 // community, the neutral village, and ammunition made by the crafters.
 
 import { foodSaving, isBuilt } from '../build/structures.ts';
-import type { GameState, StaticGrid } from '../../core/types.ts';
+import type { GameState, StaticGrid, Survivor } from '../../core/types.ts';
 import { COLONY, SUPPLY_IDS, type SupplyId } from '../../data/colony.ts';
+import { COMPANION } from '../../data/companions.ts';
+import { companionMeal } from './companions.ts';
 import { hasFlag } from '../research/modifiers.ts';
 import { getMod } from '../research/modifiers.ts';
 import { cellsWithin } from '../world/grid.ts';
@@ -159,11 +161,13 @@ export function buySupply(c: ColonyCtx, resource: string, amount: number): strin
  */
 export function payWages(c: ColonyCtx): void {
   const colony = c.state.colony;
-  const due = colony.survivors.filter((s) => isAlive(s) && s.job !== 'farming').sort((a, b) => statSum(a) - statSum(b) || a.id - b.id);
+  // C1: companions are paid (danger money, COMPANION.wageMul) whatever their job at home.
+  const out = (s: Survivor): boolean => s.location.kind === 'party';
+  const due = colony.survivors.filter((s) => isAlive(s) && (s.job !== 'farming' || out(s))).sort((a, b) => statSum(a) - statSum(b) || a.id - b.id);
   let total = 0;
   const unpaid: string[] = [];
   for (const s of due) {
-    const wage = wageDue(c.state, s);
+    const wage = wageDue(c.state, s) * (out(s) ? COMPANION.wageMul : 1);
     const owed = (s.wageOwed ?? 0) + wage;
     const pay = Math.floor(owed + 1e-9);
     if (colony.stock.ears >= pay) {
@@ -175,7 +179,7 @@ export function payWages(c: ColonyCtx): void {
       unpaid.push(s.name);
     }
   }
-  for (const s of colony.survivors) if (s.job === 'farming') s.unpaidDays = 0;
+  for (const s of colony.survivors) if (s.job === 'farming' && !out(s)) s.unpaidDays = 0;
   if (unpaid.length > 0) logEntry(c, 'economy', 'log.unpaid', { n: unpaid.length, names: unpaid.slice(0, 3).join('、'), ears: Math.floor(colony.stock.ears) });
   if (due.length > 0) c.emit({ type: 'wagesPaid', total, unpaid: unpaid.length });
 }
@@ -186,6 +190,15 @@ export function serveMeal(c: ColonyCtx): void {
   const saving = (1 - foodSaving(c.state)) * getMod(c.state, 'food.use', 1); // a canteen wastes less (06), rationing (C1)
   let missed = 0;
   for (const s of colony.survivors) {
+    if (s.location.kind === 'party' && s.party && s.status !== 'dead') {
+      // C1: out with the player: the stores at home, their pack, the player's.
+      if (companionMeal(c, s, (mealPerDay(s) / 3) * saving)) s.meals += 1;
+      else {
+        s.missed += 1;
+        missed++;
+      }
+      continue;
+    }
     if (!isHome(s)) continue;
     const need = (mealPerDay(s) / 3) * saving;
     let got = 0;

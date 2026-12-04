@@ -13,7 +13,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 9;
+export const STATE_VERSION = 10;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -432,6 +432,8 @@ export interface Bullet {
   /** MP2: room id of another player who fired it (absent: the local player), and the fixed steps the zombies are taken back to when it is tested against them (what that player saw). */
   owner?: number;
   rewind?: number;
+  /** C1: fired by a companion (survivor id): their kill, no arrow left lying about. */
+  companion?: EntityId;
 }
 
 export interface ColonyState {
@@ -498,7 +500,7 @@ export interface Survivor {
   hp: number;
   status: 'ok' | 'injured' | 'infected' | 'away' | 'dead';
   weapon: string; // id in data/weapons.ts
-  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId };
+  location: { kind: 'home' } | { kind: 'outpost'; id: EntityId } | { kind: 'expedition'; id: EntityId } | { kind: 'party' };
   // For drawing / behaviour inside the base (only valid when location.kind === 'home')
   pos: [number, number];
   task: { kind: string; target: EntityId | null; t: number } | null;
@@ -514,6 +516,36 @@ export interface Survivor {
   /** Candidates only: where they were found and the day they stop waiting. */
   fromCell?: CellId;
   waitsUntilDay?: number;
+  // --- added by C1 (save version 10) ---
+  /** Out with the player (location.kind === 'party'): where they are, their orders, kit and pack. */
+  party?: CompanionState;
+}
+
+/**
+ * C1: a hired survivor who goes out with the player (at most COMPANION.max in the whole party). Their
+ * job stays in `Survivor.job` and is taken up again when they are sent home.
+ */
+export interface CompanionState {
+  /** follow: keep behind the player; wait: stay put (searching what is near); goto: walk to `goal`, then wait. */
+  order: 'follow' | 'wait' | 'goto';
+  /** Hold fire: shoot only what is upon them. */
+  hold: boolean;
+  /** Where they are: the cell (-1: not placed yet) and the feet. */
+  cell: CellId;
+  pos: [number, number, number];
+  yaw: number;
+  /** goto / wait point (feet). */
+  goal: [number, number, number] | null;
+  /** The weapon: issued from the stores (data/companions.ts) or a gun from the rack (then `gun`). */
+  issued: string;
+  gun: WeaponItem | null;
+  /** Rounds in the gun and carried (stock rounds, as the player's pack counts them). */
+  mag: number;
+  ammo: number;
+  /** What they picked up (search finds, ears); handed in at the base. */
+  carry: Partial<Record<ResourceId, number>>;
+  /** Their place in the formation (0..max-1). */
+  slot: number;
 }
 
 export interface BuildState {
