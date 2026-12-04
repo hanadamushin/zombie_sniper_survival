@@ -122,6 +122,8 @@ export class HostSession {
   readonly sizes = { snap: 0, key: 0, keyRaw: 0, meta: 0, metaRaw: 0, snaps: 0, keys: 0, metas: 0, self: 0, selfs: 0 };
   /** Main-thread ms of the last snapshot / meta serialisation (perf checks). */
   readonly cost = { snapMs: 0, metaMs: 0, keyMs: 0 };
+  /** Recent snapshot costs; `cost.snapMs` is their median so one GC pause does not decide a perf check. */
+  private readonly snapTimes: number[] = [];
 
   private readonly link: HostLink;
   private readonly selfId: () => number;
@@ -420,7 +422,10 @@ export class HostSession {
       hostId: this.selfId(),
     });
     this.events = [];
-    this.cost.snapMs = performance.now() - t0;
+    this.snapTimes.push(performance.now() - t0);
+    if (this.snapTimes.length > 9) this.snapTimes.shift();
+    const sorted = [...this.snapTimes].sort((a, b) => a - b);
+    this.cost.snapMs = sorted[sorted.length >> 1]!;
     this.sizes.snap = snap.length;
     this.sizes.snaps++;
     this.queue(() => this.link.send(snap));
