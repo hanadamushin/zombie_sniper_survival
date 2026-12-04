@@ -13,7 +13,7 @@
 //   players    the solid and expand bots in a multiplayer room of 2-4 (MP4; 1 is their games in `bots`),
 //              and the solid bot hiring whoever it can pay for in rooms of 1-4 (how fast people are hired)
 // BALANCE_MP='active=1,1,1.2,1.4,1.6;raid=...;ears=...;hire=1,1,1.3,1.6,1.8' plays `players` with other
-// knobs (BALANCE.multiplayer.byPlayers; `hire` stands in for hireCostMul by player count) for trying
+// knobs (BALANCE.multiplayer.byPlayers; `hire` is the hiring cost by player count) for trying
 // a proposal; the tables say which were used.
 // BALANCE_BOTS=grow,expand narrows the bots of `bots` (for trying a change; the tables want all five).
 // Per game a CSV with one row per day goes to <out>/<suite>/<name>.csv; the summary of every game
@@ -51,7 +51,7 @@ export interface Job {
   neglectFrom?: number;
   /** MP4: players in the room (2-4), and the knobs by player count when not the data's. */
   players?: number;
-  knobs?: Partial<Record<Knob | 'hire', number[]>>;
+  knobs?: Partial<Record<Knob, number[]>>;
   /** MP4: hires whoever it meets as soon as the ears allow (no plan for the number of people). */
   hireAll?: boolean;
   /** Save, load and continue on this day, and compare with the game played in one go. */
@@ -90,17 +90,13 @@ const KNOBS = BALANCE.multiplayer.byPlayers as unknown as Record<Knob, number[]>
 function withKnobs<T>(job: Job, fn: () => T): T {
   const knobs = job.knobs;
   if (!knobs) return fn();
-  const M = BALANCE.multiplayer as { hireCostMul: number };
-  const hireMul = M.hireCostMul;
   const saved = Object.fromEntries(Object.entries(KNOBS).map(([k, v]) => [k, [...v]])) as Record<Knob, number[]>;
   try {
     for (const [k, v] of Object.entries(knobs) as [Knob | 'hire', number[]][]) {
-      if (k === 'hire') M.hireCostMul = v[job.players ?? 1] ?? hireMul;
-      else KNOBS[k].splice(0, v.length, ...v);
+      KNOBS[k as Knob].splice(0, v.length, ...v);
     }
     return fn();
   } finally {
-    M.hireCostMul = hireMul;
     for (const k of Object.keys(saved) as Knob[]) KNOBS[k].splice(0, saved[k].length, ...saved[k]);
   }
 }
@@ -108,10 +104,10 @@ function withKnobs<T>(job: Job, fn: () => T): T {
 function knobsFromEnv(): Job['knobs'] {
   const raw = process.env.BALANCE_MP;
   if (!raw) return undefined;
-  const out: Partial<Record<Knob | 'hire', number[]>> = {};
+  const out: Partial<Record<Knob, number[]>> = {};
   for (const part of raw.split(';')) {
     const [k, v] = part.split('=');
-    if (k && v && (k in KNOBS || k === 'hire')) out[k as Knob] = v.split(',').map(Number);
+    if (k && v && k in KNOBS) out[k as Knob] = v.split(',').map(Number);
   }
   return out;
 }
@@ -217,7 +213,7 @@ function outpostsAt(rows: Record<string, number | string>[]): Record<string, num
 const DIFF = ['低', '標準', '高'];
 
 /** MP4: the hire cost multiplier a game was played with (1 alone; BALANCE_MP's `hire` when tried). */
-const hireMulOf = (r: Result): number => (r.job.players ? (r.job.knobs?.hire?.[r.job.players] ?? BALANCE.multiplayer.hireCostMul) : 1);
+const hireMulOf = (r: Result): number => (r.job.players ? (r.job.knobs?.hire ?? BALANCE.multiplayer.byPlayers.hire)[r.job.players]! : 1);
 
 function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
   const jobs: Job[] = [];
@@ -380,7 +376,7 @@ function summarise(results: Result[], days: number): string {
   // MP4: the solid and expand bots in rooms of 1-4 (1: their games in `bots` at the standard difficulty).
   if (results.some((r) => r.job.suite === 'players')) {
     const knobs = results.find((r) => r.job.suite === 'players')?.job.knobs;
-    out.push(`### 人数ごと（標準、${days} 日。1 人は「ボット × 難易度」の標準。雇用の費用は 2 人以上で × ${knobs?.hire ? knobs.hire.slice(2).join(' / ') : BALANCE.multiplayer.hireCostMul}。つまみ: ${knobs ? JSON.stringify(knobs) : 'データのまま'}）`, '',
+    out.push(`### 人数ごと（標準、${days} 日。1 人は「ボット × 難易度」の標準。雇用の費用は 2 人以上で × ${(knobs?.hire ?? BALANCE.multiplayer.byPlayers.hire).slice(2).join(' / ')}。つまみ: ${knobs ? JSON.stringify(knobs) : 'データのまま'}）`, '',
       '| ボット | 人数 | 建国 | 建国到達 | 崩壊 | 最初の雇用 | 10 人の日 | 20 人 | 30 人 | 人口 10 日 | 20 日 | 30 日 | 60 日 | 最大人口 | 30 日の耳の収入 | 耳 ÷ 雇用費の倍率（1 人比） | 30 日の賃金 | 撃破（全員） | 死者 | 大群 | 壁の損失 | 弾切れの日数 | プレイヤー死亡（全員） | 150 日目の耳 |',
       '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const bot of ['solid', 'expand']) {

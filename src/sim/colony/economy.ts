@@ -38,7 +38,7 @@ export function foodPriceFor(days: number, state?: GameState): number {
 
 /** What a survivor is paid per day: the agreed wage as the colony's institutions bend it (trade, discipline, currency). */
 export function wageDue(state: GameState, s: { wage: number }): number {
-  return Math.round(getMod(state, 'wage', s.wage) * hireCostMul(state) * 100) / 100; // MP3: x2 in a multiplayer game
+  return Math.round(getMod(state, 'wage', s.wage) * hireCostMul(state) * 100) / 100; // MP3/MP4: more in a multiplayer game (by player count)
 }
 
 /** Every hour: new price, the community buys from its farmers, surplus produce rots. */

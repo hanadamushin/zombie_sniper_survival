@@ -435,8 +435,8 @@ export const BALANCE = {
     /** Fixed steps of zombie positions kept for the rewind of another player's shots (= 0.53 s at x1). */
     historySteps: 32,
     // --- MP3 (docs/02_systems_spec.md §11 MP3) ---
-    /** Signing fees and wages in a multiplayer game (the client's rule: more players gather ears faster). The pedlar and the village keep their prices. */
-    hireCostMul: 2,
+    // Signing fees and wages in a multiplayer game: byPlayers.hire below (MP3 had a flat x2; after
+    // MP4's bot runs the coordinator set it by player count — docs/balance_log.md §14).
     // --- MP4 (docs/02_systems_spec.md §11 MP4) ---
     /** Someone who joins a game under way comes from the base: the zombies within this many m of where they appear step aside. */
     joinClear: 25,
@@ -445,7 +445,7 @@ export const BALANCE = {
     /**
      * Knobs by the number of players present (index = players; [1] is a room of one and [0] is not
      * used). A single-player game never reads them. All 1 = the game as MP3 made it: the hire cost
-     * (`hireCostMul`) and what the sim already counts per head (the horde threshold, the night raid's
+     * (`hire` below) and what the sim already counts per head (the horde threshold, the night raid's
      * population, the pull on the zombies) carry the difference. docs/balance_log.md §14 has what
      * the bot found and the proposals; changing them is the client's decision.
      */
@@ -456,6 +456,13 @@ export const BALANCE = {
       raid: [1, 1, 1, 1, 1],
       /** Ears on a body (× `combat.ears.perCorpse`; a fraction is a chance of one more). */
       ears: [1, 1, 1, 1, 1],
+      /**
+       * Signing fees and wages (the client's rule: more players gather ears faster, so people cost
+       * more). Ear income grows x1.3 / x1.7 / x1.8 with 2 / 3 / 4 players (balance_log §14), so a
+       * flat x2 hired more slowly than playing alone; these keep the pace at x0.90-0.99 of solo.
+       * The pedlar and the village keep their prices.
+       */
+      hire: [1, 1, 1.3, 1.6, 1.8],
     },
   },
 } as const;

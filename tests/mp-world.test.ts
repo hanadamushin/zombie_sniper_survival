@@ -295,24 +295,25 @@ describe('MP3: the raids with the party at home', () => {
 });
 
 describe('MP3: the shared colony', () => {
-  it('hiring costs twice as much (fee and wages) in a room, and the candidate shows it', () => {
+  it('hiring costs more in a room (fee and wages, by player count), and the candidate shows it', () => {
     const g = room(2);
     const solo = createInitialState(12, 1);
     const s = generateSurvivor(solo, 'rural', stream(solo, 'test.people'));
-    expect(signingFee(s, g.state)).toBe(signingFee(s, solo) * BALANCE.multiplayer.hireCostMul);
-    expect(askedWage(g.state, s)).toBeCloseTo(s.wage * BALANCE.multiplayer.hireCostMul, 6);
+    const mul = BALANCE.multiplayer.byPlayers.hire[2]!;
+    expect(signingFee(s, g.state)).toBe(Math.max(1, Math.round(signingFee(s, solo) * mul)));
+    expect(askedWage(g.state, s)).toBeCloseTo(s.wage * mul, 6);
     expect(askedWage(solo, s)).toBe(s.wage);
-    expect(wageDue(g.state, s)).toBeCloseTo(wageDue(solo, s) * BALANCE.multiplayer.hireCostMul, 6);
+    expect(wageDue(g.state, s)).toBeCloseTo(wageDue(solo, s) * mul, 6);
     // B hires: the fee comes off the shared ears, the log says who.
     g.state.colony.candidates.push(s);
     g.state.colony.stock.ears = 1000;
     const before = g.state.colony.stock.ears;
     g.as(2, { type: 'hire', candidate: s.id });
     expect(g.state.colony.survivors.some((x) => x.id === s.id)).toBe(true);
-    expect(before - g.state.colony.stock.ears).toBe(signingFee(s, solo) * 2);
+    expect(before - g.state.colony.stock.ears).toBe(signingFee(s, g.state));
     const line = g.state.colony.log.find((e) => e.text === 'log.hired')!;
     expect(line.who).toBe('B');
-    expect(line.params!.wage).toBeCloseTo(s.wage * 2, 6);
+    expect(line.params!.wage).toBeCloseTo(s.wage * mul, 6);
     expect(g.events.some((e) => e.type === 'colonyLog' && e.text === 'log.hired' && e.who === 'B')).toBe(true);
   });
 

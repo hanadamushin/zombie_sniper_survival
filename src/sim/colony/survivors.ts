@@ -1,8 +1,8 @@
 // Survivors: generation (spec §4.1), candidates, hiring and dismissal.
 
+import { byPlayers } from '../tactical/party.ts';
 import { chance, randInt, stream, type RngState } from '../../core/rng.ts';
 import { allocId, type CellId, type GameState, type Land, type Survivor } from '../../core/types.ts';
-import { BALANCE } from '../../data/balance.ts';
 import { COLONY } from '../../data/colony.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import { FAMILY_NAMES, GIVEN_NAMES } from '../../data/names.ts';
@@ -44,10 +44,10 @@ export function wageOf(sum: number, trait: string): number {
 
 /** MP3: signing fees and wages are this many times dearer in a multiplayer game (1 alone). */
 export function hireCostMul(state: GameState | undefined): number {
-  return state?.mp ? BALANCE.multiplayer.hireCostMul : 1;
+  return state?.mp ? byPlayers(state, 'hire') : 1;
 }
 
-/** Signing fee in whole ears (spec §4.1). MP3: x2 in a multiplayer game (base and outposts alike). */
+/** Signing fee in whole ears (spec §4.1). MP3/MP4: more in a multiplayer game, by player count (base and outposts alike). */
 export function signingFee(s: Survivor, state?: GameState): number {
   const fee = Math.max(1, Math.round(s.wage * S.feeDays));
   return state ? Math.max(1, Math.round(getMod(state, 'hire.fee', fee) * hireCostMul(state))) : fee; // recruiting (C2)
