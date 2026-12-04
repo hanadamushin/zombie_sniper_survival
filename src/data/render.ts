@@ -383,6 +383,8 @@ export const RENDER = {
 
   // --- survivors (05): clean, saturated work clothes so that nobody is mistaken for a zombie ---
   survivors: {
+    /** Guards at their post turn to the nearest zombie within this distance (m) — the way their rifle points. */
+    guardSight: 250,
     skin: [0xe0b08c, 0xd9a47e, 0xe8bc98],
     legs: [0x2b3a55, 0x3a3f4a, 0x4a4032],
     /** Jacket colour and the colour of what they carry / wear, per job. */

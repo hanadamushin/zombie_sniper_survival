@@ -102,6 +102,14 @@ export function createSurvivorRenderer(): SubRenderer {
       armL = 0.05 * Math.sin(t + seed);
       armR = -armL;
     }
+    // The figure faces local -Z (yaw from the walking direction; the rifle, the red cross and the
+    // clipboard sit on that side, the backpack behind). The poses above were written with +Z as the
+    // front, so a rotation about X swings a limb backwards — flip them so the arms hold the rifle in
+    // front and a seated person's legs point forwards (playtest: the gun was on the defender's back).
+    armL = -armL;
+    armR = -armR;
+    legL = -legL;
+    legR = -legR;
     const hipY = hip - drop;
     a.makeRotationX(-lean).setPosition(0, hipY, 0);
     upper.multiplyMatrices(root, a);
@@ -137,9 +145,11 @@ export function createSurvivorRenderer(): SubRenderer {
     if (!look) looks.set(s.id, (look = { x: s.pos[0], z: s.pos[1], yaw: (s.id * 2.4) % 6.28, walk: 0 }));
     const dx = s.pos[0] - look.x, dz = s.pos[1] - look.z;
     const d = Math.hypot(dx, dz);
-    if (d > 1e-4 && d < 5) {
-      look.walk += d;
-      const want = Math.atan2(-dx, -dz);
+    // A guard at their post turns to the nearest zombie in range (the one they would shoot at).
+    const aim = d < 1e-4 && ox === 0 && oz === 0 && s.job === 'defense' && s.task?.kind === 'work' ? nearestZombieAt(zombies, s.pos[0], s.pos[1]) : null;
+    if (aim || (d > 1e-4 && d < 5)) {
+      if (!aim) look.walk += d;
+      const want = aim ? Math.atan2(-(aim[0] - s.pos[0]), -(aim[1] - s.pos[1])) : Math.atan2(-dx, -dz);
       let diff = want - look.yaw;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       look.yaw += diff * Math.min(1, dt * 10);
@@ -147,6 +157,19 @@ export function createSurvivorRenderer(): SubRenderer {
     look.x = s.pos[0];
     look.z = s.pos[1];
     figure(s.pos[0], y, s.pos[1], look.yaw, s.task?.kind ?? 'free', s.job, s.id * 7 + 3, look.walk * 4.4, clock);
+  };
+
+  let zombies: readonly { pos: readonly number[]; hp: number }[] = [];
+  /** The nearest standing zombie within the guards' sight, as [x, z]. */
+  const nearestZombieAt = (list: readonly { pos: readonly number[]; hp: number }[], x: number, z: number): [number, number] | null => {
+    let best = R.guardSight * R.guardSight;
+    let hit: [number, number] | null = null;
+    for (const zb of list) {
+      if (zb.hp <= 0) continue;
+      const d2 = (zb.pos[0]! - x) ** 2 + (zb.pos[2]! - z) ** 2;
+      if (d2 < best) { best = d2; hit = [zb.pos[0]!, zb.pos[2]!]; }
+    }
+    return hit;
   };
 
   return {
@@ -181,6 +204,7 @@ export function createSurvivorRenderer(): SubRenderer {
         homeMap = off ? neighbourMap(state, homeCell) : null;
         if (homeMap && off) [ox, oz] = off;
       }
+      zombies = t.zombies;
       if (homeMap) {
         for (const s of state.colony.survivors) {
           if (s.location.kind !== 'home' || s.status === 'dead' || nb >= R.max) continue;
