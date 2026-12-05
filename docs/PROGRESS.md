@@ -4897,3 +4897,8 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - `02_systems_spec.md` §3.1 に「コントローラ（I1）」（戦術層の既定・狙いやすさの数値・カーソルの操作・割り当ての変更・表示）と、キーの表が既定であること
 - `04_architecture.md` §「input/」の行
 - `prompts/10_mobile.md` の末尾に「I1 からの注意」（タッチを同じ `press` / 保持の集合に入れる、`Device` に `'touch'` を足す形）
+
+### 取りまとめ役: I1 と「指揮層で時間を止める」の取り込み（2026-12-05）
+- I1 のブランチ（`claude/sleepy-goodall-p7sfex`）と MP4 の e2e の直し（`claude/zen-ptolemy-clsymd`）を取り込んだ。`settings.ts`・`ja.ts`・PROGRESS.md の衝突は両方を残した（`pauseInCommand` と I1 の割り当て。`tut.tip.party` は I1 の割り当て表示つきの方）。コントローラの Back で指揮層を開いても `dispatch` を通るので時間は止まる
+- `e2e/gamepad.spec.ts`: 指揮層での十字キーの速さの確認を「止まった状態（0）から x1 → x3 → x10」に直した。予算の試験は、ソフトウェア描画では 4 秒で 3 フレームしか回らないことがあるので「5 フレーム進むまで待つ」にし、ゲームパッドの読み取りの平均は 0.2 → 0.5 ms 未満（数フレームの平均に GC が入る）にして、sim と描画発行との合計を 4 ms 未満で見る（実測 0.04 ＋ 0.51 ＋ 2.20 ms）
+- 確認: `gamepad`（5 件）・`command_pause`・`ui` の e2e 通過（同時に vitest を流すと負荷で落ちるので、別々に流した）。`npm run check` 通過

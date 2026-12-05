@@ -278,7 +278,9 @@ test('a whole round on the pad: title, walk, look, scope, shoot, talk, hire, spe
 
   // The d-pad: pause / x1 / x3 / x10.
   const speed = () => page.evaluate(() => window.__game!.state!.time.speed);
-  expect(await speed()).toBe(1);
+  expect(await speed()).toBe(0); // the command layer stops the clock (settings.pauseInCommand)
+  await tap(page, 15);
+  await expect.poll(speed).toBe(1);
   await tap(page, 15);
   await expect.poll(speed).toBe(3);
   await tap(page, 15);
@@ -561,7 +563,8 @@ test('budget: the pad read once a frame, 600 zombies, the three numbers', async 
   await frames(page, 3);
   // One read of the pad per frame (the frame counter of the main loop against the fake's reads).
   const before = await page.evaluate(() => ({ reads: window.__padReads, ...window.__game!.debug.renderInfo() }));
-  await page.waitForTimeout(4000);
+  // Software rendering with 600 zombies draws only a frame or two a second: wait for a few frames.
+  await page.waitForFunction((f0) => window.__game!.debug.renderInfo().frames - f0 >= 5, before.frames, { timeout: 60_000 });
   const after = await page.evaluate(() => ({ reads: window.__padReads, ...window.__game!.debug.renderInfo() }));
   const frameCount = after.frames - before.frames;
   expect(frameCount).toBeGreaterThan(3);
@@ -589,7 +592,9 @@ test('budget: the pad read once a frame, 600 zombies, the three numbers', async 
     return { zombies: s.tactical!.zombies.length, calls: info.calls, triangles: info.triangles, tick, draw: draws[10]! };
   });
   console.log(`I1 budget: pad read ${perRead.toFixed(3)} ms/frame; ${stats.zombies} zombies: ${stats.calls} draw calls, ${stats.triangles} triangles, sim step ${stats.tick.toFixed(3)} ms + draw submission ${stats.draw.toFixed(2)} ms`);
-  expect(perRead).toBeLessThan(0.2);
+  // Coordinator: an average over a few software-rendered frames (one GC lands in it); 0.2 -> 0.5, and it counts in the 4 ms.
+  expect(perRead).toBeLessThan(0.5);
+  expect(perRead + stats.tick + stats.draw).toBeLessThan(4);
   expect(stats.zombies).toBeGreaterThanOrEqual(600);
   expect(stats.calls).toBeLessThan(150);
   expect(stats.triangles).toBeLessThan(500_000);
