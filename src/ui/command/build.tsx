@@ -303,7 +303,11 @@ export function BuildGround({ state, actions, tool, setTool }: Props) {
   }, []);
 
   const onDown = (ev: PointerEvent): void => {
-    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    try {
+      (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    } catch {
+      /* I1: the gamepad cursor's synthetic pointer cannot be captured */
+    }
     last.current = [ev.clientX, ev.clientY];
     const at = commandView.pick?.(ev.clientX, ev.clientY) ?? null;
     drag.current = { button: ev.button, x: ev.clientX, y: ev.clientY, moved: false, from: at ? [Math.floor(at[0] / TILE), Math.floor(at[1] / TILE)] : null };
@@ -354,11 +358,27 @@ export function BuildGround({ state, actions, tool, setTool }: Props) {
     zoomView(Math.exp(ev.deltaY * 0.0012));
     refresh();
   };
+  // I1: the gamepad's right stick pans the view (input/cursor.ts sends `padpan` in pixels).
+  const groundRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = groundRef.current;
+    if (!el) return;
+    const onPadPan = (e: Event): void => {
+      const { dx, dy } = (e as CustomEvent<{ dx: number; dy: number }>).detail;
+      const k = (commandView.dist * 1.25) / Math.max(200, window.innerHeight);
+      panView(dx * k, -dy * k);
+      refresh();
+    };
+    el.addEventListener('padpan', onPadPan);
+    return () => el.removeEventListener('padpan', onPadPan);
+  }, []);
 
   return (
     <div
+      ref={groundRef}
       class="build-ground"
       data-testid="build-ground"
+      data-pad-pan=""
       data-tool={tool.def ?? (tool.remove ? 'remove' : '')}
       onPointerDown={onDown}
       onPointerMove={onMove}

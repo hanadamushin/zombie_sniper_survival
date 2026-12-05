@@ -6,8 +6,18 @@ import { AreaLoading, CommandLayer, DefeatOverlay, EndingOverlay, MenuOverlay, T
 import { TitleScreen } from './TitleScreen.tsx';
 import { MpProposal, MpStatus, MultiplayerScreen } from './Multiplayer.tsx';
 import { Services, type UiServices } from './common.tsx';
+import { PadOverlay } from './PadOverlay.tsx';
 
-export function App({ snap, actions, services }: { snap: UiSnapshot; actions: UiActions; services: UiServices }) {
+export function App(props: { snap: UiSnapshot; actions: UiActions; services: UiServices }) {
+  return (
+    <>
+      <Screen {...props} />
+      <PadOverlay />
+    </>
+  );
+}
+
+function Screen({ snap, actions, services }: { snap: UiSnapshot; actions: UiActions; services: UiServices }) {
   const state = snap.state;
   if (!state) {
     if (snap.intro && snap.grid) return <Intro intro={snap.intro} grid={snap.grid} actions={actions} />;

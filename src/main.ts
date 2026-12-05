@@ -468,6 +468,8 @@ let areaFrames = 0;
 /** Main-thread time spent in sim + render submission, and the number of frames — debug / perf checks. */
 let cpuMs = 0;
 let frames = 0;
+/** I1: of which reading the gamepad (input.update). */
+let inputMs = 0;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -482,6 +484,9 @@ function runFrame(now: number): void {
   last = now;
   if (realDt > 0) fps += (1 / realDt - fps) * 0.05;
 
+  const ti = performance.now();
+  input.update(now); // I1: the gamepad, once per frame (its cursor works on the title screen too)
+  inputMs += performance.now() - ti;
   const s = state;
   if (!s) {
     audio.frame(null, realDt);
@@ -579,7 +584,7 @@ interface DebugApi {
   supportAt(x: number, z: number, feetY: number): number;
   setClock(hour: number): void;
   /** Last frame's draw calls / triangles, cumulative main-thread ms and frame count, how long the last world build took, and neighbour parts still to build (07c). */
-  renderInfo(): { calls: number; triangles: number; cpuMs: number; frames: number; buildMs: number; pending: number };
+  renderInfo(): { calls: number; triangles: number; cpuMs: number; frames: number; buildMs: number; pending: number; inputMs: number };
   /** Hold these controls from now on (one-shot fields apply once); null releases them. */
   setInput(input: Partial<InputFrame> | null): void;
   /** Open the firing range (flat map, targets at 100..600 m). `noSway` holds the rifle perfectly still. */
@@ -845,6 +850,6 @@ window.__game = {
     give(res, amount) {
       if (state) state.colony.stock[res] += amount;
     },
-    renderInfo: () => ({ calls: renderer.ctx.renderer.info.render.calls, triangles: renderer.ctx.renderer.info.render.triangles, cpuMs, frames, buildMs: worldBuildMs(), pending: worldPending() }),
+    renderInfo: () => ({ calls: renderer.ctx.renderer.info.render.calls, triangles: renderer.ctx.renderer.info.render.triangles, cpuMs, frames, buildMs: worldBuildMs(), pending: worldPending(), inputMs }),
   },
 };
