@@ -4820,3 +4820,10 @@ Durable Objects の無料プラン（1 日 10 万リクエスト。部屋へ入�
 ### 取りまとめ役: 指揮層を開いたら時間を止める（2026-12-04、発注者の要望）
 - 一人用で、区域（戦術層）から指揮層を開くと時計が止まり（`setSpeed 0`）、指揮層から出ると（メニューを除く）止める前の速さに戻す。指揮層の中で速さを選んだら（`setSpeed`）戻さない。マルチ（`state.mp`）では何もしない（速さは全員の合意なので）
 - 端末ごとの設定 `settings.pauseInCommand`（既定 オン。メニューの設定「指揮層を開いたら時間を止める（一人用）」）。sim は変えていない（`src/main.ts` の `dispatch` の入口 `pauseForCommand` が、`setMode` の後ろに `setSpeed` を積むだけ。セーブの形も変わらない）
+
+### 取りまとめ役: MP4 の e2e「倒れた知らせ」が落ちる件（2026-12-05）
+- I1 のブランチ（`claude/sleepy-goodall-p7sfex`）の PROGRESS「既知の問題」に書かれた件: `e2e/multiplayer-save.spec.ts` の 130 行目で、MutationObserver で集めた `__banners` が 15 秒空のまま落ちる。I1 より前（d723430）でも落ちる
+- **原因はテストの集め方でもアプリでもなく、待ち時間**。仲間の知らせ（`mateDown`）は、倒れた人の「死亡画面」（`BALANCE.player.reviveSeconds` = 4 秒、**sim の時間**）が終わってから `updatePartyDeath`（`src/sim/colony/party.ts`）が出す。4 ページをソフトウェア描画で回すとホストの sim は実時間の約 1/5 でしか進まず（実測: 実時間 5.9 秒で sim は 1 分＝1 秒）、4 秒の死亡画面に 15〜20 秒かかる。診断用に 0.5 秒ごとに各ページを見たところ、知らせはホストと B に **同時に約 19 秒後** に出て、MutationObserver も正しく拾っていた（C のページには出ない。本人の画面は死亡画面）。落ちたときのスナップショットに知らせが写っていたのは、15 秒の待ちが切れた直後に出たため
+- 直し（テストだけ）: `peerFall` の後、ホストの sim で C の `aim.deadT` が立ったのを待ってから、それを 0.05 秒に縮める（死亡画面だけを短くする。倒れる処理・知らせ・「仲間」欄はアプリのまま）。アプリの数値・挙動は変えていない（実機では 4 秒後に出る設計どおり）
+- 確認: `pkill -f "vite preview"` の後 `npx playwright test e2e/multiplayer-save.spec.ts --trace off` を 2 回流して 2 回とも通過（2.4 分・2.2 分）。`npm run check`（1427 件通過）・`npm run build` 通過
+- I1 のブランチを取り込むときは、そちらの「既知の問題」の `multiplayer-save` の行は消してよい

@@ -126,6 +126,16 @@ test('three players save, leave, continue in a new room and come back as themsel
   };
   for (const p of [host, guests[0]!]) await p.evaluate(watch);
   await host.evaluate((id) => window.__game!.dispatch({ type: 'peerFall', amount: 999, pid: id }), cId);
+  // The mate's banner (mateDown) comes when the fallen player's death screen is over: 4 s of sim
+  // time (BALANCE.player.reviveSeconds). With four software-rendered pages the host's sim runs at
+  // about a fifth of real time, so those 4 s took 15-20 s, longer than the poll below. Once the hit
+  // has landed, the death screen is cut short on the host; the fall, the banner and the party list
+  // are still the app's own.
+  await expect.poll(() => host.evaluate((id) => window.__game!.state!.players![String(id)]!.aim.deadT, cId), { timeout: 15_000 }).toBeGreaterThan(0);
+  await host.evaluate((id) => {
+    const a = window.__game!.state!.players![String(id)]!.aim;
+    a.deadT = Math.min(a.deadT, 0.05);
+  }, cId);
   await Promise.all([host, guests[0]!].map(async (p) => {
     await expect.poll(() => p.evaluate(() => (window as unknown as { __banners: string[] }).__banners.join('|')), { timeout: 15_000 }).toContain(names[2]!);
     await expect(p.locator(`[data-testid=hud-player][data-id="${cId}"]`)).toHaveAttribute('data-state', 'down', { timeout: 15_000 });
