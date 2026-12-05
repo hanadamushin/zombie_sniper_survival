@@ -25,6 +25,8 @@ export const INPUT = {
    * scales them down with the magnification, and through the scope they are `scopedFactor` of it.
    */
   pad: {
+    /** The cursor ignores the stick this long (ms) after A goes down: a click, not a drag (input/cursor.ts). */
+    clickStillMs: 250,
     /** Default dead zone (share of the stick's travel); the player can change it (settings). */
     deadzone: 0.15,
     deadzoneMin: 0.05,

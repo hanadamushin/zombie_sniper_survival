@@ -1537,6 +1537,8 @@ export const ja = {
   'bind.removed': '「{action}」の {input} を外しました',
   'bind.cleared': '「{action}」の割り当て {slot} を空にしました',
   'bind.reset': '既定に戻す',
+  'bind.swapAB': 'A と B を入れ替える',
+  'bind.swapABDone': 'A と B を入れ替えました（決定・戻る・調べる・補給など、A と B の付いた操作すべて。もう一度押すと元に戻る）',
   'bind.resetDone': '既定の割り当てに戻しました',
   'bind.missing': '割り当てのない操作があります: {list}。このままでは使えません',
   'bind.saveAnyway': 'このまま保存する',

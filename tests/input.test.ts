@@ -322,3 +322,18 @@ describe('names on the screen', () => {
     expect(t('hud.talk')).toBe('G: 話しかける');
   });
 });
+
+describe('A / B swap (coordinator, after I1)', () => {
+  it('swaps buttons 0 and 1 in every form (plain, RB +, held), leaves the rest, and undoes itself', async () => {
+    const { defaultPadBinds, swapAB } = await import('../src/input/bindings.ts');
+    const d = defaultPadBinds();
+    const s = swapAB(d);
+    expect(s.uiClick[0]).toBe('b1');
+    expect(s.uiBack[0]).toBe('b0');
+    expect(s.interact[0]).toBe(d.interact[0] === 'b0' ? 'b1' : d.interact[0]);
+    expect(s.companionGoto[0]).toBe('m:b1');
+    expect(s.companionWait[0]).toBe('m:b0');
+    expect(s.fire).toEqual(d.fire);
+    expect(swapAB(s)).toEqual(d);
+  });
+});

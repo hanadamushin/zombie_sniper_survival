@@ -371,3 +371,19 @@ export const PAD_SPEEDS = [0, 1, 3, 10] as const;
 
 /** C1: the order each companion key gives. */
 export const COMPANION_KEYS = { companionWait: 'toggleWait', companionGoto: 'goto', companionFire: 'toggleFire' } as const;
+
+/**
+ * Swap the A and B buttons (buttons 0 and 1 of the standard mapping) everywhere in the pad's
+ * bindings — the cursor's "click" / "back" and the field's actions alike, held and RB + forms too.
+ * Pressing it again swaps them back. (Client's request after I1: a one-press A / B switch.)
+ */
+export function swapAB(binds: PadBinds): PadBinds {
+  const flip = (v: string | null): string | null => {
+    if (v === null) return v;
+    const m = /^((?:[mh]:)?)b([01])$/.exec(v);
+    return m ? `${m[1]}b${m[2] === '0' ? 1 : 0}` : v;
+  };
+  const out = {} as PadBinds;
+  for (const k of Object.keys(binds) as PadAction[]) out[k] = [flip(binds[k][0]), flip(binds[k][1])];
+  return out;
+}

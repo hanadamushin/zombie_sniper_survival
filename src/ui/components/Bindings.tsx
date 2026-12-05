@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
-  ACTIONS, assignBinding, defaultKeyBinds, defaultPadBinds, missingRequired,
+  ACTIONS, assignBinding, defaultKeyBinds, defaultPadBinds, missingRequired, swapAB,
   type ActionDef, type Device, type KeyBinds, type PadAction, type PadBinds, type Removed, type Slots,
 } from '../../input/bindings.ts';
 import { abandonCapture, beginCapture, type CaptureRequest } from '../../input/capture.ts';
@@ -207,6 +207,9 @@ export function BindingsPanel() {
       )}
       <div class="row">
         <button data-testid={`bind-reset-${device}`} onClick={reset}>{t('bind.reset')}</button>
+        {device === 'pad' && (
+          <button data-testid="bind-swap-ab" onClick={() => { save('pad', swapAB(settings.padBinds) as Binds); setPending(null); setMessage(t('bind.swapABDone')); }}>{t('bind.swapAB')}</button>
+        )}
       </div>
     </div>
   );

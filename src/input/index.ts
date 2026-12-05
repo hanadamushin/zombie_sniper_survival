@@ -378,7 +378,7 @@ export function createInput(deps: InputDeps): Input {
     switch (action) {
       case 'uiClick': c?.down(); return;
       case 'uiBack':
-        c?.back();
+        if (c?.back()) return; // the drop-down's choices closed
         if (state) toggleMode('menu'); // the same as Esc
         return;
       case 'uiTabPrev': c?.tab(-1); return;

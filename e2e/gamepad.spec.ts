@@ -601,3 +601,59 @@ test('budget: the pad read once a frame, 600 zombies, the three numbers', async 
   expect(stats.tick + stats.draw).toBeLessThan(4);
   expect(errors).toEqual([]);
 });
+
+test('the cursor opens a drop-down (a survivor\'s job) and picks a cell on the strategic map; A / B can be swapped', async ({ page }) => {
+  test.setTimeout(400_000);
+  const errors = trackErrors(page);
+  await installPad(page);
+  await newGameWithMouse(page);
+  await page.evaluate(() => window.__game!.debug.addSurvivors(1, 'idle'));
+  await frames(page, 2);
+  // The command layer, the people tab: the job drop-down of the first survivor.
+  await tap(page, 8);
+  await expect(page.getByTestId('command-panel')).toBeVisible();
+  const id = await page.evaluate(() => window.__game!.state!.colony.survivors[0]!.id);
+  for (let i = 0; i < 12 && !(await page.getByTestId('tab-people').getAttribute('class'))?.includes('active'); i++) await tap(page, 5);
+  await cursorTo(page, `job-${id}`);
+  await tap(page, 0);
+  await expect(page.getByTestId('pad-choices')).toBeVisible();
+  await page.screenshot({ path: 'test-results/i1-choices.png' });
+  await page.getByTestId('pad-choice-farming').evaluate((b) => b.setAttribute('data-testid', 'i1-farming'));
+  await cursorTo(page, 'i1-farming');
+  await tap(page, 0);
+  await expect(page.getByTestId('pad-choices')).toBeHidden();
+  await expect.poll(() => page.evaluate((sid) => window.__game!.state!.colony.survivors.find((s) => s.id === sid)!.job, id)).toBe('farming');
+  // B closes the choices without picking.
+  await cursorTo(page, `job-${id}`);
+  await tap(page, 0);
+  await expect(page.getByTestId('pad-choices')).toBeVisible();
+  await tap(page, 1);
+  await expect(page.getByTestId('pad-choices')).toBeHidden();
+  // The strategic map: A on a cell selects it (the route button appears).
+  await button(page, 8, true);
+  await page.waitForFunction(() => window.__game!.state!.mode === 'world', null, { timeout: 20_000 });
+  await button(page, 8, false);
+  await frames(page, 2);
+  // Move the cursor right of the middle (the home cell is in the middle).
+  await axes(page, { 0: 0.5 });
+  await frames(page, 1);
+  await axes(page, { 0: 0 });
+  await frames(page, 1);
+  await tap(page, 0);
+  await expect(page.getByTestId('travel-go')).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: 'test-results/i1-map-pick.png' });
+  // A / B swapped in one press (the cursor's click is B, talking is B, resupply A); again: back.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('mode-menu')).toBeVisible();
+  await page.getByTestId('menu-tab-settings').click();
+  await page.getByTestId('bind-dev-pad').click();
+  await page.getByTestId('bind-swap-ab').click();
+  await expect(page.getByTestId('bind-pad-uiClick-0')).toHaveText('B');
+  await expect(page.getByTestId('bind-pad-uiBack-0')).toHaveText('A');
+  await expect(page.getByTestId('bind-pad-interact-0')).toHaveText('B');
+  await expect(page.getByTestId('bind-pad-resupply-0')).toHaveText('A');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zss.settings.v1')!).padBinds.uiClick[0])).toBe('b1');
+  await page.getByTestId('bind-swap-ab').click();
+  await expect(page.getByTestId('bind-pad-uiClick-0')).toHaveText('A');
+  expect(errors).toEqual([]);
+});

@@ -3,6 +3,8 @@
 // events a mouse would (so the map's drag and the build tools work), clicks buttons, focuses text
 // fields (typing stays on the keyboard), scrolls panels and pans the maps (`padpan` event).
 
+import { INPUT } from '../data/input.ts';
+
 const CLICKABLE = 'button, a, input, select, textarea, label, summary, [role="button"], [role="tab"], [tabindex]';
 
 export interface PadCursor {
@@ -22,8 +24,8 @@ export interface PadCursor {
   tab(step: 1 | -1): void;
   /** The element under the cursor (null when hidden). */
   target(): Element | null;
-  /** B: leave a text field, then act like Esc. */
-  back(): void;
+  /** B: close the drop-down's choices (true: nothing else to do), or leave a text field (then Esc). */
+  back(): boolean;
   dispose(): void;
 }
 
@@ -50,8 +52,56 @@ export function createPadCursor(): PadCursor {
   let x = window.innerWidth / 2;
   let y = window.innerHeight / 2;
   let visible = false;
-  let pressed: { target: Element; x: number; y: number; moved: boolean } | null = null;
+  let pressed: { target: Element; x: number; y: number; moved: boolean; t: number } | null = null;
   let hovered: Element | null = null;
+
+  // A drop-down (<select>) cannot be opened from script: its choices are shown as a list of buttons
+  // next to the cursor instead; A on one picks it (input + change, as the mouse would), B closes.
+  let choices: HTMLElement | null = null;
+  const closeChoices = (): void => {
+    choices?.remove();
+    choices = null;
+  };
+  const openChoices = (select: HTMLSelectElement): void => {
+    closeChoices();
+    const box = document.createElement('div');
+    box.className = 'pad-choices';
+    box.dataset.testid = 'pad-choices';
+    box.setAttribute('role', 'listbox');
+    for (const opt of [...select.options]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = opt.textContent;
+      b.dataset.testid = `pad-choice-${opt.value}`;
+      b.disabled = opt.disabled;
+      if (opt.value === select.value) b.classList.add('active');
+      b.addEventListener('click', () => {
+        closeChoices();
+        if (select.value === opt.value) return;
+        select.value = opt.value;
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      box.appendChild(b);
+    }
+    document.body.appendChild(box);
+    // Next to the select, kept on the screen; the cursor goes to the current choice.
+    const r = select.getBoundingClientRect();
+    const w = box.offsetWidth, h = box.offsetHeight;
+    const left = Math.max(4, Math.min(window.innerWidth - w - 4, r.left));
+    const top = r.bottom + h + 4 <= window.innerHeight ? r.bottom + 2 : Math.max(4, r.top - h - 2);
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    const cur = box.querySelector<HTMLElement>('.active') ?? box.querySelector<HTMLElement>('button');
+    if (cur) {
+      const c = cur.getBoundingClientRect();
+      x = c.left + Math.min(24, c.width / 2);
+      y = c.top + c.height / 2;
+      place();
+      hover();
+    }
+    choices = box;
+  };
 
   const place = (): void => {
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
@@ -90,6 +140,7 @@ export function createPadCursor(): PadCursor {
       if (on === visible) return;
       visible = on;
       el.hidden = !on;
+      if (!on) closeChoices();
       if (!on && pressed) {
         pointer('pointerup', pressed.target, 0);
         pressed = null;
@@ -98,6 +149,10 @@ export function createPadCursor(): PadCursor {
     },
     move(dx, dy) {
       if (dx === 0 && dy === 0) return;
+      // Playtest (real pad): a thumb still on the stick while pressing A nudged the cursor, so the
+      // press turned into a drag and the map picked nothing. The cursor stays put for a moment after
+      // A goes down; holding A longer still drags (the map pans, the build tools draw).
+      if (pressed && performance.now() - pressed.t < INPUT.pad.clickStillMs) return;
       x = Math.min(window.innerWidth - 2, Math.max(0, x + dx));
       y = Math.min(window.innerHeight - 2, Math.max(0, y + dy));
       place();
@@ -112,7 +167,7 @@ export function createPadCursor(): PadCursor {
     down() {
       const t = at();
       if (!t) return;
-      pressed = { target: t, x, y, moved: false };
+      pressed = { target: t, x, y, moved: false, t: performance.now() };
       pointer('pointerdown', t, 1);
     },
     up() {
@@ -123,7 +178,16 @@ export function createPadCursor(): PadCursor {
       if (p.moved) return;
       const t = at();
       if (!t || !(t === p.target || p.target.contains(t) || t.contains(p.target))) return;
+      // A press anywhere but on the open choices closes them.
+      if (choices && !choices.contains(t)) {
+        closeChoices();
+        return;
+      }
       const field = t.closest('input, textarea, select');
+      if (field instanceof HTMLSelectElement) {
+        if (!field.disabled) openChoices(field);
+        return;
+      }
       if (field instanceof HTMLInputElement && field.type === 'range') return;
       if (field instanceof HTMLElement && !(field instanceof HTMLInputElement && /^(checkbox|radio|button|submit)$/.test(field.type))) {
         field.focus(); // typing is done on the keyboard
@@ -165,10 +229,16 @@ export function createPadCursor(): PadCursor {
       return visible ? at() : null;
     },
     back() {
+      if (choices) {
+        closeChoices();
+        return true;
+      }
       const a = document.activeElement;
       if (a instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur();
+      return false;
     },
     dispose() {
+      closeChoices();
       hovered?.classList.remove('pad-hover');
       el.remove();
     },
