@@ -396,37 +396,43 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       <Compass state={state} />
       {!range && <Objectives state={state} grid={grid} />}
       {scoped && <BreathGauge state={state} />}
-      {reach && !dead && <EarsPrompt />}
-      {act && !reach && (
-        <div class="prompt" data-testid="hud-act" data-kind={act.kind}>
-          <span>{act.kind === 'remains' ? t('mp.remains', { name: state.tactical?.remains?.[act.pick ?? -1]?.name ?? '' }) : act.kind === 'weapon' && pick ? (pickSwap
-            ? t('hud.swapWeapon', { name: tk(`weapon.${pick.item.id}`), old: tk(`weapon.${pickSwap}`) })
-            : t('hud.takeWeapon', { name: tk(`weapon.${pick.item.id}`) })) : t(act.kind === 'talk' ? 'hud.talk' : act.kind === 'read' ? (clue && clueIsRead(state, clue) ? 'hud.readAgain' : 'hud.read') : act.kind === 'boat' ? (dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver') : 'hud.search')}</span>
-        </div>
-      )}
       {clue && clueIsRead(state, clue) && (
         <div class="clue-note panel" data-testid="hud-clue" data-stash={clue.stash}>
           <p class="clue-kind">{t('clue.title', { place: t(`landmark.${clue.variant}` as TextKey) })}</p>
           <p>{t(`clue.${clue.variant}.${clue.stash[0]}` as TextKey)}</p>
         </div>
       )}
-      {stashHere && (
-        <div class="prompt third" data-testid="hud-stash" data-open={stashHere.open ? 1 : 0}>
-          <span>{stashHere.open ? t(stashHere.id === 'okinawa' ? 'hud.stashAmmo' : 'hud.stashMaterials', { n: stashHere.left }) : t('hud.stashLocked')}</span>
-        </div>
-      )}
-      {someone && (
-        <div class={`prompt someone${ears && !reach ? ' second' : ''}`} data-testid="hud-someone" data-dir={someone.dir}>
-          <span class="arrow" style={{ transform: `rotate(${(-someone.turn).toFixed(2)}rad)` }}>▲</span>
-          <span>{t('hud.someone', { dir: t(`compass.${someone.dir}` as TextKey), m: Math.round(someone.dist) })}</span>
-        </div>
-      )}
-      {ears && !reach && !dead && act?.kind !== 'remains' && (
-        <div class="prompt" data-testid="hud-earhint">
-          <span class="arrow" style={{ transform: `rotate(${(-ears.turn).toFixed(2)}rad)` }}>▲</span>
-          <span>{t('hud.earsAt', { m: Math.round(ears.dist) })}</span>
-        </div>
-      )}
+      {/* Playtest: the prompts at the bottom middle (talk / search, ears, someone hiding, a stash) and the
+          tutorial's hint line are one column, so that none of them covers another however long the hint. */}
+      <div class="prompt-stack" data-testid="prompt-stack">
+        {reach && !dead && <EarsPrompt />}
+        {act && !reach && (
+          <div class="prompt" data-testid="hud-act" data-kind={act.kind}>
+            <span>{act.kind === 'remains' ? t('mp.remains', { name: state.tactical?.remains?.[act.pick ?? -1]?.name ?? '' }) : act.kind === 'weapon' && pick ? (pickSwap
+              ? t('hud.swapWeapon', { name: tk(`weapon.${pick.item.id}`), old: tk(`weapon.${pickSwap}`) })
+              : t('hud.takeWeapon', { name: tk(`weapon.${pick.item.id}`) })) : t(act.kind === 'talk' ? 'hud.talk' : act.kind === 'read' ? (clue && clueIsRead(state, clue) ? 'hud.readAgain' : 'hud.read') : act.kind === 'boat' ? (dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver') : 'hud.search')}</span>
+          </div>
+        )}
+        {stashHere && (
+          <div class="prompt" data-testid="hud-stash" data-open={stashHere.open ? 1 : 0}>
+            <span>{stashHere.open ? t(stashHere.id === 'okinawa' ? 'hud.stashAmmo' : 'hud.stashMaterials', { n: stashHere.left }) : t('hud.stashLocked')}</span>
+          </div>
+        )}
+        {someone && (
+          <div class="prompt someone" data-testid="hud-someone" data-dir={someone.dir}>
+            <span class="arrow" style={{ transform: `rotate(${(-someone.turn).toFixed(2)}rad)` }}>▲</span>
+            <span>{t('hud.someone', { dir: t(`compass.${someone.dir}` as TextKey), m: Math.round(someone.dist) })}</span>
+          </div>
+        )}
+        {ears && !reach && !dead && act?.kind !== 'remains' && (
+          <div class="prompt" data-testid="hud-earhint">
+            <span class="arrow" style={{ transform: `rotate(${(-ears.turn).toFixed(2)}rad)` }}>▲</span>
+            <span>{t('hud.earsAt', { m: Math.round(ears.dist) })}</span>
+          </div>
+        )}
+        {!dead && !range && !hireHint && <HintLine state={state} actions={actions} where="tactical" />}
+        {hireHint && <div class="guide" data-testid="hud-hire-hint">{t('hud.hireHint', { n: state.colony.candidates.length })}</div>}
+      </div>
       {(supplyAt || boat || few) && (
         <div class="supply-stack">
           {few && <RaidLeft state={state} few={few} />}
@@ -456,7 +462,6 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           )}
         </div>
       )}
-      {hireHint && <div class="guide" data-testid="hud-hire-hint">{t('hud.hireHint', { n: state.colony.candidates.length })}</div>}
       {seen && (rangefinder ? seen.range !== null : seen.zombie !== null) && (
         <div class="scope-info" data-testid="hud-scope-info" data-range={seen.range !== null ? Math.round(seen.range) : ''}>
           {rangefinder && seen.range !== null && <span>{t('hud.range', { m: Math.round(seen.range) })}</span>}
@@ -494,7 +499,6 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
         {canResupply && <span class="resupply" data-testid="hud-resupply" data-cache={cache && !post ? 'true' : 'false'}>{cache && !post ? t('hud.cache', { n: cache.left }) : t('hud.resupply', { n: Math.floor(supply) })}</span>}
         <span class="mag-size sr-only">{def.magSize}</span>
       </div>
-      {!dead && !range && !hireHint && <HintLine state={state} actions={actions} where="tactical" />}
       {dead && (
         <div class="death" data-testid="hud-death">
           {/* MP2: in a multiplayer game the pack stays and the player comes back after a while. */}
