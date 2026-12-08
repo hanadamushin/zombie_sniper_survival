@@ -34,6 +34,17 @@
 | MP4 | [MP4_multiplayer_save_polish.md](MP4_multiplayer_save_polish.md) | マルチプレイ: セーブ・途中参加・仕上げ | — | 中 |
 | 09b | [09b_fixes_after_balance.md](09b_fixes_after_balance.md) | 09 の積み残し（入口の段差・耳の使い道・e2e の通し） | M7 | 中 |
 | I1 | [I1_gamepad.md](I1_gamepad.md) | コントローラ（Xbox 360 互換）対応と、キーボード・コントローラの割り当て変更 | — | 中 |
+| N1 | [N1_bed_partner.md](N1_bed_partner.md) | ベッドで朝まで眠る（襲来の後・マルチは全員）、主人公のパートナー（名前を決める・チュートリアルを話す） | — | 中 |
+| V1 | [V1_jeep_fuel.md](V1_jeep_fuel.md) | 自衛隊のジープと燃料（車での移動・遠くの生存者はジープで連れ帰って雇う） | — | 大 |
+| V2 | [V2_parked_cars_signals.md](V2_parked_cars_signals.md) | 町に置かれた車（軽トラ・軽自動車・普通車・トラック・バス）と信号（置物） | — | 中 |
+| T1 | [T1_research_double.md](T1_research_double.md) | 研究を約 2 倍に（カテゴリと最終研究はそのまま、途中を足す） | — | 大 |
+| B1 | [B1_prefecture_bosses.md](B1_prefecture_bosses.md) | 都道府県のボス・復興拠点・県の制覇（黄緑）・クリア条件の置き換え、最初の 4 体（熊本・沖縄・香川・福井） | — | 大 |
+| B2 | [B2_bosses_hokkaido_tohoku.md](B2_bosses_hokkaido_tohoku.md) | ボス: 北海道・東北（7 体） | — | 中 |
+| B3 | [B3_bosses_kanto.md](B3_bosses_kanto.md) | ボス: 関東（7 体） | — | 中 |
+| B4 | [B4_bosses_chubu.md](B4_bosses_chubu.md) | ボス: 中部（8 体） | — | 中 |
+| B5 | [B5_bosses_kinki.md](B5_bosses_kinki.md) | ボス: 近畿（7 体） | — | 中 |
+| B6 | [B6_bosses_chugoku_shikoku.md](B6_bosses_chugoku_shikoku.md) | ボス: 中国・四国（8 体） | — | 中 |
+| B7 | [B7_bosses_kyushu.md](B7_bosses_kyushu.md) | ボス: 九州（6 体） | — | 中 |
 | 10 | [10_mobile.md](10_mobile.md) | スマホ対応（任意） | M8 | 小 |
 
 ## 実在の地図（R0〜R8）
