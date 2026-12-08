@@ -15,6 +15,7 @@ import { isFit, statSum } from '../colony/survivors.ts';
 import { isCleared } from './derive.ts';
 import { stashSite, stashSupply } from './stash.ts';
 import { cellDistance } from './grid.ts';
+import { heightAt } from '../tactical/collision.ts';
 import { garrisonOf, isPresent, moveOutpostStock, outpostAt, outpostDefense, tierOf } from './garrison.ts';
 
 // G1: the outposts' numbers and their daily life live in garrison.ts and autonomy.ts.
@@ -136,7 +137,7 @@ export interface PrefabBox {
   z1: number;
   /** Height above the ground and what it looks like. `solid` boxes collide. */
   h: number;
-  look: 'wood' | 'cloth' | 'crate' | 'flag' | 'steel' | 'soil' | 'crop' | 'fire';
+  look: 'wood' | 'cloth' | 'crate' | 'flag' | 'steel' | 'soil' | 'crop' | 'fire' | 'bed';
   solid: boolean;
 }
 export interface Prefab {
@@ -200,6 +201,18 @@ export function prefabRev(o: Pick<Outpost, 'tier' | 'facilities'>): number {
  * the second), a watchtower in the south-east corner, a storehouse and a workshop inside, fields with
  * their rows of crops outside the west and east fences (the site search keeps 14 m around flat and clear).
  */
+/** N1: where the visitors' cot stands, from the middle of the compound (m). */
+const OUTPOST_BED: readonly [number, number] = [-5.4, -2.75];
+
+/** N1: the feet position at the outpost's bed on this map (the player sleeps there), or null. */
+export function outpostBed(map: TacticalMap): [number, number, number] | null {
+  const site = outpostSite(map);
+  if (!site) return null;
+  const x = site[0] + OUTPOST_BED[0];
+  const z = site[1] + OUTPOST_BED[1];
+  return [x, heightAt(map, x, z), z];
+}
+
 export function outpostPrefab(map: TacticalMap, tier: number, facilities: Partial<Record<FacilityId, number>> = {}): Prefab | null {
   const site = outpostSite(map);
   if (!site) return null;
@@ -229,6 +242,9 @@ export function outpostPrefab(map: TacticalMap, tier: number, facilities: Partia
   add(cx - 0.08, cz + 3, cx + 0.08, cz + 3.16, 6, 'wood', false); // flag pole
   add(cx + 0.08, cz + 3.04, cx + 1.5, cz + 3.1, 0.9, 'flag', false); // (drawn at the top of the pole)
   add(cx - 2.7, cz + 4.3, cx - 2.1, cz + 4.9, 0.4, 'fire', false); // G1: the residents' fire
+  // N1: the visitors' cot under the first shelter's awning (the player's bed here; outpostBed).
+  const [bx, bz] = OUTPOST_BED;
+  add(cx + bx - 1, cz + bz - 0.45, cx + bx + 1, cz + bz + 0.45, 0.5, 'bed', false);
   // Storehouses in the south-west, a workshop by the east fence, the watchtower in the south-east corner.
   for (let i = 0; i < count('store'); i++) add(cx - 8.2, cz + 0.6 + i * 3.8, cx - 4.6, cz + 3.8 + i * 3.8, 2.4, 'wood');
   if (count('workshop') > 0) add(cx + 5.4, cz - 2.6, cx + 8.4, cz + 0.8, 2.3, 'steel');

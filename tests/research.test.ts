@@ -340,7 +340,7 @@ describe('unlocks', () => {
     const map = areaOf(state)!.map;
     const at = (def: string): string | null => placementError(state, map, def, BUILD.start.hq[0] - 8, BUILD.start.hq[1] - 8, 0);
     expect(state.flags.unlockAll).toBeUndefined();
-    expect(BUILDING_LIST.filter((b) => isUnlocked(b.id, state) && !b.fixed).map((b) => b.id).sort()).toEqual(['gateWood', 'palisade', 'tent']);
+    expect(BUILDING_LIST.filter((b) => isUnlocked(b.id, state) && !b.fixed).map((b) => b.id).sort()).toEqual(['bed', 'gateWood', 'palisade', 'tent']);
     expect(at('palisade')).toBeNull();
     expect(at('earthwork')).toBe('locked');
     expect(at('steelWall')).toBe('locked');

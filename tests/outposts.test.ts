@@ -396,7 +396,7 @@ describe('G1: outposts that run themselves', () => {
     r.run(DT);
     const back = deserialize(serialize(state));
     expect(back.version).toBe(STATE_VERSION);
-    expect(STATE_VERSION).toBe(12);
+    expect(STATE_VERSION).toBeGreaterThanOrEqual(12); // N1 raised it to 13
     expect(back.world.outposts[0]).toEqual(JSON.parse(JSON.stringify(o)));
     expect(back.colony.survivors.find((s) => s.id === moving.id)!.location).toEqual(moving.location);
     expect(back.colony.survivors.find((s) => s.id === o.garrison[1])!.role).toBe(state.colony.survivors.find((s) => s.id === o.garrison[1])!.role);

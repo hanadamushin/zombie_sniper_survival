@@ -398,10 +398,10 @@ test('colony: meet someone, hire, assign jobs, days pass — food and materials 
   await page.getByTestId('tab-hire').click();
   await page.getByTestId('candidate-row').first().getByRole('button').click();
   await page.getByTestId('tab-people').click();
-  await expect(page.getByTestId('survivor-row')).toHaveCount(1);
-  const first = await page.evaluate(() => window.__game!.state!.colony.survivors[0]!.id);
+  await expect(page.getByTestId('survivor-row')).toHaveCount(2); // N1: the partner and the one just hired
+  const first = await page.evaluate(() => window.__game!.state!.colony.survivors.find((x) => !x.partner)!.id);
   await page.getByTestId(`job-${first}`).selectOption('farming');
-  await page.waitForFunction(() => window.__game!.state!.colony.survivors[0]!.job === 'farming');
+  await page.waitForFunction(() => window.__game!.state!.colony.survivors.find((x) => !x.partner)!.job === 'farming');
 
   // More hands, then two days go by.
   const before = await page.evaluate(() => {
@@ -418,7 +418,7 @@ test('colony: meet someone, hire, assign jobs, days pass — food and materials 
     for (let i = 0; i < 2 * 1440 * 4; i++) g.sim.tick(s, 0.25, { ...g.debug.noInput });
     return { survivors: s.colony.survivors.length };
   });
-  expect(before.survivors).toBe(5);
+  expect(before.survivors).toBe(6); // N1: with the partner
   const after = await page.evaluate(() => {
     const c = window.__game!.state!.colony;
     const sum = (f: (d: (typeof c.ledger)[number]) => number): number => c.ledger.reduce((s, d) => s + f(d), 0);
@@ -516,6 +516,8 @@ test('colony: dying alone is defeat', async ({ page }) => {
   await page.waitForFunction(() => window.__game?.map != null, null, { timeout: 60_000 });
   await page.evaluate(() => {
     const s = window.__game!.state!;
+    // N1: the partner is there from the start (with her the player comes back): alone means without her.
+    s.colony.survivors = s.colony.survivors.filter((x) => !x.partner);
     s.player.hp = 0;
     s.player.aim.deadT = 0.2;
   });

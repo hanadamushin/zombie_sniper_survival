@@ -308,6 +308,15 @@ export function createStructureRenderer(): SubRenderer {
         if (wear >= 2) box(cx - bw / 4, y, cz + bd / 2, 0.3, H - 1.4, 0.14, 0x2a2622);
         return;
       }
+      case 'bed': {
+        // N1: a cot along the facing, a blanket and a pillow (matches the collider in sim/build/structures.ts).
+        const hx = fx ? 1 : 0.45, hz = fx ? 0.45 : 1;
+        for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) box(cx + u * (hx - 0.08), y, cz + v * (hz - 0.08), 0.1, 0.3, 0.1, L.dark);
+        box(cx, y + 0.3, cz, hx * 2, 0.1, hz * 2, L.body, 0, 0, 0, shade);
+        box(cx - fx * 0.25, y + 0.4, cz - fz * 0.25, hx * 2 - (fx ? 0.5 : 0), 0.08, hz * 2 - (fz ? 0.5 : 0), R.look.cloth.body);
+        box(cx + fx * 0.7, y + 0.4, cz + fz * 0.7, fx ? 0.4 : 0.7, 0.12, fz ? 0.4 : 0.7, R.look.cloth.light);
+        return;
+      }
       case 'radio': {
         box(cx, y, cz, 2.2, 2.2, 2.2, L.dark);
         box(cx, y + 2.2, cz, 0.35, H - 2.2, 0.35, L.body);
@@ -440,7 +449,12 @@ export function createStructureRenderer(): SubRenderer {
           const y = heightAt(here, cx, cz);
           const hex = b.look === 'cloth' ? R.look.cloth.body : b.look === 'crate' ? R.crate : b.look === 'flag' ? R.flag : b.look === 'steel' ? R.look.steel.body
             : b.look === 'soil' ? R.look.soil.body : b.look === 'crop' ? R.look.soil.light : b.look === 'fire' ? R.fire : R.look.wood.body;
-          if (b.look === 'flag') box(cx, y0 + 5, cz, b.x1 - b.x0, b.h, b.z1 - b.z0, hex);
+          if (b.look === 'bed') {
+            // N1: the visitors' cot: frame, blanket, pillow.
+            box(cx, y, cz, b.x1 - b.x0, b.h * 0.8, b.z1 - b.z0, R.look.wood.dark);
+            box(cx - 0.2, y + b.h * 0.8, cz, b.x1 - b.x0 - 0.5, 0.08, b.z1 - b.z0, R.look.cloth.body);
+            box(cx + (b.x1 - b.x0) / 2 - 0.3, y + b.h * 0.8, cz, 0.4, 0.12, (b.z1 - b.z0) * 0.8, R.look.cloth.light);
+          } else if (b.look === 'flag') box(cx, y0 + 5, cz, b.x1 - b.x0, b.h, b.z1 - b.z0, hex);
           else box(cx, y, cz, b.x1 - b.x0, b.h, b.z1 - b.z0, hex);
           if (b.look === 'cloth') box(cx, y + b.h, cz, (b.x1 - b.x0) * 0.5, 0.5, b.z1 - b.z0 + 0.2, R.look.cloth.dark);
           // G1: a hut's roof, a lookout's platform.

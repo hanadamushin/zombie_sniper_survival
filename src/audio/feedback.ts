@@ -90,4 +90,8 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   companionOrdered: { sound: 'UI のクリック', notice: 'トースト「仲間: 待て」など・画面端の仲間一覧の指示' },
   proposalMade: { sound: '2 音の呼び鈴', notice: '画面上部の提案の帯（同意 O・反対 N、全員の返事）・ログのトースト「○○が△△への移動を提案した」' },
   proposalEnded: { sound: '出発は上がる 2 音、取りやめは低い音', notice: '提案の帯が消える・ログのトースト（出発／○○が反対した／取り下げた）' },
+  sleepStarted: { notice: '画面が暗転し「眠っている…」と時計が進む（N1）。マルチでは全員の画面' },
+  sleepEnded: { notice: '「◯日目 5:00」と出て明るくなる。襲来で起きたときは「襲来だ！起きろ」とトースト（危険）' },
+  sleepVote: { notice: 'ベッドの案内の下に「○○ が眠っています（2/3）」（マルチ）' },
+  partnerTalk: { notice: '名前を決める入力欄（はじめの一度）' },
 };

@@ -190,7 +190,7 @@ test('a whole round on the pad: title, walk, look, scope, shoot, talk, hire, spe
   // The hints name the pad's controls (the device used last).
   const hint = page.getByTestId('hint-line');
   await expect(hint).toHaveAttribute('data-hint', 'move');
-  await expect(hint).toContainText('左スティックで歩く');
+  await expect(hint).toContainText(/左スティックで歩/); // N1: the partner's line ("左スティックで歩いて来て")
   await page.screenshot({ path: 'test-results/i1-hint-pad.png' });
 
   // Walk with the left stick.
@@ -274,7 +274,7 @@ test('a whole round on the pad: title, walk, look, scope, shoot, talk, hire, spe
   const hireBtn = page.getByTestId('candidate-row').first().getByRole('button').first();
   await hireBtn.evaluate((b) => b.setAttribute('data-testid', 'i1-hire'));
   await click(page, 'i1-hire');
-  await page.waitForFunction(() => window.__game!.state!.colony.survivors.length === 1, null, { timeout: 20_000 });
+  await page.waitForFunction(() => window.__game!.state!.colony.survivors.filter((x) => !x.partner).length === 1, null, { timeout: 20_000 });
 
   // The d-pad: pause / x1 / x3 / x10.
   const speed = () => page.evaluate(() => window.__game!.state!.time.speed);

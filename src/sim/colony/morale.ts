@@ -23,6 +23,7 @@ import { isAlive, isHome, returnHidden } from './survivors.ts';
 import { leavePack } from './pack.ts';
 import { companionsHome } from './companions.ts';
 import { COMPANION } from '../../data/companions.ts';
+import { REST } from '../../data/rest.ts';
 
 const M = COLONY.morale;
 const H = COLONY.health;
@@ -30,7 +31,9 @@ const H = COLONY.health;
 const clampMorale = (v: number): number => Math.min(100, Math.max(0, v));
 
 export function changeMorale(s: Survivor, delta: number): void {
-  s.morale = clampMorale(s.morale + delta);
+  // N1: the partner takes losses lightly (traits.ts moraleLossMul).
+  const mul = delta < 0 ? (traitOf(s.trait).moraleLossMul ?? 1) : 1;
+  s.morale = clampMorale(s.morale + delta * mul);
 }
 
 /** A survivor dies: off the roll, onto the memorial, and the others take it hard (that day only). */
@@ -44,8 +47,8 @@ export function killSurvivor(c: ColonyCtx, s: Survivor, cause: string): void {
   colony.memorial.push({ name: s.name, day: c.day, cause });
   c.state.flags.lostTotal = Number(c.state.flags.lostTotal ?? 0) + 1; // the memorial is capped; the ending wants the full count
   if (colony.memorial.length > 50) colony.memorial.shift();
-  for (const o of colony.survivors) changeMorale(o, M.death);
-  logEntry(c, 'death', 'log.died', { name: s.name, cause });
+  for (const o of colony.survivors) changeMorale(o, M.death + (s.partner ? REST.partner.deathMorale : 0));
+  logEntry(c, 'death', s.partner ? 'log.partnerDied' : 'log.died', { name: s.name, cause });
   c.emit({ type: 'survivorDied', id: s.id, cause });
 }
 
@@ -64,6 +67,8 @@ export function dailyMorale(c: ColonyCtx): void {
   const hungerMul = getMod(c.state, 'morale.hungry', 1); // rationing (C1) softens it
   const moraleMax = getMod(c.state, 'morale.max', 100); // discipline (C4b) caps it
   const noStarve = hasFlag(c.state, 'noStarve');
+  // N1: someone who lifts everyone (the partner) at home.
+  const lift = colony.survivors.filter(isHome).reduce((sum, x) => sum + (traitOf(x.trait).moraleForOthers ?? 0), 0);
   for (const s of [...colony.survivors]) {
     if (isHome(s)) {
       const meals = s.meals;
@@ -78,7 +83,7 @@ export function dailyMorale(c: ColonyCtx): void {
         changeMorale(s, M.homeless);
         homeless++;
       }
-      changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + comforts);
+      changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + comforts + lift - (traitOf(s.trait).moraleForOthers ?? 0));
     } else if (s.location.kind === 'party') {
       // C1: out with the player: their meals count as at home (packed food), no bed, the strain of it.
       if (s.missed === 0) changeMorale(s, M.fed);

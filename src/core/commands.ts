@@ -87,6 +87,9 @@ export type Command = { pid?: number } & (
   // --- multiplayer (MP3) ---
   /** Agree to (yes) or refuse (no) the open proposal `id` to move the party; the proposer's no withdraws it. */
   | { type: 'mpVote'; id: number; yes: boolean }
+  // --- N1 ---
+  /** Give a survivor a name (the partner: from the talk at the start, or later from the list of people). */
+  | { type: 'renameSurvivor'; survivor: EntityId; name: string }
 );
 
 export type CommandType = Command['type'];

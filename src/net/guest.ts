@@ -338,6 +338,9 @@ export class GuestSession {
     if (s.research) m.research = s.research;
     if (s.world) m.world = p.cells ? s.world : { ...s.world, cells: m.world.cells };
     if (s.mp) m.mp = s.mp; // MP3: speeds, proposals, who is here
+    // N1: the night in bed (absent: everyone is awake).
+    if (s.sleep) m.sleep = s.sleep;
+    else delete m.sleep;
     if (s.flags) {
       const seen = Object.entries(m.flags).filter(([k]) => k.startsWith('seen.'));
       m.flags = { ...s.flags };

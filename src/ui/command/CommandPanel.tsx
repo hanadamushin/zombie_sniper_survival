@@ -31,6 +31,8 @@ import { OutpostsTab, outpostScreenRequested } from './outposts.tsx';
 import { isPresent } from '../../sim/world/garrison.ts';
 import { Delta, HintLine, Objectives, WarningList, readPref, writePref } from '../components/common.tsx';
 import { warnings } from '../warnings.ts';
+import { usePartnerConfirm } from './confirm.tsx';
+import { REST } from '../../data/rest.ts';
 
 interface Props {
   state: GameState;
@@ -50,7 +52,34 @@ function Stats({ s }: { s: Survivor }) {
   return <span class="stats" title={t('cmd.statsHelp')}>{t('cmd.stats', { ath: s.ath, kno: s.kno, spd: s.spd, sta: s.sta })}</span>;
 }
 function Trait({ s }: { s: Survivor }) {
-  return <span class="trait" title={tk(`trait.${s.trait}.desc`)}>{tk(`trait.${s.trait}`)}</span>;
+  return <span class={`trait${s.partner ? ' partner' : ''}`} title={tk(`trait.${s.trait}.desc`)}>{tk(`trait.${s.trait}`)}</span>;
+}
+
+/** N1: change a survivor's name (the partner's above all) — a field in place of the button. */
+function Rename({ s, actions }: { s: Survivor; actions: UiActions }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (draft === null) {
+    return <button class="chip" data-testid={`rename-${s.id}`} onClick={() => setDraft(s.name)}>{t('cmd.rename')}</button>;
+  }
+  const save = (): void => {
+    const v = draft.trim();
+    if (v) actions.dispatch({ type: 'renameSurvivor', survivor: s.id, name: v });
+    setDraft(null);
+  };
+  return (
+    <form
+      class="rename-form"
+      data-testid={`rename-form-${s.id}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <input type="text" data-testid={`rename-input-${s.id}`} maxLength={REST.partner.nameMax} value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+      <button type="submit" class="chip" data-testid={`rename-save-${s.id}`} disabled={!draft.trim()}>{t('cmd.renameSave')}</button>
+      <button type="button" class="chip" onClick={() => setDraft(null)}>{t('cmd.renameCancel')}</button>
+    </form>
+  );
 }
 
 interface RowProps {
@@ -69,9 +98,9 @@ class SurvivorRow extends Component<RowProps> {
   override render({ s, state, status, actions }: RowProps) {
     const rec = recommendedJob(state, s);
     return (
-      <div class="row-card" data-testid="survivor-row" data-id={s.id} data-status={s.status} data-job={s.job}>
+      <div class="row-card" data-testid="survivor-row" data-id={s.id} data-status={s.status} data-job={s.job} data-partner={s.partner ? 'true' : undefined}>
         <div class="who">
-          <b>{s.name}</b> <Trait s={s} />
+          <b data-testid="survivor-name">{s.name}</b> <Trait s={s} />
         </div>
         <Stats s={s} />
         <div class="jobsel">
@@ -101,11 +130,25 @@ class SurvivorRow extends Component<RowProps> {
         </div>
         <div class="act">
           <PartyControls s={s} state={state} actions={actions} />
+          {s.partner && <Rename s={s} actions={actions} />}
           <button class="chip" disabled={s.location.kind !== 'home'} onClick={() => actions.dispatch({ type: 'dismiss', survivor: s.id })}>{t('cmd.dismiss')}</button>
         </div>
       </div>
     );
   }
+}
+
+/** C1: take a survivor along (N1: the partner only after a yes). */
+function JoinButton({ s, why, actions }: { s: Survivor; why: string | null; actions: UiActions }) {
+  const [ask, confirmBox] = usePartnerConfirm();
+  return (
+    <>
+      <button class="chip" data-testid={`party-${s.id}`} disabled={why !== null} title={why ? t(`reject.${why}` as TextKey) : t('cmd.partyHint')} onClick={() => ask('party', [s], () => actions.dispatch({ type: 'companion', survivor: s.id, on: true }))}>
+        {t('cmd.join')}
+      </button>
+      {confirmBox}
+    </>
+  );
 }
 
 /** C1: take a survivor along (or bring them back), and what they carry while out. */
@@ -115,11 +158,7 @@ function PartyControls({ s, state, actions }: { s: Survivor; state: GameState; a
     const why = cannotJoin(state, s);
     // Only worth a button for those who could go (others would only clutter the row).
     if (why === 'outNow' || why === 'already') return null;
-    return (
-      <button class="chip" data-testid={`party-${s.id}`} disabled={why !== null} title={why ? t(`reject.${why}` as TextKey) : t('cmd.partyHint')} onClick={() => actions.dispatch({ type: 'companion', survivor: s.id, on: true })}>
-        {t('cmd.join')}
-      </button>
-    );
+    return <JoinButton s={s} why={why} actions={actions} />;
   }
   const cp = s.party!;
   const rack = state.colony.rack ?? [];
@@ -206,7 +245,7 @@ function People({ state, actions }: Props) {
       </div>
       {shown.map((s) => {
         const status = statusText(state, s);
-        return <SurvivorRow key={s.id} s={s} state={state} status={status} actions={actions} sig={`${s.job}|${Math.round(s.morale)}|${Math.round(s.hp / 5)}|${s.status}|${s.location.kind}|${status}|${state.research.done.length}|${s.kno}|${partySig}|${s.party ? `${s.party.gun?.id ?? s.party.issued}:${Math.floor(roundsHeld(s))}` : ''}`} />;
+        return <SurvivorRow key={s.id} s={s} state={state} status={status} actions={actions} sig={`${s.name}|${s.job}|${Math.round(s.morale)}|${Math.round(s.hp / 5)}|${s.status}|${s.location.kind}|${status}|${state.research.done.length}|${s.kno}|${partySig}|${s.party ? `${s.party.gun?.id ?? s.party.issued}:${Math.floor(roundsHeld(s))}` : ''}`} />;
       })}
       {state.colony.memorial.length > 0 && (
         <p class="empty" title={state.colony.memorial.map((m) => `${m.name}（${m.day}日目・${tk(`cause.${m.cause}`)}）`).join('\n')}>
@@ -373,10 +412,15 @@ function Expeditions({ state, actions, grid }: Props) {
   const chanceOf = (p: ExpeditionPurpose): number => chosen && members.length > 0
     ? members.reduce((sum, id) => sum + returnChance(fit.find((s) => s.id === id)!, w, members.length, dangerNow(chosen.cell), expeditionBonus(state), p), 0) / members.length
     : 0;
+  // N1: sending the partner out asks first.
+  const [ask, confirmBox] = usePartnerConfirm();
   const send = (): void => {
     if (!chosen) return;
-    actions.dispatch({ type: 'sendExpedition', members, target: chosen.cell, weapon: w.id, purpose });
-    setPicked([]);
+    const cell = chosen.cell;
+    ask('expedition', members.map((id) => fit.find((s) => s.id === id)), () => {
+      actions.dispatch({ type: 'sendExpedition', members, target: cell, weapon: w.id, purpose });
+      setPicked([]);
+    });
   };
   // E1: both purposes side by side — the odds, the kills to expect and the rounds taken.
   const compare = chosen && members.length > 0 ? EXPEDITION_PURPOSES.map((p) => {
@@ -481,6 +525,7 @@ function Expeditions({ state, actions, grid }: Props) {
               </table>
             </div>
           )}
+          {confirmBox}
           <button class="primary" data-testid="exp-send" disabled={!sizeOk || !chosen || !enoughAmmo || !sweepOk} onClick={send}>{t('cmd.exp.send')}</button>
         </>
       )}

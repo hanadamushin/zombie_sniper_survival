@@ -5,6 +5,7 @@
 // with the reason). Reads GameState, sends commands.
 
 import { useState } from 'preact/hooks';
+import { usePartnerConfirm } from './confirm.tsx';
 import type { GameState, Outpost, StaticGrid } from '../../core/types.ts';
 import { BUILD } from '../../data/buildings.ts';
 import { FACILITIES, FACILITY_IDS, OUTPOST, OUTPOST_RES, OUTPOST_ROLES, type OutpostRole } from '../../data/outposts.ts';
@@ -105,6 +106,8 @@ export function OutpostScreen({ state, actions, grid, o }: Props & { o: Outpost 
   const name = grid ? cellName(grid, o.cell) : String(o.cell);
   const others = state.world.outposts.filter((x) => x !== o);
   const free = state.colony.survivors.filter(isFit);
+  // N1: moving the partner to an outpost asks first.
+  const [ask, confirmBox] = usePartnerConfirm();
   const nextTier = o.tier < 3 ? (O.tiers as readonly (typeof O.tiers)[number][])[o.tier]! : null;
   const upReason = upgradeError(state, o);
   const reach = Math.max(1, watchRange(o));
@@ -207,7 +210,7 @@ export function OutpostScreen({ state, actions, grid, o }: Props & { o: Outpost 
                 value=""
                 onChange={(e) => {
                   const v = (e.target as HTMLSelectElement).value;
-                  if (v) actions.dispatch({ type: 'assignGarrison', survivor: s.id, outpost: v === 'home' ? null : Number(v) });
+                  if (v) ask(v === 'home' ? 'party' : 'outpost', v === 'home' ? [] : [s], () => actions.dispatch({ type: 'assignGarrison', survivor: s.id, outpost: v === 'home' ? null : Number(v) }));
                 }}
               >
                 <option value="">{t('outpost.moveTo')}</option>
@@ -225,13 +228,14 @@ export function OutpostScreen({ state, actions, grid, o }: Props & { o: Outpost 
           title={t('outpost.sendHelp')}
           onChange={(e) => {
             const id = Number((e.target as HTMLSelectElement).value);
-            if (id) actions.dispatch({ type: 'assignGarrison', survivor: id, outpost: o.id });
+            if (id) ask('outpost', [free.find((x) => x.id === id)], () => actions.dispatch({ type: 'assignGarrison', survivor: id, outpost: o.id }));
           }}
         >
           <option value="">{t('outpost.sendHere')}</option>
           {free.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}
+      {confirmBox}
       <p class="help">{t('outpost.sendHelp')}</p>
 
       {nextTier && (

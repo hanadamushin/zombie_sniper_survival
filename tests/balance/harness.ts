@@ -11,6 +11,7 @@ import { ammoCap, outpostCap, storeCap } from '../../src/sim/world/garrison.ts';
 import { parseGrid, type GridFile } from '../../src/sim/world/grid.ts';
 import { decodeScenario, initWorld, type ScenarioData } from '../../src/sim/world/scenario.ts';
 import { beginAt, findStartCandidates, type StartCandidate } from '../../src/sim/world/start.ts';
+import { addPartner } from '../../src/sim/colony/partner.ts';
 import { attach, BRANCH_A, seatPlayers, SKILLS, type Game, type Policy } from './bot.ts';
 
 const DATA = new URL('../../public/data/', import.meta.url);
@@ -101,6 +102,7 @@ export function newGame(policy: Policy, o: NewGame): Game {
   const { state, grid, candidates } = startCandidates(o.seed, o.difficulty);
   const cell = o.cell ?? candidates[Math.min(o.start ?? 0, candidates.length - 1)]!.cell;
   beginAt(state, grid, cell);
+  addPartner(state); // N1: as a new game in the browser
   state.mode = 'command';
   if (policy.players && policy.players > 1) seatPlayers(state, policy.players); // MP4
   return attach(state, grid, policy);

@@ -33,6 +33,7 @@ import { advanceTime, timeCommands } from './time.ts';
 import { worldSystem } from './world/index.ts';
 import { asPlayer, memberName, playerById } from './tactical/party.ts';
 import { withActor } from './colony/stock.ts';
+import { sleepStep } from './colony/rest.ts';
 
 /**
  * MP3: commands about the whole party, run with the host's own body in `state.player` (the journey
@@ -146,13 +147,25 @@ export function createSim(options: SimOptions = {}): Sim {
     },
 
     tick(state, dt, input, peers) {
-      const ctx = makeCtx(dt, input, peers);
+      // N1: asleep, the player's controls do nothing.
+      const ctx = makeCtx(dt, state.sleep ? NO_INPUT : input, peers);
       applyQueued(state, ctx); // 1
       const b = advanceTime(state, ctx); // 2
       for (const s of systems) s.step?.(state, ctx); // 3, 4
       if (b.minute) for (const s of systems) s.minute?.(state, ctx); // 5
       if (b.hour) for (const s of systems) s.hour?.(state, ctx); // 6
       if (b.day) for (const s of systems) s.day?.(state, ctx); // 7
+      // N1: a night in bed runs faster — more game minutes this step, through the same hooks (a raid
+      // that begins wakes the sleepers and is fought for real: no `skipping` flag).
+      if (state.sleep) {
+        const sleepCtx = makeCtx(BALANCE.time.realSecondsPerGameMinute, NO_INPUT);
+        sleepStep(state, sleepCtx, () => {
+          const s = advanceTime(state, sleepCtx);
+          if (s.minute) for (const sys of systems) sys.minute?.(state, sleepCtx);
+          if (s.hour) for (const sys of systems) sys.hour?.(state, sleepCtx);
+          if (s.day) for (const sys of systems) sys.day?.(state, sleepCtx);
+        });
+      }
       // Time skip (05: the three days after the player's death). flags.skipMinutes game minutes
       // pass at once: the clock and the minute / hour / day hooks run, the per-step hooks do not.
       let skip = Number(state.flags.skipMinutes ?? 0);

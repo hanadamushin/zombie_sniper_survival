@@ -129,6 +129,15 @@ export type GameEvent = { pid?: number } & (
   | { type: 'proposalMade'; id: number; kind: 'travel' | 'boat'; by: number; to: CellId }
   /** The proposal is over: everyone agreed (the party sets out), someone refused, the proposer withdrew it, or it no longer applies. */
   | { type: 'proposalEnded'; id: number; outcome: 'agreed' | 'refused' | 'withdrawn' | 'void'; by: number | null }
+  // --- beds and the partner (N1) ---
+  /** Everyone is asleep: the night runs fast until `until` (absolute game minute). */
+  | { type: 'sleepStarted'; until: number; at: 'home' | EntityId }
+  /** Awake again: in the morning, or woken by an attack (`raid` / `horde` at the base, `outpost` at an outpost) or by leaving. */
+  | { type: 'sleepEnded'; reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved'; day: number; minute: number; hours: number }
+  /** MP: a player lay down (`on`) or got up again; `n` of `of` present are in bed. */
+  | { type: 'sleepVote'; by: number; on: boolean; n: number; of: number }
+  /** The player spoke to the partner (E): the UI asks for her name (`naming`) or shows what she says. */
+  | { type: 'partnerTalk'; id: EntityId; naming: boolean }
 );
 
 /**

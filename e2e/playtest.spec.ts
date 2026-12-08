@@ -289,7 +289,7 @@ for (const seed of [3, 12, 24]) {
     await expect(page.getByTestId('command-panel')).toBeVisible();
     await page.getByTestId('tab-hire').click();
     await page.getByTestId('candidate-row').first().getByRole('button').click();
-    await page.waitForFunction(() => window.__game!.state!.colony.survivors.length === 1);
+    await page.waitForFunction(() => window.__game!.state!.colony.survivors.filter((x) => !x.partner).length === 1);
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('hud-hire-hint')).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -370,6 +370,7 @@ test('game over hands the cursor back: the pointer lock is released and clicks d
   // Die with nobody in the colony: defeat.
   await page.evaluate(() => {
     const s = window.__game!.state!;
+    s.colony.survivors = s.colony.survivors.filter((x) => !x.partner); // N1: without the partner (with her the player comes back)
     s.player.hp = 0;
     s.player.aim.deadT = 0.2;
   });

@@ -143,3 +143,8 @@
 - 画面の文言のキー名は `{@action}` の置き換え（`src/input/labels.ts`・`t()`）で、**最後に使った機器**（`input/device.ts` の `padView.device`: `'kbm' | 'pad'`）に合わせて出る。タッチを足すなら `Device` に `'touch'` を足し、`labels.ts` の `actionText` で「画面のボタン名」（例「撃つボタン」）を返し、`ja.ts` に `key@touch` の言い換えを足す（今は `@pad` だけ）。`REQUIRED`・設定の表はタッチには要らない（タッチの配置は固定でよい）
 - コントローラのカーソル（`src/input/cursor.ts`）は、指揮層・地図・メニューにマウスと同じポインタイベントを送っている。タッチはブラウザが本物のポインタイベントを出すので不要だが、**地図の移動の `padpan` イベント**（`MapCanvas`・`BuildGround` が受ける）は 2 本指のパンにも使える
 - 設定の「操作の割り当て」の表（`ui/components/Bindings.tsx`）は幅 360px で収まることを確かめた（e2e `gamepad.spec.ts`）。タッチの端末では表ごと隠してよい（物のキーボードとコントローラがつながったときだけ出す）
+
+## N1 からの注意（ベッドと主人公のパートナー、2026-12-08）
+- **相棒の名前の入力欄**（`src/ui/components/Rest.tsx` の `PartnerDialog`）は戦術層の上に出るダイアログで、開いている間は `src/input/modal.ts` の `setModal` で操作を止めている（ポインタロックを放し、コントローラはカーソルになる）。タッチの操作ボタンも `modalOpen()` の間は効かないようにする。ソフトウェアキーボードで欄が隠れないよう、ダイアログは画面の上寄せに（幅 360px では収まることを e2e `bed_partner.spec.ts` で確かめた）
+- ベッドと相棒は E（`interact`）で使う。タッチの「調べる」ボタンを押せばそのまま効く（眠れない理由はトーストに出る）
+- 眠っている間の暗転（`.sleep-overlay`）は `pointer-events: none`。タッチの層も眠っている間はボタンを隠すと分かりやすい

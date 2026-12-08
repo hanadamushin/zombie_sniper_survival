@@ -17,6 +17,7 @@ import { getMod, hasFlag, techAvailable, techDone } from '../research/modifiers.
 import { heightAt } from '../tactical/collision.ts';
 import { ARCH } from '../../data/architecture.ts';
 import { buildingDef, makePlacement, rotFacing } from '../../gen/buildings/index.ts';
+import type { BuildingPlacement } from '../../gen/buildings/types.ts';
 import { BASE_BLUEPRINT, BASE_INSET } from '../../gen/buildings/defs/base/hall.ts';
 
 export const TILE = TACTICAL.tile;
@@ -165,7 +166,7 @@ export function overlayOf(state: GameState, walk: Uint8Array | null): Overlay {
       if (def.kind === 'bridge' && !alarm) return;
       ov.sidx[t] = index + 1;
       if (def.kind === 'moat' || def.kind === 'bridge' || def.kind === 'tower') ov.zblock[t] = 1;
-      if (def.kind !== 'gate') ov.sblock[t] = 1;
+      if (def.kind !== 'gate' && !(def.sleep && !BASE_BLUEPRINT[def.id])) ov.sblock[t] = 1; // N1: people walk round a cot
     });
   });
   // Second pass: how walls, gates and towers join up.
@@ -235,6 +236,24 @@ export function towerLadderDir(rot: number): [number, number] {
   return ([[0, 1], [-1, 0], [0, -1], [1, 0]] as const)[rot & 3] as unknown as [number, number];
 }
 
+/**
+ * 07d: the placement of an enterable base building (BASE_BLUEPRINT), as syncMap puts it on the map;
+ * null for anything else. N1: also for a guest's map, which does not take the base's buildings in.
+ */
+export function basePlacement(map: TacticalMap, st: Structure): BuildingPlacement | null {
+  const def = defOf(st);
+  const bp = BASE_BLUEPRINT[def.id];
+  if (!bp) return null;
+  const [w, d] = footprint(def, st.rot);
+  const x0 = st.tx * TILE, z0 = st.ty * TILE;
+  const base = heightAt(map, x0 + (w * TILE) / 2, z0 + (d * TILE) / 2);
+  const [dx, dz] = towerLadderDir(st.rot);
+  const bdef = buildingDef(bp);
+  const p = makePlacement(bp, (st.id * 2654435761) >>> 0, rotFacing(dx, dz), bdef.size.w[0], bdef.size.d[0], x0 + BASE_INSET, z0 + BASE_INSET, base);
+  p.structure = st.id;
+  return p;
+}
+
 function addSolids(_state: GameState, ov: Overlay, map: TacticalMap, st: Structure, solids: Solid[], ladders: Ladder[]): void {
   const def = defOf(st);
   const [w, d] = footprint(def, st.rot);
@@ -278,13 +297,17 @@ function addSolids(_state: GameState, ov: Overlay, map: TacticalMap, st: Structu
       if (bp) {
         // 07d: an enterable building — the map keeps its placement and an envelope box, the
         // collision functions look inside it (gen/buildings). Its door faces the structure's rot.
-        const [dx, dz] = towerLadderDir(st.rot);
-        const bdef = buildingDef(bp);
-        const p = makePlacement(bp, (st.id * 2654435761) >>> 0, rotFacing(dx, dz), bdef.size.w[0], bdef.size.d[0], x0 + BASE_INSET, z0 + BASE_INSET, base);
-        p.structure = st.id;
+        const p = basePlacement(map, st)!;
         const enter = map.placements.length;
         map.placements.push(p);
         solids.push({ x0: p.x0, z0: p.z0, x1: p.x1, z1: p.z1, y0: base - ARCH.foundation, y1: base + p.height, kind: 'building', ref: -1, enter });
+        return;
+      }
+      if (def.sleep) {
+        // N1: a cot (2 x 0.9 m) in the middle of its tile, along the structure's facing; the rest is open.
+        const [dx] = towerLadderDir(st.rot);
+        const hx = dx ? 1 : 0.45, hz = dx ? 0.45 : 1;
+        box(cx - hx, cz - hz, cx + hx, cz + hz, base - 2, base + 0.45);
         return;
       }
       box(x0 + inset, z0 + inset, x1 - inset, z1 - inset, base - 2, base + def.height);

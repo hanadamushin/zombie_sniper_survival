@@ -1188,3 +1188,38 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 }
 .pad-choices button { text-align: left; padding: 6px 10px; font-size: var(--fs-s, 13px); }
 .pad-choices button.active { outline: 1px solid var(--accent, #d9a441); }
+
+/* N1: the night in bed — the screen goes dark while it runs fast, the day and clock in the middle. */
+.sleep-overlay {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(6, 7, 10, 0.94); pointer-events: none;
+  animation: fade-in 0.9s ease-out;
+}
+.sleep-overlay[data-asleep='false'] { animation: sleep-wake 2.6s ease-in forwards; }
+@keyframes sleep-wake { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+.sleep-card { text-align: center; padding: 0 16px; }
+.sleep-title { margin: 0 0 6px; color: var(--paper-dim); letter-spacing: 0.3em; font-size: var(--fs-s); }
+.sleep-clock { margin: 0; font-family: var(--font-num); font-size: clamp(22px, 6vw, 36px); letter-spacing: 0.08em; color: var(--paper); }
+.sleep-woken { margin: 8px 0 0; color: var(--blood-2); font-weight: 600; letter-spacing: 0.1em; }
+/* N1: the players already in bed (multiplayer). */
+.prompt.bed-wait span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.prompt.bed-wait small { color: var(--paper-dim); font-size: var(--fs-xs); }
+.hint-line .tag.speaker { color: #e7b7a6; letter-spacing: 0.04em; font-size: var(--fs-s); padding-top: 0; }
+.hint-line[data-speaker]:not([data-speaker='']) { border-left-color: #c98f7b; }
+/* N1: the partner's name (opened by talking to her). */
+.partner-dialog-wrap { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 8, 6, 0.45); pointer-events: auto; z-index: 5; }
+.partner-dialog { width: min(420px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; padding: 14px; box-sizing: border-box; }
+.partner-dialog .stamp { margin: 0; }
+.partner-line { margin: 0; line-height: 1.55; }
+.partner-name { display: flex; align-items: center; gap: 8px; }
+.partner-name span { flex: 0 0 auto; color: var(--paper-dim); font-size: var(--fs-s); }
+.partner-name input { flex: 1 1 auto; min-width: 0; font-size: var(--fs-m); padding: 4px 6px; }
+.partner-pick-label { margin: 0; color: var(--paper-dim); font-size: var(--fs-xs); }
+.partner-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.partner-picks .chip.on { border-color: var(--khaki); color: var(--paper); }
+.partner-actions { display: flex; justify-content: flex-end; }
+.partner-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; padding: 6px 8px; border: 1px solid var(--blood-2); border-radius: var(--r2); background: rgba(60, 20, 12, 0.5); font-size: var(--fs-s); }
+.partner-confirm span { flex: 1 1 180px; }
+.rename-form { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.rename-form input { width: 9em; max-width: 100%; }
+.trait.partner { color: #e7b7a6; border-color: #c98f7b; }

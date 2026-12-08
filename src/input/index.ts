@@ -20,6 +20,7 @@ import { chosenSpeed } from '../sim/time.ts';
 import { capturing, finishCapture } from './capture.ts';
 import { createPadCursor, stepRange, type PadCursor } from './cursor.ts';
 import { padView, updatePadView } from './device.ts';
+import { modalOpen, onModal } from './modal.ts';
 import { axisValue, PadCapture, padActive, padLook, PadRouter, parsePadInput, shapeStick, type PadSnapshot } from './pad.ts';
 import './labels.ts'; // installs the key names into the texts (t())
 
@@ -90,7 +91,8 @@ export function createInput(deps: InputDeps): Input {
 
   const locked = (): boolean => document.pointerLockElement === canvas;
   /** A full-screen result is up (defeat, or the ending not yet dismissed): the game is not being played. */
-  const overlayUp = (s: GameState): boolean => s.flags.defeat === true || (s.research.victory != null && s.flags.endingSeen !== true);
+  // N1: a dialog over the view (naming the partner) counts as well.
+  const overlayUp = (s: GameState): boolean => s.flags.defeat === true || (s.research.victory != null && s.flags.endingSeen !== true) || modalOpen();
   /** Playing in the tactical view: controls are live and the pointer may be locked. */
   const tactical = (): boolean => {
     const s = getState();
@@ -331,6 +333,11 @@ export function createInput(deps: InputDeps): Input {
     if (locked()) document.exitPointerLock();
   };
   const offDefeat = events.on('defeat', releaseAll);
+  // N1: a dialog opened over the view lets the cursor go; closing it takes it back.
+  const offModal = onModal((open) => {
+    if (open) releaseAll();
+    else if (tactical() && padView.device === 'kbm') requestLock();
+  });
   const offVictory = events.on('victory', releaseAll);
 
   // --- I1: gamepad ------------------------------------------------------------------------------
@@ -551,6 +558,7 @@ export function createInput(deps: InputDeps): Input {
     dispose() {
       offMode();
       offDefeat();
+      offModal();
       offVictory();
       offShot();
       offHurt();

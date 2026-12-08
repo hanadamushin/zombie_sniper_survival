@@ -5,11 +5,13 @@
 // `markSeen`), so a loaded game does not repeat them.
 
 import type { Command } from '../core/commands.ts';
-import type { GameState, StaticGrid } from '../core/types.ts';
+import type { GameState, StaticGrid, Survivor } from '../core/types.ts';
 import { RESEARCH } from '../data/techs.ts';
 import { ZOMBIES } from '../data/zombies.ts';
 import { isUnlocked } from '../sim/build/structures.ts';
 import { playerAtHome } from '../sim/colony/morale.ts';
+import { partnerOf } from '../sim/colony/partner.ts';
+import { bedHours, sleepBlocked } from '../sim/colony/rest.ts';
 import { mapOf } from '../sim/tactical/area.ts';
 import { cluesRead } from '../sim/world/stash.ts';
 import { sightBlocked } from '../sim/tactical/collision.ts';
@@ -20,7 +22,7 @@ import { t, type TextKey } from './i18n/ja.ts';
 
 export type StepId = 'move' | 'scope' | 'shoot' | 'ears' | 'meet' | 'hire' | 'job' | 'fence' | 'research' | 'map' | 'expedition' | 'outpost';
 /** Hints that are not part of the sequence: shown once, when the situation comes up. */
-export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party' | 'outpostHere';
+export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party' | 'outpostHere' | 'bed';
 
 export interface Hint {
   id: StepId | TipId;
@@ -29,6 +31,10 @@ export interface Hint {
   text: string;
   /** Where the hint makes sense: the tactical view, the command layer, or both. */
   where: 'tactical' | 'command' | 'any';
+  /** N1: said by the partner (her name); the text is then her line. */
+  speaker?: string;
+  /** N1: her short line for the speech bubble over her head. */
+  short?: string;
 }
 
 const STEPS: readonly StepId[] = ['move', 'scope', 'shoot', 'ears', 'meet', 'hire', 'job', 'fence', 'research', 'map', 'expedition', 'outpost'];
@@ -37,7 +43,18 @@ const STEPS: readonly StepId[] = ['move', 'scope', 'shoot', 'ears', 'meet', 'hir
 const pendingMarks = new Set<string>();
 const seen = (s: GameState, id: string): boolean => s.flags[`seen.tut.${id}`] === true || pendingMarks.has(id);
 const hasStructure = (s: GameState, pred: (def: string) => boolean): boolean => s.build.structures.some((b) => pred(b.def));
-const people = (s: GameState): number => s.colony.survivors.length + s.colony.memorial.length;
+// N1: the partner is there from the start: the steps about meeting and hiring people are about the others.
+const people = (s: GameState): number => s.colony.survivors.filter((x) => !x.partner).length + s.colony.memorial.length;
+
+/** N1: the lines the partner says instead of the hint (ui/i18n/ja.ts `tut.p.<id>`, short `tut.ps.<id>`). */
+const PARTNER_LINES: ReadonlySet<string> = new Set(['move', 'scope', 'shoot', 'ears', 'meet', 'hire', 'job', 'fence', 'bed', 'night', 'hq']);
+/** N1: the partner, when she is where she can talk to the player (at the base or out with them). */
+export function partnerVoice(s: GameState): Survivor | null {
+  const mate = partnerOf(s);
+  if (!mate || mate.status === 'dead') return null;
+  const k = mate.location.kind;
+  return k === 'home' || k === 'party' ? mate : null;
+}
 
 /** Is the step done — by the game's own record, or because the player dismissed it. */
 export function stepDone(s: GameState, id: StepId): boolean {
@@ -106,7 +123,7 @@ function compassName(deg: number): string {
 }
 
 function stepHint(s: GameState, id: StepId): Hint | null {
-  const at = (where: Hint['where'], key: TextKey, params?: Record<string, string | number>): Hint => ({ id, tip: false, text: t(key, params), where });
+  const at = (where: Hint['where'], key: TextKey, params?: Record<string, string | number>): Hint => voiced(s, { id, tip: false, text: t(key, params), where }, key, params);
   switch (id) {
     case 'move': return at('tactical', 'tut.move');
     case 'scope': return at('tactical', 'tut.scope');
@@ -128,7 +145,7 @@ function stepHint(s: GameState, id: StepId): Hint | null {
 
 /** One-off tips: the situation that calls for them. */
 function tipFor(s: GameState): Hint | null {
-  const tip = (id: TipId, key: TextKey, where: Hint['where'] = 'any'): Hint => ({ id, tip: true, text: t(key), where });
+  const tip = (id: TipId, key: TextKey, where: Hint['where'] = 'any'): Hint => voiced(s, { id, tip: true, text: t(key), where }, key);
   const ammo = s.player.inv.ammo ?? 0;
   // O1: the first clue of a hidden stash says how to get there.
   if (!seen(s, 'okinawa') && cluesRead(s, 'okinawa') > 0) return tip('okinawa', 'tut.tip.okinawa');
@@ -143,9 +160,37 @@ function tipFor(s: GameState): Hint | null {
   if (!seen(s, 'hq') && s.build.raid) return tip('hq', 'tut.tip.hq');
   if (!seen(s, 'tower') && (isUnlocked('tower', s) || hasStructure(s, (d) => d === 'tower')) && people(s) > 0) return tip('tower', 'tut.tip.tower');
   if (!seen(s, 'moat') && isUnlocked('moat', s)) return tip('moat', 'tut.tip.moat');
+  // N1: the night's attack is over (or will not come): the bed.
+  if (!seen(s, 'bed') && playerAtHome(s) && !s.sleep && bedHours(s.time.minute) && sleepBlocked(s, 'home') === null && s.tactical) return tip('bed', 'tut.tip.bed', 'tactical');
   const hour = s.time.minute / 60;
   if (!seen(s, 'night') && hour >= 17.5 && hour < 20 && playerAtHome(s) && stepDone(s, 'hire')) return tip('night', 'tut.tip.night');
   return null;
+}
+
+/**
+ * N1: the partner says it, in her own words, when she is about: her name, her line, and a short form
+ * for the bubble over her head. The line's key is `tut.p.` + the hint's key without `tut.` / `tut.tip.`
+ * (`tut.p.moveCall` while she still waits for her name).
+ */
+function voiced(s: GameState, hint: Hint, key: TextKey, params?: Record<string, string | number>): Hint {
+  const mate = partnerVoice(s);
+  if (!mate || !PARTNER_LINES.has(hint.id)) return hint;
+  let base = key.replace(/^tut\.(tip\.)?/, '');
+  if (base === 'move' && s.flags.partnerNamed !== true) base = 'moveCall';
+  const line = `tut.p.${base}` as TextKey;
+  const short = `tut.ps.${base}` as TextKey;
+  return { ...hint, speaker: mate.name, text: t(line, params), short: t(short, params) };
+}
+
+/**
+ * N1: what the bubble over the partner's head says now (null: nothing). Before she has a name she
+ * calls the player over; after, the short form of the hint she is giving.
+ */
+export function partnerBubble(s: GameState): string | null {
+  const mate = partnerVoice(s);
+  if (!mate || s.sleep) return null;
+  if (s.flags.partnerNamed !== true) return t('partner.call');
+  return currentHint(s)?.short ?? null;
 }
 
 /**

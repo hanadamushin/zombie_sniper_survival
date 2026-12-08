@@ -46,9 +46,9 @@ export function HintLine({ state, actions, where }: { state: GameState; actions:
   const hint: Hint | null = currentHint(state);
   if (!hint || (hint.where !== 'any' && hint.where !== where)) return null;
   return (
-    <div class="hint-line" data-testid="hint-line" data-hint={hint.id} data-tip={hint.tip}>
-      <span class="tag">{hint.tip ? '!' : t('tut.label')}</span>
-      <p>{hint.text}</p>
+    <div class="hint-line" data-testid="hint-line" data-hint={hint.id} data-tip={hint.tip} data-speaker={hint.speaker ?? ''}>
+      {hint.speaker ? <span class="tag speaker" data-testid="hint-speaker">{hint.speaker}</span> : <span class="tag">{hint.tip ? '!' : t('tut.label')}</span>}
+      <p>{hint.speaker ? `「${hint.text}」` : hint.text}</p>
       <button class="chip" title={t('tut.dismiss')} aria-label={t('tut.dismiss')} onClick={() => dismissHint(hint.id, actions.dispatch)}>×</button>
     </div>
   );

@@ -470,6 +470,8 @@ export const RENDER = {
     shakeDecay: 14,
   },
   /** MP1: other players' bodies (render/tactical/peers.ts): standing height (m), colours by player id, name tags (screen-size sprites). */
+  /** N1: the partner's speech bubble (render/tactical/bubble.ts): text size, size on screen, height above her feet. */
+  bubble: { fontPx: 30, scale: 0.05, lift: 2.35, fill: '#2a241a', paper: 'rgba(243, 236, 214, 0.94)', edge: '#c98f7b' },
   peers: {
     height: 1.75,
     colors: [0x3d6fb0, 0xc08a2e, 0x4f9a54, 0xa8464f],

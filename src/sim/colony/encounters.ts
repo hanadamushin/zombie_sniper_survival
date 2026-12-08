@@ -12,6 +12,8 @@ import { playerAtHome } from './morale.ts';
 import { ctxNow, itemsParam, logEntry, moveEars, moveStock, withActor, type ColonyCtx } from './stock.ts';
 import { proposeBoat } from '../world/proposals.ts';
 import { addCandidates, hideoutGroup } from './survivors.ts';
+import { bedInReach, useBed } from './rest.ts';
+import { partnerInReach } from './partner.ts';
 import { applyKeys, mapOf } from '../tactical/area.ts';
 import { heightAt, isWalkable } from '../tactical/collision.ts';
 import { dropItem, foundWeapon, freshItem, pickupInReach, takePickup, weaponAtSpot } from '../tactical/loadout.ts';
@@ -40,7 +42,8 @@ function firstContact(state: GameState): void {
   if (!map || t.cell !== state.world.homeCell || state.flags.firstContact) return;
   state.flags.firstContact = true;
   // Only a colony that has nobody and knows nobody needs the help (old saves included).
-  if (state.colony.survivors.length > 0 || state.colony.candidates.length > 0) return;
+  // N1: the partner does not count (she is there from the start).
+  if (state.colony.survivors.some((s) => !s.partner) || state.colony.candidates.length > 0) return;
   const rng = stream(state, 'colony.hideout');
   const home = map.spawn.home;
   const inRing = (x: number, z: number): boolean => {
@@ -92,7 +95,8 @@ export function ensureHideouts(state: GameState): void {
 
 export interface Interaction {
   /** O1: `read` a clue at a landmark, `boat` across to Hashima and back. W1: `weapon` pick up a weapon from the ground. */
-  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon' | 'remains';
+  /** N1: `bed` sleep until the morning, `partner` talk to the partner (and name her). */
+  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon' | 'remains' | 'bed' | 'partner';
   /** Search point id; -1 when talking to someone camping in the open. */
   spot: number;
   dist: number;
@@ -133,6 +137,12 @@ export function interactionAt(state: GameState): Interaction | null {
   // MP2: a fallen player's pack goes before everything else at the same distance.
   const pack = remainsInReach(state);
   if (pack && (!best || pack.dist <= (best as Interaction).dist + 0.5)) best = { kind: 'remains', spot: -1, dist: pack.dist, pick: pack.index };
+  // N1: the partner waiting for her name goes before a shelf at the same distance.
+  const mate = partnerInReach(state);
+  if (mate && (!best || mate.dist <= (best as Interaction).dist + 0.5)) best = { kind: 'partner', spot: -1, dist: mate.dist };
+  // N1: a bed, when nothing nearer (the headquarters' bedroom has nothing else to do in it).
+  const bed = bedInReach(state);
+  if (bed && (!best || bed.dist < (best as Interaction).dist)) best = { kind: 'bed', spot: -1, dist: bed.dist };
   // O1: a clue board, or the boat at a landing, when nothing nearer.
   const found = best as Interaction | null;
   if (!found) {
@@ -181,6 +191,17 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
   }
   if (at.kind === 'remains') {
     lootRemains(c, at.pick!);
+    return;
+  }
+  if (at.kind === 'bed') {
+    const bed = bedInReach(state);
+    const why = bed ? useBed(state, c, bed) : 'bedNone';
+    if (why) c.emit({ type: 'commandRejected', command: 'interact', reason: why });
+    return;
+  }
+  if (at.kind === 'partner') {
+    const mate = partnerInReach(state);
+    if (mate) c.emit({ type: 'partnerTalk', id: mate.s.id, naming: state.flags.partnerNamed !== true });
     return;
   }
   if (at.kind === 'weapon') {
@@ -286,7 +307,7 @@ export function updateEncounters(state: GameState, ctx: SimContext): void {
 
 /** E pressed by state.player this step (MP2: also run as each other player, whose view the host does not know). */
 export function interactStep(state: GameState, ctx: SimContext): void {
-  if (!state.tactical || state.flags.range) return;
+  if (!state.tactical || state.flags.range || state.sleep) return;
   // MP3: what a player finds or meets is signed with their name in the colony's log.
   if (ctx.input.interact && state.player.aim.deadT <= 0) withActor(state.mp ? state.player.name : undefined, () => interact(ctxNow(state, ctx.grid, ctx.emit), ctx.grid));
 }

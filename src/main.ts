@@ -35,6 +35,7 @@ import { pinCellOnMap } from './ui/world/WorldMap.tsx';
 import type { PinKind } from './net/protocol.ts';
 import { initWorld } from './sim/world/scenario.ts';
 import { beginAt, findStartCandidates } from './sim/world/start.ts';
+import { addPartner } from './sim/colony/partner.ts';
 import { cluesOf, stashSite, type ClueBoard, type StashSite } from './sim/world/stash.ts';
 import { outpostSite } from './sim/world/outposts.ts';
 import { commandView } from './core/view.ts';
@@ -46,6 +47,9 @@ import { createAudio } from './audio/index.ts';
 import { onSettings, settings } from './settings.ts';
 import { createNet } from './net/index.ts';
 import { createPeerRenderer } from './render/tactical/peers.ts';
+import { createBubbleRenderer } from './render/tactical/bubble.ts';
+import { bedSpots } from './sim/colony/rest.ts';
+import { partnerBubble } from './ui/guide.ts';
 import { companionFigures } from './render/tactical/companions.ts';
 import { COMPANION } from './data/companions.ts';
 import { companionPoses, companionsOf } from './sim/tactical/companions.ts';
@@ -215,6 +219,7 @@ function chooseStart(cell: CellId): void {
   const next = pending;
   pending = null;
   beginAt(next, grid, cell);
+  addPartner(next); // N1: the partner is at the base from the start (a new game only)
   ui.setIntro(null);
   start(next);
 }
@@ -387,6 +392,8 @@ const net = createNet({
 renderer.register(createPeerRenderer((dt) => net.bodies(dt)));
 // C1: the companions: the same figures (no packs: those are drawn above), with their own colours and tags.
 renderer.register(createPeerRenderer(() => companionFigures(state), { id: 'companions', max: COMPANION.max, remains: false }));
+// N1: the partner's short line over her head (none when the hints are off).
+renderer.register(createBubbleRenderer((s) => (settings.hints ? partnerBubble(s) : null)));
 // MP2: the party's pins on the ground ("name: kind" above a column of light).
 renderer.register(createPinRenderer(() => net.pins().map((p) => ({ kind: p.kind as GroundPin['kind'], cell: p.cell, pos: p.pos, label: t('pin.label', { name: p.name, kind: t(`pin.${p.kind}` as TextKey) }) }))));
 
@@ -593,6 +600,8 @@ interface DebugApi {
   openYard(big?: boolean | 3 | 4, region?: string): void;
   /** 07d: the enterable buildings of the current map: placement, world rooms and nav links (generated on demand). */
   enterables(): { i: number; def: string; x0: number; z0: number; x1: number; z1: number; base: number; rot: number }[];
+  /** N1: the beds of the area the player is in (where one stands to use each). */
+  beds(): { pos: [number, number, number]; at: 'home' | number }[];
   enterable(i: number): ReturnType<typeof detailOf> | null;
   /** 07d: buildings drawn at each stage (far, mid, near) on all maps, those waiting, and the slowest stage change so far (ms). */
   enterableStages(reset?: boolean): { far: number; mid: number; near: number; pending: number; maxMs: number };
@@ -742,6 +751,9 @@ window.__game = {
     },
     openYard(big = false, region = 'hokkaido') {
       openRange(big === 4 ? 4 : big === 3 ? 3 : big ? 2 : true, Math.max(0, landmarkYardOf(region)));
+    },
+    beds() {
+      return state ? bedSpots(state).map((b) => ({ pos: b.pos, at: b.at })) : [];
     },
     enterables() {
       const map = state ? mapOf(state) : null;

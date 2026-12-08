@@ -34,6 +34,8 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
   'companionShot', 'companionHurt', 'companionChanged',
   // MP3: proposals to move the party
   'proposalMade', 'proposalEnded',
+  // N1: the night in bed (everyone sleeps together)
+  'sleepStarted', 'sleepEnded', 'sleepVote',
 ]);
 
 /**
@@ -410,7 +412,7 @@ export class HostSession {
       this.metaSoon = Math.min(this.metaSoon, now + NET.metaAfterCommandMs);
     }
     // MP3: a proposal, a vote or a speed choice reaches everyone at once (whoever made it).
-    const ms = state.mp ? JSON.stringify(state.mp) : '';
+    const ms = (state.mp ? JSON.stringify(state.mp) : '') + (state.sleep ? `|sleep:${state.sleep.until}` : ''); // N1: and the night in bed
     if (ms !== this.mpSig) {
       this.mpSig = ms;
       this.metaSoon = Math.min(this.metaSoon, now + NET.metaAfterCommandMs);

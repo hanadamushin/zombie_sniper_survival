@@ -420,3 +420,7 @@ export function createDefaultSaveStore(): SaveStore {
 export function createMpSaveStore(): SaveStore {
   return typeof indexedDB !== 'undefined' ? new IndexedDbSaveStore(MP_DB_NAME) : new MemorySaveStore();
 }
+
+// 12 -> 13 (N1): beds and the partner. A game under way does not get a partner out of nowhere, and
+// nobody is asleep: nothing to convert (`Survivor.partner`, `GameState.sleep`, `MpState.beds` are optional).
+MIGRATIONS[12] = (old) => ({ ...old });

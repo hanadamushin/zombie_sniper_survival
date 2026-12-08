@@ -132,12 +132,13 @@ test('first steps: the hints lead from walking to the first fence', async ({ pag
   await expect(hint(page)).toHaveAttribute('data-hint', 'hire');
   await page.getByTestId('tab-hire').click();
   await page.getByTestId('candidate-row').first().getByRole('button').click();
-  await page.waitForFunction(() => window.__game!.state!.colony.survivors.length === 1);
+  // N1: the partner is there from the start; the hired one is the other survivor.
+  await page.waitForFunction(() => window.__game!.state!.colony.survivors.filter((x) => !x.partner).length === 1);
   await page.getByTestId('tab-people').click();
   await expect(hint(page)).toHaveAttribute('data-hint', 'job');
-  await expect(page.getByTestId('survivor-row').locator('.rec')).toContainText('★');
+  await expect(page.locator('[data-testid="survivor-row"]:not([data-partner])').locator('.rec')).toContainText('★');
   await expect(page.getByTestId('job-summary')).toContainText('待機');
-  const id = await page.evaluate(() => window.__game!.state!.colony.survivors[0]!.id);
+  const id = await page.evaluate(() => window.__game!.state!.colony.survivors.find((x) => !x.partner)!.id);
   await page.getByTestId(`job-${id}`).selectOption('construction');
 
   // 7. The first fence: the palette brings the base into view; a drag lays a run of blueprints.
@@ -178,6 +179,7 @@ test('defeat: the game can be picked up from the last autosave', async ({ page }
   const before = await page.evaluate(() => window.__game!.state!.time.day * 1440 + window.__game!.state!.time.minute);
   await page.evaluate(() => {
     const s = window.__game!.state!;
+    s.colony.survivors = s.colony.survivors.filter((x) => !x.partner); // N1: without the partner (with her the player comes back)
     s.player.hp = 0;
     s.player.aim.deadT = 0.2;
   });

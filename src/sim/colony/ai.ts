@@ -6,7 +6,8 @@
 import type { GameState, Structure, Survivor, TacticalState } from '../../core/types.ts';
 import { footprint } from '../../data/buildings.ts';
 import { guardPosts, type GuardPost } from '../build/defense.ts';
-import { centreOf, defOf, hqOf, isBuilt, overlayOf, type Overlay } from '../build/structures.ts';
+import { centreOf, defOf, hqOf, isBuilt, overlayOf, towerLadderDir, type Overlay } from '../build/structures.ts';
+import { REST } from '../../data/rest.ts';
 import { COLONY } from '../../data/colony.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { detailOf, type RoomUse } from '../../gen/buildings/index.ts';
@@ -268,6 +269,17 @@ export function setAlarm(state: GameState, on: boolean): void {
   else delete state.flags.colonyAlarm;
 }
 
+/** N1: where the partner waits to be named: outside the headquarters' door (the player starts there). */
+export function partnerWaitSpot(state: GameState, hq: readonly [number, number]): [number, number] {
+  const st = hqOf(state);
+  if (!st) return [hq[0] + 3, hq[1] + 3];
+  const [dx, dz] = towerLadderDir(st.rot);
+  const [w, d] = footprint(defOf(st), st.rot);
+  const out = (dx ? (w * 4) / 2 : (d * 4) / 2) + REST.partner.waitOut;
+  // A step to the side of the doorway, so that she does not stand in it.
+  return [hq[0] + dx * out + (dz ? 1.6 : 0), hq[1] + dz * out + (dx ? 1.6 : 0)];
+}
+
 /** Move the survivors at home towards where their schedule wants them. Call every fixed step. */
 export function updateSurvivorMotion(state: GameState, dt: number): void {
   const area = areaOf(state);
@@ -286,18 +298,22 @@ export function updateSurvivorMotion(state: GameState, dt: number): void {
     if (!isHome(s)) continue;
     // Alarm (06 raises it during a horde): guards to their posts, everyone else into the headquarters.
     const alarm = state.flags.colonyAlarm === true && s.status === 'ok';
+    // N1: the partner waits in front of the headquarters, waving, until the player has talked to her.
+    const waiting = s.partner === true && state.flags.partnerNamed !== true && !alarm && s.status === 'ok';
     const activity = alarm ? (s.job === 'defense' ? 'work' : 'free') : activityAt(s, minute);
     const guard = s.job === 'defense' ? guards++ : 0;
     const hq = sitesOf(state, map).hq;
     const sites = sitesOf(state, map);
-    const goal: [number, number] = alarm && s.job !== 'defense'
+    const goal: [number, number] = waiting ? partnerWaitSpot(state, hq)
+      : alarm && s.job !== 'defense'
       ? (sites.hqSt && indoorSpot(map, sites.hqSt, ['command', 'bedroom', 'storage'], s.id)) || [hq[0] + (hash(s.id, 31) - 0.5) * 6, hq[1] + (hash(s.id, 32) - 0.5) * 6]
       : placeFor(state, map, s, i, activity, minute, guard);
-    const target = alarm && s.job !== 'defense' ? null : placeTarget;
+    const target = waiting || (alarm && s.job !== 'defense') ? null : placeTarget;
+    const doing = waiting ? 'wave' : activity;
     if (fresh) {
       // The player has just arrived (or loaded): everyone is already where they should be.
       s.pos = [goal[0], goal[1]];
-      s.task = { kind: activity, target, t: 0 };
+      s.task = { kind: doing, target, t: 0 };
       continue;
     }
     if (!s.task) {
@@ -306,7 +322,7 @@ export function updateSurvivorMotion(state: GameState, dt: number): void {
     }
     const dx = goal[0] - s.pos[0], dz = goal[1] - s.pos[1];
     if (dx * dx + dz * dz < 0.36) {
-      if (s.task.kind !== activity || s.task.target !== target) s.task = { kind: activity, target, t: 0 };
+      if (s.task.kind !== doing || s.task.target !== target) s.task = { kind: doing, target, t: 0 };
       else s.task.t += dt;
       walks.delete(s.id);
       continue;

@@ -7,6 +7,7 @@ import { TitleScreen } from './TitleScreen.tsx';
 import { MpProposal, MpStatus, MultiplayerScreen } from './Multiplayer.tsx';
 import { Services, type UiServices } from './common.tsx';
 import { PadOverlay } from './PadOverlay.tsx';
+import { PartnerDialog, SleepOverlay } from './Rest.tsx';
 
 export function App(props: { snap: UiSnapshot; actions: UiActions; services: UiServices }) {
   return (
@@ -32,7 +33,9 @@ function Screen({ snap, actions, services }: { snap: UiSnapshot; actions: UiActi
         {state.mode === 'tactical' && <TacticalLayer {...props} />}
         {state.mode === 'command' && <CommandLayer {...props} />}
         {state.mode === 'world' && <WorldLayer {...props} pins={snap.net?.pins} />}
+        <SleepOverlay state={state} />
         <Hud state={state} fps={snap.fps} drawCalls={snap.drawCalls} actions={actions} />
+        {state.mode === 'tactical' && <PartnerDialog state={state} dispatch={actions.dispatch} />}
         {state.mode === 'menu' && <MenuOverlay {...props} />}
         {state.flags.defeat && state.mode !== 'menu' && <DefeatOverlay {...props} />}
         {state.research.victory && !state.flags.endingSeen && !state.flags.defeat && state.mode !== 'menu' && <EndingOverlay {...props} />}

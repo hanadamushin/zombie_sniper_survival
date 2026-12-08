@@ -14,7 +14,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 12;
+export const STATE_VERSION = 13;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -66,6 +66,21 @@ export interface GameState {
    * it with the slow state). Absent in single-player.
    */
   mp?: MpState;
+  /**
+   * N1: the player (MP: everyone) is asleep in a bed until the morning. The night is run faster, not
+   * skipped (sim/colony/rest.ts). Absent while awake.
+   */
+  sleep?: SleepState;
+}
+
+/** N1: a night in bed. */
+export interface SleepState {
+  /** Absolute game minutes: when sleep began, and the morning it ends (REST.bed.wakeMinute). */
+  from: number;
+  until: number;
+  /** Where: the base (`home`) or an outpost (its id). */
+  at: 'home' | EntityId;
+  cell: CellId;
 }
 
 /** MP3: the party's shared decisions in a multiplayer game (docs/04_architecture.md §11 MP3). */
@@ -86,6 +101,8 @@ export interface MpState {
    * takes their body back (sim/tactical/peers.ts `mpPeer`). Absent in a game that was never saved.
    */
   resting?: PlayerState[];
+  /** N1: room ids of the players who have lain down to sleep (all present: the night passes). */
+  beds?: number[];
 }
 
 /**
@@ -583,6 +600,9 @@ export interface Survivor {
   // --- added by G1 (save version 12) ---
   /** What a resident of an outpost does there (location.kind === 'outpost'); their job at the base stays in `job`. */
   role?: OutpostRole;
+  // --- added by N1 (save version 13) ---
+  /** The protagonist's partner (one per game, the host's in multiplayer; never in a save from before 13). */
+  partner?: true;
 }
 
 /**

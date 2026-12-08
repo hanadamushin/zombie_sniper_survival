@@ -48,3 +48,10 @@
 
 ## 終わりに
 `CLAUDE.md` の「終わる前にやること」を実行。後の回（`prompts/README.md` の順）に関係する注意は、そのプロンプトの末尾に追記してください。
+
+## N1 からの注意（ベッドと主人公のパートナー、2026-12-08）
+- **相棒は最初から本拠にいる生存者**（`Survivor.partner: true`、`src/sim/colony/partner.ts`）。「最初の生存者に会う・雇う」の手順・`firstContact`・雇用の案内（`Tactical.tsx` の `hireHint`）は彼女を数えないようにしてある。保護した人・席の数え方でも「相棒は同行者の 1 人」として数え、保護の数からは外す
+- 相棒を危ない所へ出すとき（同行・遠征・駐屯地）は確認を出している（`src/ui/command/confirm.tsx` の `usePartnerConfirm`）。ジープで保護に連れ出す・ジープに乗せるなど「帰らないかもしれない」操作を足すなら同じ確認を通す
+- E の行き先は `interactionAt`（`src/sim/colony/encounters.ts`）に `bed`・`partner` が増えた。司令部の横にジープを置くなら、扉の前で待つ相棒（`ai.ts` の `partnerWaitSpot`、扉から 2.5m）とベッド（寝室）と E が取り合わない位置に
+- 眠っている間（`state.sleep`）は 1 ステップに 5 ゲーム分のフックが回る（`sim/index.ts`）。燃料の消費や移動を分・時のフックで進めるなら、眠っている夜にもそのまま進む。戦略地図の移動は眠っている間は起きない（入力を無視する）
+- ヒントは相棒の台詞になる（`ui/guide.ts` の `voiced`、`tut.p.<id>` / 吹き出し `tut.ps.<id>`）。ジープのヒントを足すなら `PARTNER_LINES` に id を足し、`ja.ts` に台詞（口語）と短い吹き出しを足す

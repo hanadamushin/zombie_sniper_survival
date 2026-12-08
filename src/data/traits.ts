@@ -17,6 +17,10 @@ export interface TraitDef {
   foodMul?: number;
   moralePerDay?: number;
   hoursBonus?: number;
+  /** N1: losses of morale are this much of what they would be (gains are whole). */
+  moraleLossMul?: number;
+  /** N1: morale per day for everyone else at the same place while this person lives there. */
+  moraleForOthers?: number;
 }
 
 export const TRAITS: readonly TraitDef[] = [
@@ -39,6 +43,8 @@ export const TRAITS: readonly TraitDef[] = [
   { id: 'cheerful', weight: 1, moralePerDay: 1 },
   { id: 'tireless', weight: 0.9, hoursBonus: 1.5 },
   { id: 'hiker', weight: 1, job: { scavenging: 1.2 } },
+  // N1: the protagonist's partner (weight 0: only she has it). Keeps her spirits up and everyone else's.
+  { id: 'partner', weight: 0, moraleLossMul: 0.5, moraleForOthers: 1, returnBonus: 0.1 },
 ];
 
 const byId = new Map(TRAITS.map((t) => [t.id, t]));

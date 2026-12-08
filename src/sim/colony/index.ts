@@ -30,6 +30,8 @@ import { ctxNow, ledgerOf, logEntry, type ColonyCtx } from './stock.ts';
 import { dismiss, expireCandidates, hire } from './survivors.ts';
 import { techUnlocked } from '../build/structures.ts';
 import { transitMinute } from '../world/autonomy.ts';
+import { bedsStep } from './rest.ts';
+import { renameSurvivor } from './partner.ts';
 
 /** Jobs that need a technology before anyone can be put on them (data/techs.ts `unlock job`). */
 export const JOB_TECH: Partial<Record<JobId, string>> = { medical: 'S4' };
@@ -143,6 +145,11 @@ export const colonySystem: System = {
       const reason = arm(ctxNow(state, ctx.grid, ctx.emit), cmd.survivor, cmd.issued, cmd.rack, cmd.pid);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
+    // N1: names (the partner's at the start, anyone's later).
+    renameSurvivor(state, cmd, ctx) {
+      const reason = renameSurvivor(state, ctx, cmd.survivor, cmd.name);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
     resupply(state, cmd, ctx) {
       const c = ctxNow(state, ctx.grid, ctx.emit);
       const self = resupply(c);
@@ -168,6 +175,7 @@ export const colonySystem: System = {
     if (state.players) for (const p of others(state)) if (!p.away) asPlayer(state, p, ctx, (c) => interactStep(state, c));
     updateSurvivorMotion(state, ctx.dt);
     companionStep(state, ctx, companionSearch); // C1: the shelves the companions searched
+    if (state.mp) bedsStep(state, ctx); // N1: who is lying down, and whether the night can pass
   },
   minute(state, ctx) {
     catchUp(state, ctx);

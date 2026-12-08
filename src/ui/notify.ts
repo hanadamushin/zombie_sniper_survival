@@ -61,6 +61,8 @@ const LEVEL_OF: Record<string, NoticeLevel> = {
   'log.outpostRuined': 'danger', 'log.outpostDanger': 'danger', 'log.outpostHungry': 'warn', 'log.outpostWithdrew': 'warn',
   'log.outpostAttackHeld': 'warn', 'log.residentLeft': 'warn', 'log.residentHurt': 'warn',
   'log.outpostBuilt': 'good', 'log.hiredAtOutpost': 'good',
+  // N1
+  'log.partnerDied': 'danger', 'log.sleepWoken': 'warn', 'log.partnerNamed': 'good',
 };
 /** Seconds a toast stays up, by level. */
 const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, danger: 9 };
@@ -68,7 +70,7 @@ const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, dange
 /** MP2: kinds of colony log lines that are news for every player, whoever's doing they were. */
 const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health']);
 
-const SAY_NO = new Set(['mp', 'mpVote', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'outpostRoles', 'outpostPriority', 'outpostHire', 'companion', 'companionOrder', 'companionWeapon']);
+const SAY_NO = new Set(['mp', 'mpVote', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'outpostRoles', 'outpostPriority', 'outpostHire', 'companion', 'companionOrder', 'companionWeapon', 'renameSurvivor']);
 
 export interface Notifier {
   /** Toasts still on screen, oldest first. */
@@ -153,11 +155,16 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         }
         break;
       case 'commandRejected':
-        if (SAY_NO.has(e.command)) {
+        // N1: E at a bed that cannot be slept in yet says why.
+        if (SAY_NO.has(e.command) || (e.command === 'interact' && e.reason.startsWith('bed'))) {
           const key = `reject.${e.reason}`;
           const text = tk(key);
           if (text !== key) push('warn', t('note.rejected', { why: text }));
         }
+        break;
+      // N1: woken in the night by an attack: loud, as the raid itself.
+      case 'sleepEnded':
+        if (e.reason !== 'morning') push(e.reason === 'moved' ? 'info' : 'danger', t(`sleep.woken.${e.reason}` as TextKey));
         break;
       case 'cellEntered': {
         const grid = getGrid();

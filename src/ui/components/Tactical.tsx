@@ -13,6 +13,8 @@ import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPONS } from '../../data/weapons.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { interactionAt, nearestHideout } from '../../sim/colony/encounters.ts';
+import { partnerOf } from '../../sim/colony/partner.ts';
+import { bedInReach, sleepBlocked } from '../../sim/colony/rest.ts';
 import { clueInReach, clueIsRead, dockInReach, hashimaGuide, stashInReach, stashOpen, stashTotalLeft } from '../../sim/world/stash.ts';
 
 import { playerAtHome } from '../../sim/colony/morale.ts';
@@ -37,6 +39,7 @@ import { t, type TextKey } from '../i18n/ja.ts';
 import { setStyle, useLive } from '../live.ts';
 import type { UiActions } from '../store.ts';
 import { Banner, Delta, HintLine, Objectives, Toasts, useServices } from './common.tsx';
+import { BedWaiting } from './Rest.tsx';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
@@ -337,6 +340,32 @@ function PartyList({ state }: { state: GameState }) {
   );
 }
 
+/** N1: why the bed in reach cannot be slept in now (null: it can, or the player is already lying down). */
+function bedWhy(state: GameState): string | null {
+  const bed = bedInReach(state);
+  if (!bed) return 'bedNone';
+  const me = state.player.id ?? state.mp?.host;
+  if (state.mp?.beds?.includes(me ?? -1)) return null;
+  return sleepBlocked(state, bed.at);
+}
+
+/** The text of the E prompt for the simpler kinds of interaction. */
+function actionText(state: GameState, kind: string, readBefore: boolean): string {
+  switch (kind) {
+    case 'talk': return t('hud.talk');
+    case 'read': return t(readBefore ? 'hud.readAgain' : 'hud.read');
+    case 'boat': return t(dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver');
+    case 'partner': return t('hud.partnerTalk', { name: partnerOf(state)?.name ?? '' });
+    case 'bed': {
+      const why = bedWhy(state);
+      if (why) return t('hud.bedBlocked', { why: tk(`reject.${why}`) });
+      const me = state.player.id ?? state.mp?.host;
+      return t(state.mp?.beds?.includes(me ?? -1) ? 'hud.bedGetUp' : 'hud.bed');
+    }
+    default: return t('hud.search');
+  }
+}
+
 export function TacticalLayer({ state, grid, actions }: { state: GameState; grid: StaticGrid | null; actions: UiActions }) {
   const p = state.player;
   const aim = p.aim;
@@ -349,14 +378,14 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const reach = corpseInReach(state);
   const wind = windOf(state);
   const windSpeed = Math.hypot(wind[0], wind[1]);
-  const act = dead ? null : interactionAt(state);
+  const act = dead || state.sleep ? null : interactionAt(state); // N1: nothing to do while asleep
   const someone = dead || act ? null : nearestHideout(state);
   // O1: a clue at a landmark (its text while standing at it, once read) and a hidden stash's supply point.
   const clue = dead ? null : clueInReach(state);
   const stashAt = dead ? null : stashInReach(state);
   const stashHere = stashAt ? { id: stashAt.site.id, open: stashOpen(stashAt.map, stashAt.site), left: Math.floor(stashTotalLeft(state, stashAt.site.id)) } : null;
   // First steps (07b): somebody is willing to join but nobody has been hired yet — say where to do that.
-  const hireHint = !dead && !range && state.colony.candidates.length > 0 && state.colony.survivors.length === 0;
+  const hireHint = !dead && !range && state.colony.candidates.length > 0 && state.colony.survivors.every((s) => s.partner);
   // 07c: where to get ammunition, when it cannot be had right here (caches in this and the neighbouring areas).
   const mapOfCell = (cell: number): TacticalMap | null => (cell === p.cell ? mapOf(state) : grid ? (() => {
     const params = areaParams(state, grid, cell);
@@ -382,6 +411,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const pool = arrows ? p.loadout.arrows : Math.floor(carried);
   const busy = p.loadout.switchT > 0 ? t('hud.switching') : w.reloadT > 0 ? t('hud.reloading') : w.boltT > 0 ? t('hud.bolt') : w.mag === 0 ? t(pool > 0 ? 'hud.empty' : 'hud.noAmmo') : '';
   const lowAmmo = arrows ? w.mag + pool <= 3 : w.mag + carried <= 20;
+  const actText = act ? actionText(state, act.kind, clue !== null && clueIsRead(state, clue)) : '';
   const pick = act?.kind === 'weapon' ? state.tactical?.pickups?.[act.pick ?? -1] : undefined;
   const pickSwap = pick ? (() => {
     const def2 = WEAPONS[pick.item.id];
@@ -407,12 +437,13 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
       <div class="prompt-stack" data-testid="prompt-stack">
         {reach && !dead && <EarsPrompt />}
         {act && !reach && (
-          <div class="prompt" data-testid="hud-act" data-kind={act.kind}>
+          <div class="prompt" data-testid="hud-act" data-kind={act.kind} data-blocked={act.kind === 'bed' ? bedWhy(state) ?? '' : undefined}>
             <span>{act.kind === 'remains' ? t('mp.remains', { name: state.tactical?.remains?.[act.pick ?? -1]?.name ?? '' }) : act.kind === 'weapon' && pick ? (pickSwap
               ? t('hud.swapWeapon', { name: tk(`weapon.${pick.item.id}`), old: tk(`weapon.${pickSwap}`) })
-              : t('hud.takeWeapon', { name: tk(`weapon.${pick.item.id}`) })) : t(act.kind === 'talk' ? 'hud.talk' : act.kind === 'read' ? (clue && clueIsRead(state, clue) ? 'hud.readAgain' : 'hud.read') : act.kind === 'boat' ? (dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver') : 'hud.search')}</span>
+              : t('hud.takeWeapon', { name: tk(`weapon.${pick.item.id}`) })) : actText}</span>
           </div>
         )}
+        {state.mp && <BedWaiting state={state} />}
         {stashHere && (
           <div class="prompt" data-testid="hud-stash" data-open={stashHere.open ? 1 : 0}>
             <span>{stashHere.open ? t(stashHere.id === 'okinawa' ? 'hud.stashAmmo' : 'hud.stashMaterials', { n: stashHere.left }) : t('hud.stashLocked')}</span>

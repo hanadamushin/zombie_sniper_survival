@@ -100,3 +100,9 @@
 
 ## 終わりに
 `CLAUDE.md` の「終わる前にやること」を実行。後の回（`prompts/README.md` の順）に関係する注意は、そのプロンプトの末尾に追記してください。
+
+## N1 からの注意（ベッドと主人公のパートナー、2026-12-08）
+- **眠っている夜は飛ばさず速く回す**（`state.sleep`、`src/sim/colony/rest.ts`）。起きるのは `wakeReason` の条件（本拠の襲来の開始・大群の予告・眠っている駐屯地の G1 の襲撃・持ち場を離れた）。ボスが拠点や復興拠点を襲う・ボスの区域の脅威が近づくなどの「起こすべき出来事」を足すなら `wakeReason` と `sleepBlocked`（眠れない理由。`reject.bed*` の文言）に足す
+- 復興拠点にベッドを置くなら `bedSpots` に足す（今は本拠の `sleep` 付きの建物と、駐屯地のテントの寝台 `outpostBed`）
+- 相棒（`Survivor.partner`）は同行に出せる。ボス戦で死ぬと全員の士気 −20（`REST.partner.deathMorale`）。ボスの区域へ同行させるときの確認は `usePartnerConfirm('party', …)` がある
+- 相棒の吹き出し（`render/tactical/bubble.ts`、スプライト 1 枚・表示中だけドローコール +1）。ボスの体力バーと重ならないよう、ボス戦の間は吹き出しを出さないか、文言を「気をつけて！」などにするとよい（`ui/guide.ts` の `partnerBubble`）

@@ -37,6 +37,8 @@ export interface BuildingDef {
   thick?: number;
   /** Material look (render/tactical/structures.ts). */
   look: 'wood' | 'earth' | 'steel' | 'concrete' | 'cloth' | 'soil' | 'glass' | 'brick' | 'wire' | 'water' | 'pit';
+  /** N1: a bed the player can sleep in until the morning (a low cot: only its frame collides). */
+  sleep?: boolean;
   /** Only one may stand (headquarters, capitol). */
   unique?: boolean;
   /** Cannot be placed or demolished by the player (headquarters). */
@@ -99,8 +101,10 @@ const DEFS: BuildingDef[] = [
   building('turret', 'defense', [1, 1], 300, { metal: 12, parts: 6 }, 80, 2, 'F7a', 2.2, 'steel', { fuelPerDay: 0.5 }), // its own little generator
 
   // --- §6.2 functional buildings ---
-  building('hq', 'civic', [3, 3], 2000, {}, 0, 0, undefined, 4.2, 'wood', { unique: true, fixed: true, beds: 4 }),
+  building('hq', 'civic', [3, 3], 2000, {}, 0, 0, undefined, 4.2, 'wood', { unique: true, fixed: true, beds: 4, sleep: true }),
   building('tent', 'housing', [1, 1], 60, { wood: 3 }, 6, 0, undefined, 2.0, 'cloth', { beds: 2 }),
+  // N1: a bed for the player to sleep through the night in (the headquarters has one of its own).
+  building('bed', 'housing', [1, 1], 40, { wood: 4 }, 4, 0, undefined, 0.6, 'wood', { beds: 1, sleep: true }),
   building('hut', 'housing', [2, 2], 200, { wood: 16 }, 30, 0, 'F1', 2.8, 'wood', { beds: 4, morale: 0 }),
   building('house', 'housing', [2, 2], 400, { wood: 20, metal: 6 }, 60, 1, 'F3', 3.2, 'brick', { beds: 6 }),
   building('apartment', 'housing', [3, 2], 900, { cement: 30, metal: 12 }, 160, 2, 'F5', 7.5, 'concrete', { beds: 16 }),
