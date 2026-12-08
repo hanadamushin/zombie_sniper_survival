@@ -4914,3 +4914,80 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - 発注者「生存者や目的地への距離と、探索などのガイド表示が重なる」。画面下中央の表示（調べる・話す・拾う、耳の回収、人の気配の方角と距離、耳のある方、補給基地の残り）はそれぞれ `bottom` 固定の位置、チュートリアルのヒントの帯は `bottom: 96px` で、ヒントが 2 行以上になると上の表示に重なっていた。雇用の案内（`.guide`）は上の中央で、右上の補給・船・襲来の残りの一覧と幅によって重なりえた
 - これらをひとつの列（`.prompt-stack`、`Tactical.tsx`）にまとめ、上から 表示…、いちばん下にヒントの帯（または雇用の案内）を積む。何行になっても重ならない。幅 480px 以下では列の下端を武器の箱の上（144px）に上げ、「次にやること」の幅を 54% − 16px、右上の一覧を 46% − 16px にして左右でも重ならないようにした
 - 確認: 1280px と 360px のスクリーンショット（人の気配とヒント 3 行）。e2e の `ui`・`smoke`・`raid_last`・`playtest` 23 件通過
+
+
+## N1 ベッドで夜を越す・主人公のパートナー — 2026-12-08
+
+### やったこと
+
+**A. ベッド**（`src/sim/colony/rest.ts`、数値 `src/data/rest.ts` の `REST.bed`、仕様 `02_systems_spec.md` §6.5）
+- ベッドは 3 種類: 司令部の寝室のベッド（07d の設計図の `bed` の探索点。最初からある）、建てるベッド（`bed`、住居・1×1・木材 4・収容 1・最初から建てられる。寝台 2×0.9m の当たり判定、`render/tactical/structures.ts` に寝台・毛布・枕）、駐屯地のテントの来訪者用の寝台（`sim/world/outposts.ts` の `outpostBed`。段階 1 から）
+- そばで E →「朝まで眠る」。眠れるのは 19:00〜翌 4:30、かつ今夜の襲来が終わったか来ないとき。眠れない理由（`sleepBlocked`）は E の案内（`hud-act[data-blocked]`）とトーストに出る: 夜でない・襲来の最中・大群の予告・22:00 前で本拠のセルにゾンビがいる（今夜の接近がまだ）・駐屯地に G1 の延期した襲撃がある
+- **夜の進め方（飛ばさず速く回す）**: 眠っている間（`GameState.sleep`）、`sim/index.ts` の `tick` は入力を空にし、ふつうのステップ（分・時・日のフックまで）の後に `sleepStep` が **1 ステップあたり 5 ゲーム分**（`REST.bed.minutesPerStep`）、`advanceTime` → 全システムの minute / hour / day フックを回す。死亡後の 3 日（`flags.skipMinutes`）と同じ回し方だが `flags.skipping` は立てない＝襲来は数値で解決されず、本拠の区域で始まって眠りを破る。22:30 → 5:00 は約 80 ステップ（x1 で約 1.3 秒、実測でも 1〜2 秒）。賃金・食事・生産・研究・遠征・日の締めはそのまま進む（e2e で台帳が 1 日増えることを確認）
+- 5:00 で起きる。暗転の画面（`ui/components/Rest.tsx` の `SleepOverlay`）に「眠っている… ◯日目 03:02」と時計、起きたら「◯日目 05:00」を 2.6 秒見せて消える。体力 +5/時（`healPerHour`）。日誌「朝まで眠った（7 時間）」
+- 起こされる（`wakeReason`）: 本拠の襲来が始まった・大群の予告・眠っている駐屯地への G1 の襲撃・ベッドから離れた。その場で起きて「襲来だ！ 起きて！」などをトースト（危険）に
+- **マルチ**: 全員がベッドで E（`MpState.beds`。MP3 の合意と同じ「全員が選んだら」）。押した人は全員の画面に「ホスト が眠っています（1/2）」「全員がベッドで E を押すと朝になります」、もう一度 E で「起きる」。4m 離れた・倒れた・切断した人の選択は消える。留守の人は数えない（`presentIds`）。`sleepStarted` / `sleepEnded` / `sleepVote` は参加者へ送る。参加者は `state.sleep` を meta で受け取る
+- ゲストの地図は拠点の建物を取り込まない（`syncMap` はホストの build の step だけ）ので、司令部の寝室のベッドの位置が区画の中心になっていた。`sim/build/structures.ts` に `basePlacement(map, st)`（`syncMap` と同じ配置）を切り出し、`bedSpots` は地図に無ければそれで求める
+
+**B. 主人公のパートナー**（`src/sim/colony/partner.ts`、数値 `REST.partner`、特性 `traits.ts` の `partner`、仕様 §4.9）
+- 新規ゲームの最初から本拠にいる女性（`Survivor.partner: true`）。`main.ts` の `chooseStart` とボットの `newGame` が `beginAt` の後に `addPartner` で足す（`beginAt` を使う単体テスト・既存の試験は変わらない）。契約金なし・賃金最低（0.2）・能力 6/6/7/6・待機・士気 70・特性「相棒」（士気の下がり幅 半分、本拠の全員 +1/日、遠征の生還率 +10%）
+- 名前が付くまで司令部の扉の前で手を振る（`ai.ts` の `partnerWaitSpot`）。頭上に吹き出し「こっちこっち！」（`render/tactical/bubble.ts`、スプライト 1 枚。30m 以内・ヒントがオンのときだけ。文言は 0.25 秒ごと）。近づくと「E: ○○に話しかける」、E で名前の入力欄（`PartnerDialog`。候補 6 つのボタン＝パッドはカーソルで選べる・キーボードで入力・最大 10 文字）→ コマンド `renameSurvivor` → 日誌「相棒の名前はユイ」。指揮層の人の一覧に「相棒」の印と「名前を変える」
+- ダイアログの間は `src/input/modal.ts` の `setModal` で操作を止める（入力の `overlayUp` に入れた。ポインタロックを放し、閉じると取り直す。パッドはカーソル）
+- **ヒントは彼女の台詞**: `ui/guide.ts` の `voiced` が、彼女が本拠か同行にいる間、歩く・スコープ・撃つ・耳・人に会う・雇用・仕事・柵・ベッド（新しい一度きりのヒント `bed`）・夜・司令部のヒントを `tut.p.<id>`（口語。キーの表記と情報は元のヒントと同じ）に差し替え、`speaker` に名前。ヒントの帯は「ユイ 「…」」の形（`hint-line[data-speaker]`）。名前の前の最初のヒントは「こっちだよ！…話しかけて」（`tut.p.moveCall`）。ヒントを切ると吹き出しも出ない
+- 死ぬと全員の士気 −20（いつもの −8 に足す）、日誌「…相棒を失い、皆が沈んでいる」。同行・遠征・駐屯地へ移すときは確認（`ui/command/confirm.tsx` の `usePartnerConfirm`）
+- マルチ: ホストにだけいる（話しかけ・名前もホストだけ。`renameSurvivor` は `GUEST_COMMANDS` に入れていない）
+- 人に会う・雇うの手順・最初の接触（`firstContact`）・雇用の案内（`hireHint`）は彼女を数えない
+
+### 規則の変化（発注者へ）
+- **相棒も共同体の生存者なので、プレイヤーが死んでも彼女が生きていれば 3 日後に司令部で復帰する**（§3.5 の「共同体に生存者がいれば」のまま）。これまでは序盤（誰も雇う前）の死は敗北だった。仕様の一貫性を優先してこのままにした。「一人きりで死ぬと敗北」を確かめる e2e（smoke・ui・playtest）は彼女を外してから死ぬ形に直した。序盤の死を敗北に戻したいなら「相棒しかいないときは数えない」を `updatePlayerDeath` に足すだけ
+
+### 確認
+- 単体 `tests/rest.test.ts`（11 件）: ベッドの有無と E、眠れる条件と理由、5:00 で止まり共同体の時計・台帳が進む・体力、大群の予告で起きる、駐屯地の延期した襲撃、マルチの全員一致（2 人で 1 人目は待つ → 2 人目で朝）、起きる・離れる・抜ける、相棒の初期値、名前（E → 入力 → 日誌・空の名前を断る・`cleanName`）、士気（下がり幅・+1・死）、版 13 の移行
+- 既存の単体テストの直し: `outposts.test.ts`（版 ≥ 12）、`research.test.ts`（最初の解禁に `bed`）
+- e2e `e2e/bed_partner.spec.ts`（3 件、通過）: ① 新規ゲーム → 最初のヒントが相棒の台詞 → 話しかけて「ユイ」→ 一覧と日誌 → 20:00 にベッドで「今夜の襲来がまだ来ていない」（案内とトースト）→ 22:00 の襲来を撃退 → 司令部のベッドで眠る → 翌日 5:00（日付・台帳・共同体の時計が進む、暗転に「91日目 05:00」）。幅 360px で名前の欄・ベッドの案内が画面に収まる ② マルチ 2 人: ホストだけ横になると「ホスト が眠っています（1/2）」（両方の画面）で朝にならない、参加者も E で 5:00、参加者にも `sleepEnded` が届く ③ 予算
+- 既存の e2e の直し（相棒がいる前提）: `ui.spec.ts`（雇った人の数・★・仕事、敗北）、`playtest.spec.ts`（雇った人の数、敗北）、`gamepad.spec.ts`（最初のヒントの文言、雇った人の数）、`smoke.spec.ts`（人の一覧 2 行・6 人、一人で死ぬ）
+- e2e の実行（`pkill -f "vite preview"` の後、関係する spec だけ）: `bed_partner` 3/3 通過。相棒の前提で直した既存の spec（`ui`・`playtest`・`gamepad`・`smoke`・`outposts` の 13 件）は 12 件通過、1 件失敗 = `gamepad.spec.ts`「the cursor opens a drop-down…」（カーソルが行き来して `job-N` に届かない）。N1 の前のコミット f7d01d8 でも同じく落ちる（一時的な worktree で確認）ので N1 の変更ではない。I1 の担当で見てほしい（相棒ではなく雇った人の欄を選ぶよう直した後、最後にもう一度流しても同じ `cursor did not reach job-N`）。`bed_partner` は最後の修正の後にも 2 回流して 3/3
+- スクリーンショット `test-results/n1-*.png`（相棒の呼びかけ・名前の欄 360px・ヒント・一覧・ベッドの理由 1280/360px・眠り・朝・マルチの待ち）
+
+### 性能（e2e `bed_partner.spec.ts` の「budget」。sim 1 ステップ（600 回平均）＋ 描画発行（20 回の中央値））
+
+| 場面 | ドローコール | 三角形 | sim 1 ステップ ＋ 描画発行 |
+|---|---|---|---|
+| 本拠・相棒と吹き出しが見える | 102 | 344,932 | 0.102 ＋ 1.70 ms |
+| 眠っている間の sim 1 ステップ（5 ゲーム分） | — | — | 中央値 0.200 ms（最大 11.3 ms: 0 時の日の締めのステップ。起きているときも 1 日 1 回ある） |
+
+増えたのは吹き出しのスプライト 1 枚（見えている間だけドローコール +1）と、建てたベッドの箱（構造物の InstancedMesh に入る）。
+
+### バランス
+（`docs/balance_log.md` §15。値は変えていない）
+- 前 = N1 の直前のコミット f7d01d8 で同じボット（180 ゲーム、§13・§14 と一致）、後 = N1 の `npm run balance`（255 ゲーム、675 秒、違反 0、保存 → 読込 3/3、セーブ 714.4 KB）
+- ボットも 0 日目から相棒がいる（1 人多い）。ベッドはボットが使わない
+- 建国（標準）: 堅実型 105 → 104、拡張型 102 → **98**、育てる 121 → 105。低・高は ±3 日以内（拡張型 低 101 → 98）。放置型（6/6 が 16〜20 日目に崩壊）・狙撃特化型（建国 0/18・崩壊 0/18）は同じ。シードごとには ±10 日ほど両方向に動き、中央値の動きの大半は 15〜18 日目の崩壊がどのシードに出るかの入れ替わり（崩壊は全体で 12 → 7）
+- **拡張型 標準が 09 の目標（100〜140 日）より 2 日早い**。戻すなら相棒の能力（`REST.partner.stats` → 平均）か特性の「全員 +1/日」（`moraleForOthers`）を弱める。取りまとめ役の判断に残した
+- 同行・掃討・人数ごとの表も建国 ±4 日以内。育てるボットを 60 日目から放っておく比較だけ 119 → 110（§15.2）
+
+### 追加した共有型・コマンド・イベント
+- `STATE_VERSION` 13（12 → 13 の移行は何も足さない。古いセーブに相棒はいない）
+- 型（`core/types.ts`、追加のみ）: `GameState.sleep?: SleepState`（`from`・`until`・`at: 'home' | 駐屯地 id`・`cell`）、`MpState.beds?: number[]`、`Survivor.partner?: true`
+- コマンド: `renameSurvivor { survivor, name }`（ホストだけ）
+- イベント: `sleepStarted { until, at }`・`sleepEnded { reason: 'morning'|'raid'|'horde'|'outpost'|'moved', day, minute, hours }`・`sleepVote { by, on, n, of }`・`partnerTalk { id, naming }`
+- データ: `src/data/rest.ts`（`REST.bed`・`REST.partner`）、`BuildingDef.sleep`・建物 `bed`、特性 `partner`（`TraitDef.moraleLossMul`・`moraleForOthers`）、`RENDER.bubble`
+- 断る理由: `bedNotNight`・`bedRaid`・`bedHorde`・`bedRaidComing`・`bedOutpostAttack`・`bedNone`・`bedAsleep`・`badName`
+- `Interaction.kind` に `bed`・`partner`
+- 新しいファイル: `src/sim/colony/rest.ts`・`partner.ts`、`src/data/rest.ts`、`src/input/modal.ts`、`src/ui/components/Rest.tsx`、`src/ui/command/confirm.tsx`、`src/render/tactical/bubble.ts`、`tests/rest.test.ts`、`e2e/bed_partner.spec.ts`
+- `sim/build/structures.ts` の `basePlacement`、`sim/world/outposts.ts` の `outpostBed`
+- デバッグ: `debug.beds()`
+- UI の `data-testid`: `partner-dialog`・`partner-name`・`partner-pick`（`data-name`）・`partner-ok`・`partner-line`・`hint-speaker`・`hint-line[data-speaker]`・`hud-act[data-kind=bed|partner][data-blocked]`・`hud-bed-wait`（`data-n`・`data-of`）・`sleep-overlay`（`data-asleep`・`data-reason`）・`sleep-clock`・`sleep-woken`・`survivor-row[data-partner]`・`survivor-name`・`rename-<id>`・`rename-input-<id>`・`rename-save-<id>`・`partner-confirm`・`partner-confirm-yes` / `-no`
+- 依存の追加なし
+
+### 仕様からの変更点（更新した docs）
+- `02_systems_spec.md`: §4.9 主人公のパートナー、§6.2 の表にベッド、§6.5 ベッドで夜を越す、§10 版 13、§11 MP3 にベッド
+- `04_architecture.md`: 共同体の節にベッドと相棒の作り
+- `balance_log.md` §15（N1 の前後）
+- 後の回への注意: `prompts/V1_jeep_fuel.md`・`T1_research_double.md`・`B1_prefecture_bosses.md`・`10_mobile.md` の末尾
+
+### 未完了・既知の問題
+- ゲストの地図には拠点の建物（司令部など）の配置が入っていないらしい（`syncMap` を呼ぶのはホストの build の step だけ。N1 の前から。確かめたのは「ゲストの地図で司令部の配置が見つからない」ことだけ）。ベッドの位置は上のとおり合わせたが、ゲストの司令部の壁・床の当たり判定がどうなっているかは MP の担当で見てほしい
+- 相棒の見た目はほかの生存者と同じ人形（仕事の上着の色）。区別は吹き出しと名前の印だけ
+- 吹き出しはヒントの短い形（`tut.ps.*`）だけ。雑談や状況の台詞は無い
+- 幅 360px では、トースト（ベッドの理由など）が数秒だけ左上の「次にやること」に重なる（トーストの位置は N1 の前から同じ。E の案内の方は重ならない）
