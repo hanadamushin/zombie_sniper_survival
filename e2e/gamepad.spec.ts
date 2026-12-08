@@ -612,7 +612,7 @@ test('the cursor opens a drop-down (a survivor\'s job) and picks a cell on the s
   // The command layer, the people tab: the job drop-down of the first survivor.
   await tap(page, 8);
   await expect(page.getByTestId('command-panel')).toBeVisible();
-  const id = await page.evaluate(() => window.__game!.state!.colony.survivors[0]!.id);
+  const id = await page.evaluate(() => window.__game!.state!.colony.survivors.find((x) => !x.partner)!.id); // N1: not the partner
   for (let i = 0; i < 12 && !(await page.getByTestId('tab-people').getAttribute('class'))?.includes('active'); i++) await tap(page, 5);
   await cursorTo(page, `job-${id}`);
   await tap(page, 0);
