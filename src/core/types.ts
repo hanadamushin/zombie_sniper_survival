@@ -634,7 +634,8 @@ export interface Survivor {
    * found in and the day; `left` — the day they were left behind to wait (no seat in the jeep, or the
    * player fell). Their `party.order` says whether they walk with the player (`follow`) or wait.
    */
-  rescued?: { from: CellId; day: number; left?: number };
+  /** `drove`: the station cell the jeep brought them to while the candidate list was full (E at the jeep there lets them off). */
+  rescued?: { from: CellId; day: number; left?: number; drove?: CellId };
 }
 
 /**

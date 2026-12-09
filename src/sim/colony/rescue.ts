@@ -119,6 +119,7 @@ export function leaveBehind(c: ColonyCtx, list: readonly Survivor[], cell: CellI
   for (const s of list) {
     const cp = s.party!;
     cp.order = 'wait';
+    delete s.rescued!.drove;
     cp.goal = null;
     // Not placed yet (found a moment ago): they wait where the player stands.
     if (cp.cell !== cell) {

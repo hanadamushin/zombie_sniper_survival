@@ -381,7 +381,7 @@ describe('rescue', () => {
     expect(state.colony.candidates.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('walking home with them does not make them candidates; with the jeep at the base, getting in and out there does', () => {
+  it('walking home with them does not make them candidates, not even with E at the jeep at the base', () => {
     const g = newGame();
     const { state } = g;
     // The jeep stays at the base: out on foot, back on foot.
@@ -394,12 +394,12 @@ describe('rescue', () => {
     expect(state.colony.candidates).toHaveLength(0);
     expect(followers(state)).toHaveLength(n);
     expect(g.events.some((e) => e.type === 'rescuedWalked')).toBe(true);
-    // E at the jeep beside the headquarters lets them off: candidates.
+    // E at the jeep beside the headquarters does not count as a drive (the owner's rule).
     g.atJeep();
     g.steps(1, input({ interact: true }));
     g.steps(1);
-    expect(rescuedOf(state)).toHaveLength(0);
-    expect(state.colony.candidates).toHaveLength(n);
+    expect(followers(state)).toHaveLength(n);
+    expect(state.colony.candidates).toHaveLength(0);
   });
 
   it('seats: four companions and one rescued fill the jeep; the next one stays, waits, can be fetched, and leaves after some days', () => {

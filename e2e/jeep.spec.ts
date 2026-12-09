@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 // the headquarters; E there opens the strategic map; the next cell by jeep takes car time and fuel
 // and the jeep is there on arrival; someone hiding there comes under protection (「保護」), and is a
 // candidate once the jeep has brought them home. Without fuel 「ジープで行く」 cannot be chosen; people
-// walked home are not candidates (until they are let off the jeep standing there). Budget with the
+// walked home are not candidates (not even by E at the jeep standing there: they must ride home). Budget with the
 // jeep and eight rescued people in view; the map's route box at 360 px.
 // Screenshots: test-results/v1-*.png.
 
@@ -103,6 +103,8 @@ async function arrive(page: Page, cell: number): Promise<void> {
   await page.evaluate(() => {
     const g = window.__game!;
     const s = g.state!;
+    // The click's travel command may still sit in the queue: one short step drains it.
+    g.sim.tick(s, 1 / 60, { ...g.debug.noInput });
     for (let i = 0; i < 3000 && s.world.travel; i++) g.sim.tick(s, 1, { ...g.debug.noInput });
   });
   expect(await page.evaluate(() => window.__game!.state!.player.cell)).toBe(cell);
@@ -189,8 +191,12 @@ test('V1: E at the jeep opens the map; the next cell by jeep; someone rescued th
   const fuel0 = await fuelTotal(page);
   const t0 = await clock(page);
   await jeepButton.click();
-  await expect(page.getByTestId('travel-status')).toBeVisible();
-  expect(await page.evaluate(() => window.__game!.state!.world.travel?.jeep)).toBe(true);
+  // On the way by jeep, or (a 30-minute drive in the running game) already there: the time and the
+  // fuel below tell it was the jeep.
+  await expect.poll(() => page.evaluate((to) => {
+    const w = window.__game!.state!;
+    return w.world.travel?.jeep === true || (w.world.travel === null && w.player.cell === to);
+  }, target), { timeout: 30_000 }).toBe(true); // the click reaches the sim on the next frame (slow without a GPU)
   await arrive(page, target);
   const took = (await clock(page)) - t0;
   expect(took).toBeGreaterThanOrEqual(30);
@@ -247,7 +253,7 @@ test('V1: E at the jeep opens the map; the next cell by jeep; someone rescued th
   expect(errors).toEqual([]);
 });
 
-test('V1: no fuel, no drive; people walked home are not candidates until they are let off the jeep there', async ({ page }) => {
+test('V1: no fuel, no drive; people walked home are not candidates, not even by E at the jeep there', async ({ page }) => {
   test.setTimeout(600_000);
   const errors = trackErrors(page);
   await startNewGame(page);
@@ -301,10 +307,10 @@ test('V1: no fuel, no drive; people walked home are not candidates until they ar
   expect(walked.candidates).toBe(before.candidates);
   expect(await page.evaluate(() => window.__game!.state!.colony.log.some((l) => l.text === 'log.rescuedWalked'))).toBe(true);
 
-  // --- 4. The jeep stands at the base: getting in and out there is enough ---
+  // --- 4. The jeep stands at the base: E there is not a drive (the owner's rule), it opens the map ---
   if (!(await page.getByTestId('mode-tactical').isVisible())) await page.evaluate(() => window.__game!.dispatch({ type: 'setMode', mode: 'tactical' }));
   await toJeep(page);
-  await expect(page.getByTestId('hud-act')).toContainText('保護した人をジープから降ろす');
+  await expect(page.getByTestId('hud-act')).not.toContainText('保護した人をジープから降ろす');
   await page.screenshot({ path: 'test-results/v1-let-off.png' });
   await page.evaluate(() => {
     const g = window.__game!;
@@ -312,8 +318,8 @@ test('V1: no fuel, no drive; people walked home are not candidates until they ar
     g.sim.tick(g.state!, 1 / 60, { ...g.debug.noInput });
   });
   const off = await people(page);
-  expect(off.rescued).toBe(0);
-  expect(off.candidates).toBe(before.candidates + came);
+  expect(off.rescued).toBe(came);
+  expect(off.candidates).toBe(before.candidates);
   expect(errors).toEqual([]);
 });
 

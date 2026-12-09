@@ -406,7 +406,7 @@ function actionText(state: GameState, kind: string, readBefore: boolean): string
     case 'boat': return t(dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver');
     case 'partner': return t('hud.partnerTalk', { name: partnerOf(state)?.name ?? '' });
     // V1: at the base or an outpost the people under protection get out first; otherwise the map opens.
-    case 'jeep': return t(followers(state).length > 0 && isStation(state, state.player.cell) ? 'hud.jeepLetOff' : 'hud.jeep');
+    case 'jeep': return t(followers(state).some((s) => s.rescued?.drove === state.player.cell) && isStation(state, state.player.cell) ? 'hud.jeepLetOff' : 'hud.jeep');
     case 'bed': {
       const why = bedWhy(state);
       if (why) return t('hud.bedBlocked', { why: tk(`reject.${why}`) });

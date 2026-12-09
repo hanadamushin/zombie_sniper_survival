@@ -200,13 +200,17 @@ export function boardJeep(c: ColonyCtx, grid: StaticGrid, path: readonly CellId[
 export function partyArrived(c: ColonyCtx, cell: CellId, byJeep: boolean): void {
   const { state } = c;
   if (!isStation(state, cell)) return;
-  if (byJeep) welcome(c, cell, followers(state));
-  else walkedIn(c);
+  if (byJeep) {
+    welcome(c, cell, followers(state));
+    // The list was full: they rode here, so E at the jeep lets them off later.
+    for (const s of followers(state)) s.rescued!.drove = cell;
+  } else walkedIn(c);
 }
 
 /**
- * E at the jeep. At the base or an outpost the people under protection get in and out: they have
- * been driven here as far as anyone can tell, and become candidates. Otherwise the strategic map
+ * E at the jeep. At the base or an outpost, those the jeep brought here while the candidate list
+ * was full get out and become candidates (those who walked in do not: the owner's rule, "only
+ * brought home by jeep"). Otherwise the strategic map
  * opens (the UI's doing: `jeepUsed`).
  */
 export function useJeep(c: ColonyCtx): void {
@@ -214,7 +218,8 @@ export function useJeep(c: ColonyCtx): void {
   const j = jeepHere(state);
   if (!j) return;
   pourFuel(c);
-  const mine = followers(state);
+  // Only those the jeep brought here (the list was full on arrival); those who walked in must be driven.
+  const mine = followers(state).filter((s) => s.rescued?.drove === j.cell);
   if (mine.length > 0 && isStation(state, j.cell)) {
     welcome(c, j.cell, mine);
     return;
