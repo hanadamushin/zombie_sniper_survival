@@ -1178,7 +1178,8 @@ const TRIP_BOSS = 5;
 
 /**
  * The bot's model of a boss fight (not the game's numbers: those are in src/data/bosses/). The
- * player sets out once the colony stands (`fromDay`, `minEra`), with rounds for the whole fight
+ * player sets out once the colony stands (`fromDay`, `minEra`, and `minPeople` fit people at home
+ * to hold it meanwhile: a base of three is not left alone for days), with rounds for the whole fight
  * (`margin`), to the nearest capital whose boss still stands (`maxRoute` game minutes of road at
  * most), and rests `restDays` at home between two trips. A share of the hits finds a weak point
  * (skill.head x `weakAim`); the guard it summons costs skill.maxShots x `minionShots` rounds each.
@@ -1187,7 +1188,7 @@ const TRIP_BOSS = 5;
  * boss heals). The prefectures whose boss B2–B7 have not made yet are fought with the numbers of
  * the average of those made (the founding is measured as it will be once all 47 stand).
  */
-export const BOT_BOSS = { fromDay: 25, minEra: 1, restDays: 4, weakAim: 0.45, minionShots: 0.6, risk: 0.1, margin: 1.2, maxRoute: 2 * 1440 };
+export const BOT_BOSS = { fromDay: 25, minEra: 1, minPeople: 8, restDays: 4, weakAim: 0.45, minionShots: 0.6, risk: 0.1, margin: 1.2, maxRoute: 2 * 1440 };
 
 interface BossNumbers {
   def: BossDef;
@@ -1260,6 +1261,7 @@ function bossTarget(g: Game): { pref: number; via: CellId } | null {
 function bossReady(g: Game): { pref: number; via: CellId } | null {
   const { state, policy } = g;
   if (policy.idle || policy.noBosses || dayOf(state) < BOT_BOSS.fromDay || state.research.era < BOT_BOSS.minEra) return null;
+  if (state.colony.survivors.filter((x) => isFit(x) && x.location.kind === 'home').length < BOT_BOSS.minPeople) return null;
   if (state.time.day - flag(state, 'lastBoss') < BOT_BOSS.restDays) return null;
   const target = bossTarget(g);
   if (target === null) return null;
@@ -1440,19 +1442,21 @@ function trips(g: Game): void {
     // V1: people left waiting (no seat, a fall) are fetched before they give up.
     const waiting = waitingCells(state).filter((w) => findRoute(grid, home, w.cell) !== null).sort((a, b) => a.days - b.days || a.cell - b.cell)[0];
     if (waiting && (policy.jeep || cellDistance(grid, home, waiting.cell) <= 2)) return go(waiting.cell, TRIP_FETCH);
-    // G1: an outpost to look after.
-    const visit = visitTarget(g);
-    if (visit) {
-      setFlag(state, 'visitId', visit.id);
-      return go(visit.cell, TRIP_VISIT);
-    }
-    // B1: the nearest prefecture boss, once the colony stands and the rounds are there.
+    // B1: the nearest prefecture boss, once the colony stands and the rounds are there. Before the
+    // outposts' visits (a bot with six of them always has one due): `restDays` between two fights
+    // leave room for them.
     const boss = bossReady(g);
     if (boss !== null) {
       setFlag(state, 'bossPref', boss.pref);
       g.m.bossTrips = (g.m.bossTrips ?? 0) + 1;
       // From a station further on: fast travel there first (the walk follows on arrival).
       return boss.via === home ? go(BOSS_LAIRS[boss.pref]!.cell, TRIP_BOSS) : go(boss.via, TRIP_BOSS, true);
+    }
+    // G1: an outpost to look after.
+    const visit = visitTarget(g);
+    if (visit) {
+      setFlag(state, 'visitId', visit.id);
+      return go(visit.cell, TRIP_VISIT);
     }
     // A few days in a neighbouring cell: for ears when the home cell has run dry, for the caches
     // when the rounds have, for its buildings when the ones at home are searched out.
