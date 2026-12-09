@@ -86,29 +86,38 @@ async function axes(page: Page, values: Record<number, number>): Promise<void> {
   }, values);
 }
 
-/** Steer the pad's cursor (left stick) into an element, one short push at a time. */
+/**
+ * Steer the pad's cursor (left stick) into an element, one short push on one axis at a time.
+ * The pixels a push moves depend on the frame time (software rendering varies a lot), so the gain
+ * is learnt from how far the previous push actually went instead of assuming a 0.1 s frame.
+ */
 async function cursorTo(page: Page, testId: string): Promise<void> {
   const target = page.getByTestId(testId).first();
   await expect(target).toBeVisible();
-  for (let i = 0; i < 80; i++) {
-    const box = (await target.boundingBox())!;
-    const at = await page.evaluate(() => {
+  const where = (): Promise<[number, number]> =>
+    page.evaluate(() => {
       const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(document.querySelector<HTMLElement>('.pad-cursor')?.style.transform ?? '');
-      return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+      return (m ? [Number(m[1]), Number(m[2])] : [0, 0]) as [number, number];
     });
-    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-    const dx = cx - at[0]!, dy = cy - at[1]!;
-    if (Math.abs(dx) < Math.max(4, box.width / 2 - 4) && Math.abs(dy) < Math.max(4, box.height / 2 - 3)) return;
-    // ~110 px per frame at full tilt (0.1 s cap); ask for about 60% of the way.
-    const push = (d: number): number => {
-      if (Math.abs(d) < 3) return 0;
-      const want = Math.min(1, (Math.abs(d) * 0.6) / 110);
-      return Math.sign(d) * (0.15 + 0.85 * Math.sqrt(want));
-    };
-    await axes(page, { 0: push(dx), 1: push(dy) });
+  let gain = 110; // px per unit of shaped stick, per push
+  for (let i = 0; i < 120; i++) {
+    const box = (await target.boundingBox())!;
+    const at = await where();
+    const dx = box.x + box.width / 2 - at[0], dy = box.y + box.height / 2 - at[1];
+    const okX = Math.abs(dx) < Math.max(4, box.width / 2 - 4), okY = Math.abs(dy) < Math.max(4, box.height / 2 - 3);
+    if (okX && okY) return;
+    const axis = !okX && (okY || Math.abs(dx) >= Math.abs(dy)) ? 0 : 1;
+    const d = axis === 0 ? dx : dy;
+    const want = Math.min(1, (Math.abs(d) * 0.6) / gain); // shaped value: ((|v| - 0.15) / 0.85)^2
+    const v = Math.sign(d) * Math.min(1, 0.16 + 0.85 * Math.sqrt(want));
+    await axes(page, { [axis]: v });
     await frames(page, 1);
     await axes(page, { 0: 0, 1: 0 });
     await frames(page, 1);
+    const after = await where();
+    const moved = Math.abs(after[axis] - at[axis]);
+    const shaped = Math.max(0, (Math.abs(v) - 0.15) / 0.85) ** 2;
+    if (moved > 0.5 && shaped > 0.001) gain = Math.max(5, Math.min(400, 0.5 * gain + 0.5 * (moved / shaped)));
   }
   throw new Error(`cursor did not reach ${testId}`);
 }
