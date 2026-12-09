@@ -5188,3 +5188,86 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 ### 取りまとめ（V2 の取り込みの後）
 - V2（`claude/v2-vehicles-traffic-signals-7cl6iu`）を main へ取り込んだ（早送り）。車の拾い物にしない判断・数値はそのまま採用
 - 名古屋の三角形数が予算に近いことを B4 のプロンプトに追記した
+
+
+## T1 研究を 2 倍に — 2026-12-09
+
+### やったこと
+
+**A. ツリー**（`src/data/techs.ts`、表 `docs/03_tech_tree.md`）
+- **56 → 111 ノード**（生存期 20・定住期 42・再建期 39・復興期 10）。カテゴリは 5 つのまま。各カテゴリの最終研究（復興期の 2 つ）とその前の流れは変えず、生存期〜再建期の途中に 55 を足した（各カテゴリ 21〜23）。古い 56 の ID・費用・前提は 1 つも変えていない（ID は足しただけ）ので、古いセーブは取得済み・封鎖・時代のまま読める（版は上げていない）
+- 新しいノードの費用: 生存期 180 / 220、定住期 1,000〜1,400、再建期 2,400〜3,000（古い同じ時代の 210〜280 / 1,200〜2,000 / 2,700〜4,800 より少し安い。取る数が倍なので 1 つずつは小さく）
+- 前提はどれも同じカテゴリの中（公共事業 C19 だけ交易か規律の「どちらか」）。排他分岐は 8 組のまま
+- **時代の解禁**: 6 / 6 / 6 → **10 / 12 / 12**（`RESEARCH.nodesPerEra` を配列に。`nodesForEra(era)`）。どの時代も取れるノードの半分以下
+- **名前だけの研究はない**。55 の効果は次のどれか（全部 sim が読む。`docs/02_systems_spec.md` §9 の T1）:
+  - 建物の解禁 17: 逆茂木・警鐘・鉄骨やぐら・トーチカ・投光器・弾薬庫・射撃場・井戸・燻製小屋・鶏小屋・果樹園・薬草園・図書室・隔離棟・蓄電池・浴場・宿屋（`src/data/buildings.ts`、§6.3 T1）
+  - 装備の解禁 2: 散弾銃 W12・自動小銃 W18（遠征 `EXPEDITION_WEAPONS`・防衛 `DEFENDER_WEAPONS`・仲間に渡す `COMPANION.issued`）
+  - 駐屯地の施設の解禁 4: 鉄板の塁 F14・炊事場 A14・診療所 S16・集会所 C16（新しい解禁の種類 `facility`。§8.5）
+  - 新しい修飾キー 33: `weapon.reload`・`weapon.noise`・`player.ammoMax`・`arrows.max`・`arrows.recover`・`companion.aim`・`companion.ammo`・`companion.wage`・`companion.morale`・`party.heal`・`sweep.kills`・`sweep.return`・`tower.hit`・`wire.slow`・`wire.dps`・`raid.warn`・`fuel.use`・`garden.food`・`forage.yield`・`village.cap`・`supply.ears`・`supply.price`・`candidate.wait`・`candidate.max`・`morale.fed`・`desert.below`・`sleep.heal`・`jeep.seats`・`jeep.tank`・`rescue.wait`・`outpost.defense`・`outpost.popCap`・`outpost.farm`
+  - 新しい旗 1: `apprentice`（徒弟制 C20）
+  - 既存のキーに乗るもの（修理・壁の耐久・建築範囲・食料生産・備蓄・作業の倍率・治療の医薬品など）
+- **読む場所を 1 つの関数に**: 新しいキーは、それを読む所を関数にまとめ、直接 `BALANCE.*` / `JEEP.*` などを読んでいた所を置き換えた。`playerAmmoMax`（`colony/stock.ts`。補充・荷物・駐屯地の受け取り・倒れた後・CommandPanel・Tactical など 10 か所）、`quiverMax`（`tactical/loadout.ts`、armory・area）、`desertThreshold`・`companionWageMul`・`villageCap`・`companionAmmoMax`・`candidateMax` / `candidateWait`・`rescueWaitDays`・`jeepSeats` / `jeepTank`・`towerHitBonus`（`build/defense.ts`。区域の防衛と画面外の襲来の両方）・`wireSlow` / `wireDps`（`build/structures.ts`）・`warningHours`（`build/raids.ts`、export にした）・`dailyFuel`（`build/index.ts`）・`sleepHealPerHour`（`colony/rest.ts`）・`companionAimError`（`tactical/companions.ts`）・`sweepKillMul` / `sweepRelief`（`colony/expeditions.ts`）・`producersOf`（`colony/jobs.ts`）・`facilityMul` / `facilityMorale`（`world/garrison.ts`）
+- 建物の新しい項目 `BuildingDef.foodPerDay` / `medicinePerDay`（人手なしで毎日。種類ごとに 1 回。司令部の菜園と同じく毎時 1/24）。駐屯地の施設の新しい項目 `eatMul`・`healMul`・`hurtMul`・`moraleDay`（種類ごとに 1 回）
+- **`outpostCap(o, state)`**: 引数に state を足した（研究 C17 の +3）。呼び出し 6 か所（WorldMap・outposts.tsx・tests/outposts.test.ts・ボット・harness）を直した
+- 見た目: 鉄骨やぐらは見張り塔の鉄版、トーチカは低いコンクリートの塊に銃眼の帯と胸壁・鉄のはしご（`render/tactical/structures.ts` の `drawTower`）、逆茂木は外向きに傾いた 2 列の杭と横木（`drawWire`、傷むと減る）。ほかの新しい建物は既存の箱の組み立て（`look` の色）。駐屯地の 4 施設は `outpostPrefab` に（集会所・診療所・炊事場の小屋、塁は柵の内側の鉄板）
+- マルチプレイ: 研究は共同体のもの（`state.research` を全員で共有）のまま。新しい効果も共同体の表（`getMod`）から読むので、全員に同じく効く
+
+**B. 研究画面**（`src/ui/command/research.tsx`・`styles.css`）
+- 1 カテゴリ 2 段 → **4 段**（1 時代 1 カテゴリに 4 つまで並ぶ）。列幅 124 → 112px、箱 112×24 → 102×22。全体は 1,146×572px で、指揮層のタブの中で横に動く（幅 360px でも画面からはみ出さない）
+- **カテゴリの絞り込み**（`tech-filter-all`・`tech-filter-F` など、`aria-pressed`）: 1 カテゴリだけを 1 段の高さで出す。研究の詳細・分岐の確認は今までどおり
+- 解禁の一覧に駐屯地の施設（「駐屯地の◯◯」`research.facility`）。建物の説明に新しい効果（`build.eff.food` / `medicine`）
+
+**C. 通しプレイのボット**（`tests/balance/bot.ts`）
+- `techOrder` に 55 を足した。研究を始めるときは **今の時代のノードを先に**（並びはその中で `techOrder` のまま）。前は固定の並びの先頭から取ったので、時代の解禁に要る数が増えると、次の時代のノードを待つ間に今の時代のノードが後回しになって時代が遅れた
+- 規律・交易の分岐 C4 を少し早く（定住期の初め）
+
+### 判断したこと（発注者へ）
+- **時代の解禁は 10 / 12 / 12**。プロンプトの例「9〜10 個」に対して、定住期・再建期は 12 にした。費用の小さい新しいノードが増えたので、10 だと時代が早く来すぎる（ボットで再建期 41 → 45 日、復興期 72 → 80 日は 10 / 12 / 10 の値。復興期の 12 で 09 の目標 90 日に近づく）
+- **研究担当 4 人のまま（`tests/research.test.ts` の pacing）では、再建期が 69 → 82 日**（定住期は 10 → 8 日）。人が増えない共同体では、時代を開くのに要る研究点が増えた分そのまま遅い。ボット（人が 2 → 60 人に増える）では再建期は 2 日遅れるだけ。プロンプトの「研究担当 4 人で 15 / 44 / 93 日」は 07 の目安で、09 で研究所・学校が乗る前提に組み直してからは 4 人では復興期に届かない（T1 の前も同じ）
+- 新しいノードは「途中の部分」の幅を広げるもの（各時代の小さな改良・建物・駐屯地の施設）にし、最終研究の前の流れ（F5→F8、W7→W8、A5→A7 など）に挟まないようにした（挟むと最終研究の到達が遅れる）。発注者の「最終研究はちょうどいい」を守るため、最終研究の前提は前と同じ（`tests/research-t1.test.ts`）
+- 効果の大きさは、同じ時代の古いノードより小さめ（+10〜30% や 1 つの建物）。積み重ねで大きくなるもの（食料生産 ×1.1・×1.05・×1.15、壁の耐久 ×1.1・×1.15）は、09 の目標の表が崩れないことをボットで確かめた
+
+### バランス（`docs/balance_log.md` §17）
+- `npm run balance`（279 ゲーム）の前後。堅実型・標準で 定住期 / 再建期 / 復興期 / 建国 **15 / 41 / 72 / 103 → 15 / 43 / 84 / 105**、拡張型 14 / 45 / 79 / 101 → 14 / 48 / 90 / 113、育てる 14 / 46 / 82 / 117 → 14 / 50 / 101 / 129。時代は 09 の目標（15 / 45 / 90 日前後）に近づき、建国は全部の組で 100〜140 日の中
+- 違反 0・保存 → 読込 3/3・放置型の崩壊は同じ日・崩壊の数は同じ（新しい崩壊はマルチ 2・3 人の拡張型 s5 の 2 つ。s5 はボットの「撃たない下限」のしきい値に乗るシードで、§17.4 の注）
+- 150 日目の研究の数: 47（全部）→ 堅実型 99・拡張型 90〜99・育てる 77〜81（取れる 102 のうち）
+- **注意**: 建国は前より 2〜12 日遅い（仲間を連れるボット・マルチの人数ごとが 10 日前後）。育てるボットの建国到達が 標準 5/6 → 4/6・低 5/6 → 3/6（150 日に間に合わない）。速めるなら再建期の解禁 12 → 10（`RESEARCH.nodesPerEra[2]`。全部の組で回した値は §17.2 の右の列: 建国 −2〜−7 日）
+
+### 確認
+- 単体: `tests/research-t1.test.ts`（新規 33 件）
+  - ツリー: 111 ノード・古い 56 の ID がそのまま・最終研究の前提が古いノード、全部に届き循環がない、古いセーブ（古い 56 の取得済み・封鎖・時代）の往復、時代のしきい値はどの時代も取れるノードの半分以下で、ちょうどしきい値で開く、並び（時代の列の中・同じカテゴリの前提より右・列の中で重ならない）
+  - 効果がどれも実装されている: `MOD_KEYS` の全キーと `FLAGS` の全旗が `src/sim` / `src/ui` で読まれている（静的な走査）、施設の解禁が `FACILITY_IDS` と一致し新しい 4 つが新しいノード
+  - **新しい 55 ノードすべての効果を sim で確かめる**（テストの題にノードの ID。カテゴリごとに 5〜7 件）: 柵の遅さと傷、襲来の予告、塔の命中、燃料、採集（実際の地図で `workMinute`、1.5 倍）、菜園・燻製・鶏小屋、士気（C11・C14・C18 の 1 日の差）、同行の回復（`party.heal` 50 → 52）、睡眠の回復、雇用（C20 で知識 5 → 6）、渡す武器（`issuedWeapons`）、ジープの席と燃料、救助の待ち、駐屯地の上限・防衛・畑・4 施設 など
+- `tests/research.test.ts`: 111 ノード、時代の解禁の手順を 10 / 12 に、pacing（研究担当 4 人で定住期・再建期）の題と注を T1 の後の 8 日・82 日に
+- `npm run check`（**50 ファイル・1,519 件通過、5 件スキップ**）・`npm run build` 通過
+- e2e（`pkill -f "vite preview"` の後、vitest と同時に流さない）: `e2e/research.spec.ts`（4 件）・`e2e/ui.spec.ts`（5 件）の **9 件すべて通過**
+  - `research.spec.ts`: 時代の解禁の手順を 10 ノードに、111 ノード・絞り込み（防衛建築 23・`tech-W1` が消える・`tech-F20` が見える・すべてで 111 に戻る）、幅 360px で横スクロールなし・絞り込みのボタンが画面に収まる・科学医療で 23
+  - `ui.spec.ts`「first steps」は **T1 の前（707ff2b）から落ちていた**（同じ所で同じ失敗を確認）。原因は V1 のジープのヒント（`tut.tip.jeep`、戦術層だけのヒント）: 人を雇って本拠にいると、指揮層では何も出ず「仕事」のヒントが出ない。テストを、雇ったら戦術層でジープのヒントを確かめて読んだことにし、指揮層に戻る形に直した（最後の「見た旗」の一覧に `seen.tut.jeep` が加わる）。ゲームの挙動は変えていない
+- スクリーンショット（目視済み）:
+  - `test-results/research-tree-1280.png`（1280×960。111 ノードの全体が 1 画面に入る。名前はどれも読める）
+  - `test-results/research-filter-1280.png`（防衛建築だけ。1 段の高さ）
+  - `test-results/research-360.png`（幅 360px。木はタブの中の箱で縦横に動き、箱と文字は 1280px と同じ大きさ）
+  - `test-results/research-360-filter.png`（幅 360px で科学・医療だけ。絞り込みのボタンは 2 行に折り返す）
+
+### 性能（e2e。sim 1 ステップ＋描画発行 20 回の中央値、1280×720）
+- `research.spec.ts`「research tab open」（研究タブを開いた状態、111 ノード）: **59〜60 ドローコール / 29.9 万〜30.4 万三角形 / sim 0.010 ms ＋ 描画発行 0.80〜1.25 ms**（3 回の範囲）。研究画面は DOM だけなので 3D の数は変わらない
+- `ui.spec.ts`「08 HUD + tracer」: **36 ドローコール / 16.6 万三角形 / sim 0.117〜0.185 ms ＋ 描画発行 2.57〜2.87 ms**
+- 新しい建物（鉄骨やぐら・トーチカ・逆茂木ほか）も、建物の描画の 2 つの InstancedMesh（不透明・半透明）の箱の組み合わせなので、種類が増えてもドローコールは増えない
+
+### 追加した共有型・データ
+- 共有型（`src/core/types.ts`・`src/gen/types.ts`）は **変えていない**
+- `src/data/techs.ts`: 55 ノード、`UnlockKind` に `'facility'`、`MOD_KEYS` に 33 キー、`FLAGS` に `apprentice`、`RESEARCH.nodesPerEra` を数から配列 `[10, 12, 12]` に（読むのは `nodesForEra(era)`）
+- `src/data/buildings.ts`: 17 の建物、`BuildingDef.foodPerDay` / `medicinePerDay`。`src/data/outposts.ts`: 4 施設と `eatMul`・`healMul`・`hurtMul`・`moraleDay`。`src/data/companions.ts`: `COMPANION.issued` に散弾銃・自動小銃
+- 関数の引数の変更: `outpostCap(o)` → **`outpostCap(o, state)`**（呼び出しは全部直した）
+- 新しいファイル: `tests/research-t1.test.ts`
+
+### 仕様からの変更点（更新した docs）
+- `docs/03_tech_tree.md`: 111 ノード全部の名前・費用・前提・効果（新しい 55 に 🆕）、時代の解禁、ボットの時代と建国の日
+- `docs/02_systems_spec.md`: §6.1 逆茂木・鉄骨やぐら・トーチカ、§6.2・§6.3 T1 の建物、§8.5 駐屯地の 4 施設と建てる順、§9 時代の解禁 10 / 12 / 12 と T1 のキー・読む関数・マルチの共有
+- `docs/balance_log.md` §17: 前後の表、しきい値の選び方、判断と注意
+- `prompts/B1_prefecture_bosses.md` の末尾に「T1 からの注意」
+
+### 未完了・既知の問題
+- 育てるボットの建国の到達が減った（標準 5/6 → 4/6、低 5/6 → 3/6）。発注者が「建国が遅い」と感じたら再建期の解禁を 12 → 10 にする（`RESEARCH.nodesPerEra[2]`、§17.2 の右の列）
+- 研究担当 4 人のままの共同体では再建期が 82 日（前は 69 日）。プロンプトの「研究担当 4 人で 44 日」の目安とは合わない（T1 の前から 4 人では合っていない。上の「判断したこと」）
+- 幅 360px の研究画面は、木の箱を縦横に動かして見る（全体の縮小表示はない）。絞り込みで 1 カテゴリにすると縦はほぼ収まる

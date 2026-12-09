@@ -134,6 +134,13 @@ test('first steps: the hints lead from walking to the first fence', async ({ pag
   await page.getByTestId('candidate-row').first().getByRole('button').click();
   // N1: the partner is there from the start; the hired one is the other survivor.
   await page.waitForFunction(() => window.__game!.state!.colony.survivors.filter((x) => !x.partner).length === 1);
+  // V1: with somebody hired, the tactical layer first points at the jeep beside the headquarters
+  // (a tactical-only tip, so the command layer shows no hint until it is read).
+  await page.evaluate(() => window.__game!.dispatch({ type: 'setMode', mode: 'tactical' }));
+  await expect(hint(page)).toHaveAttribute('data-hint', 'jeep');
+  await page.evaluate(() => window.__game!.dispatch({ type: 'markSeen', key: 'tut.jeep' }));
+  await page.evaluate(() => window.__game!.dispatch({ type: 'setMode', mode: 'command' }));
+  await expect(page.getByTestId('command-panel')).toBeVisible();
   await page.getByTestId('tab-people').click();
   await expect(hint(page)).toHaveAttribute('data-hint', 'job');
   await expect(page.locator('[data-testid="survivor-row"]:not([data-partner])').locator('.rec')).toContainText('★');
@@ -158,8 +165,9 @@ test('first steps: the hints lead from walking to the first fence', async ({ pag
   await expect(page.getByTestId('objectives')).toContainText('研究を始める');
   await page.screenshot({ path: 'test-results/08-first-fence.png' });
 
-  // The seen flags are part of the save: a reload does not start the hints over.
-  expect(await page.evaluate(() => Object.keys(window.__game!.state!.flags).filter((k) => k.startsWith('seen.tut.')).sort())).toEqual(['seen.tut.move', 'seen.tut.scope']);
+  // The seen flags are part of the save: a reload does not start the hints over. The steps done
+  // in play leave no flag; the jeep tip (read above) does.
+  expect(await page.evaluate(() => Object.keys(window.__game!.state!.flags).filter((k) => k.startsWith('seen.tut.')).sort())).toEqual(['seen.tut.jeep', 'seen.tut.move', 'seen.tut.scope']);
   expect(errors).toEqual([]);
 });
 

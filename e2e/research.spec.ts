@@ -84,13 +84,17 @@ test('research: from the palisade to earthworks to steel walls, an exclusive bra
 
   // T1: 111 nodes; the whole tree at 1280 px, and one category at a time with the filter.
   await expect(page.locator('.tech-node')).toHaveCount(111);
-  await page.screenshot({ path: 'test-results/research-tree-1280.png', fullPage: true });
+  // A taller window so the whole tree (about 1,150 x 570 px) fits under the hint in one picture.
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.locator('.tech-scroll').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/research-tree-1280.png' });
   await page.getByTestId('tech-filter-F').click();
   await expect(page.getByTestId('tech-filter-F')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.tech-node')).toHaveCount(23);
   await expect(page.getByTestId('tech-W1')).toHaveCount(0);
   await expect(page.getByTestId('tech-F20')).toBeVisible();
-  await page.screenshot({ path: 'test-results/research-filter-1280.png', fullPage: true });
+  await page.locator('.tech-scroll').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/research-filter-1280.png' });
   await page.getByTestId('tech-filter-all').click();
   await expect(page.locator('.tech-node')).toHaveCount(111);
   await page.getByTestId('tech-F3').click();
@@ -171,13 +175,15 @@ test('research: from the palisade to earthworks to steel walls, an exclusive bra
 
   // Narrow screens: the tree scrolls inside its own box; the filter buttons wrap.
   await page.setViewportSize({ width: 360, height: 640 });
+  await page.locator('.tech-scroll').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/research-360.png' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   const filter = await page.getByTestId('tech-filter-C').boundingBox();
   expect(filter!.x + filter!.width).toBeLessThanOrEqual(360);
   await page.getByTestId('tech-filter-S').click();
   await expect(page.locator('.tech-node')).toHaveCount(23);
-  await page.screenshot({ path: 'test-results/research-360-filter.png', fullPage: true });
+  await page.locator('.tech-scroll').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/research-360-filter.png' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(errors).toEqual([]);
 });
