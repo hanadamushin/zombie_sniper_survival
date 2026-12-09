@@ -819,7 +819,9 @@ window.__game = {
           const tz = Math.floor(z / TACTICAL.tile);
           if (!map.walk[tz * n + tx]) continue;
           const y = heightAt(map, x, z) + 1.6;
-          if (sightBlocked(map, [x, y, z], [b.pos[0], aimY, b.pos[2]])) continue;
+          const to: [number, number, number] = [b.pos[0] - x, aimY - y, b.pos[2] - z];
+          const hit = raycastWorld(map, [x, y, z], to, Math.hypot(to[0], to[1], to[2]));
+          if ((hit && hit.dist < Math.hypot(to[0], to[1], to[2]) - 4) || sightBlocked(map, [x, y, z], [b.pos[0], aimY, b.pos[2]])) continue;
           window.__game!.debug.clearZombies(x, z, 25);
           window.__game!.debug.teleport(x, z, Math.atan2(-(b.pos[0] - x), -(b.pos[2] - z)), Math.atan2(aimY - y, r));
           return true;
