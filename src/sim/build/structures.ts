@@ -210,6 +210,8 @@ interface Synced {
   baseSolids: number;
   baseLadders: number;
   basePlacements: number;
+  /** V1: a second key beside `rev` (the jeep's place). */
+  extra: number;
 }
 const synced = new WeakMap<TacticalMap, Synced>();
 
@@ -324,15 +326,16 @@ function addSolids(_state: GameState, ov: Overlay, map: TacticalMap, st: Structu
  * This is how the player, bullets and zombies meet built things through the ordinary collision
  * functions. `owner` null clears the extras.
  */
-export function syncSolids(map: TacticalMap, owner: object | null, rev: number, fill: (solids: Solid[], ladders: Ladder[]) => void): void {
+export function syncSolids(map: TacticalMap, owner: object | null, rev: number, fill: (solids: Solid[], ladders: Ladder[]) => void, extra = 0): void {
   let rec = synced.get(map);
   if (!rec) {
     if (owner === null) return;
-    synced.set(map, (rec = { owner: null, rev: -1, baseSolids: map.solids.length, baseLadders: map.ladders.length, basePlacements: map.placements.length }));
+    synced.set(map, (rec = { owner: null, rev: -1, extra: 0, baseSolids: map.solids.length, baseLadders: map.ladders.length, basePlacements: map.placements.length }));
   }
-  if (rec.owner === owner && rec.rev === rev) return;
+  if (rec.owner === owner && rec.rev === rev && rec.extra === extra) return;
   rec.owner = owner;
   rec.rev = rev;
+  rec.extra = extra;
   const hash = map.hash;
   for (const list of hash.solids) while (list.length > 0 && list[list.length - 1]! >= rec.baseSolids) list.pop();
   map.solids.length = rec.baseSolids;
@@ -351,11 +354,12 @@ export function syncSolids(map: TacticalMap, owner: object | null, rev: number, 
 }
 
 /** The home map gets the boxes and ladders of the standing structures. Cheap when nothing changed. */
-export function syncMap(state: GameState, map: TacticalMap): void {
+export function syncMap(state: GameState, map: TacticalMap, extra = 0, more?: (solids: Solid[]) => void): void {
   syncSolids(map, state.build, state.build.gridRev, (solids, ladders) => {
     const ov = overlayOf(state, map.walk);
     for (const st of state.build.structures) if (isBuilt(st)) addSolids(state, ov, map, st, solids, ladders);
-  });
+    more?.(solids); // V1: the jeep beside the headquarters
+  }, extra);
 }
 
 /** Thickness of a gate's leaves (m): what zombies press against. */

@@ -351,7 +351,7 @@ describe('N1: the partner', () => {
     colony.survivors = colony.survivors.filter((x) => !x.partner);
     const loaded = deserialize(JSON.stringify(old));
     expect(loaded.version).toBe(STATE_VERSION);
-    expect(STATE_VERSION).toBe(13);
+    expect(STATE_VERSION).toBeGreaterThanOrEqual(13); // V1 raised it to 14
     expect(loaded.colony.survivors.some((x) => x.partner)).toBe(false);
     const again = deserialize(serialize(g.state));
     expect(partnerOf(again)?.name).toBe(partnerOf(g.state)!.name);

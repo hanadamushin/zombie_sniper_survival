@@ -536,7 +536,9 @@ export class GuestSession {
     // --- C1: the host's companions (their slow state comes with the colony in the meta messages) ---
     if (m.tactical) {
       this.matePoses.clear();
-      for (const s of m.colony.survivors) {
+      // V1: and the people under protection, who walk with them.
+      const walkers = m.colony.rescued?.length ? [...m.colony.survivors, ...m.colony.rescued] : m.colony.survivors;
+      for (const s of walkers) {
         const e = s.party ? this.mates.get(s.id) : undefined;
         if (!e || !s.party) continue;
         sample(e.track, rt, v, [3]);

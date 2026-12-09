@@ -166,7 +166,8 @@ export interface WorldState {
   homeCell: CellId | null;
   outposts: Outpost[];
   expeditions: Expedition[];
-  travel: { from: CellId; to: CellId; path: CellId[]; progress: number } | null;
+  travel: { from: CellId; to: CellId; path: CellId[]; progress: number } | null;   // 06: fast?、V1: jeep?（ジープで移動中）
+  jeep?: JeepState;                   // V1（STATE_VERSION 14）: { cell, pos: [x, z] | null, rot?, fuel }
   hordeMeter: number;
   pendingHorde: { arrivesDay: number; arrivesMinute: number; size: number; dir: number } | null;
 }
@@ -330,6 +331,13 @@ export interface Expedition { id: EntityId; members: EntityId[]; target: CellId;
 - 拠点内の移動は `ai.ts`（見た目のみ。プレイヤーが本拠セルにいる間だけ動く）。仮の配置は `COLONY.camp`
 - プレイヤーの死: `tactical/combat.ts` は `deadT` を `DEATH_HOLD` で止めるだけ。`colony/morale.ts` の `updatePlayerDeath` が復帰か敗北を決める
 - **ベッドと相棒（N1、STATE_VERSION 13）**: `colony/rest.ts`（`bedSpots`・`bedInReach`・`sleepBlocked`・`useBed`・`bedsStep`・`wakeReason`・`sleepStep`）と `colony/partner.ts`（`addPartner`・`partnerInReach`・`renameSurvivor`）。眠っている間（`GameState.sleep`）は `sim/index.ts` の `tick` が入力を空にし、日のフックの後に `sleepStep` が 1 ステップあたり `REST.bed.minutesPerStep` 分だけ時刻を進めて全システムの minute / hour / day フックを回す（`flags.skipping` は立てない）。相棒は `main.ts` の `chooseStart` とボットの `newGame` が `beginAt` の後に足す（`beginAt` を使う単体テストには出ない）。名前の入力欄は戦術層の上のダイアログで、開いている間 `input/modal.ts` が操作を止める。吹き出しは `render/tactical/bubble.ts`（文言は `ui/guide.ts` の `partnerBubble` を main.ts が渡す）
+- **ジープと救出（V1、STATE_VERSION 14）**: 数値は `data/jeep.ts`（`JEEP`）。状態は `world.jeep?: JeepState {cell, pos: [x, z] | null, rot?, fuel}`（`pos` null = その区域にまだ置いていない）、`world.travel.jeep?`、`colony.rescued?: Survivor[]`（保護した人。`Survivor.rescued {from, day, left?}` と `party: CompanionState`（`order: 'follow'` ついて来る / `'wait'` 置いて来た、`slot` は `COMPANION.max` 以上））、`PartyProposal.jeep? / fuel?`
+  - `sim/world/jeep.ts`: 燃料（`tripFuel`・`fuelOnHand`・`fuelAfter`・`fuelToPump`・`burnFuel`・`pourFuel`・`jeepCan`）、座席（`seatsOf` → `{crew, rescued, riding, free, over}`）、出発できない理由（`cannotDrive` → `noJeep` / `jeepSeats` / `noFuel`）、出発と到着（`boardJeep`・`partyArrived(c, cell, byJeep)`）、E（`useJeep`: 拠点なら保護した人を降ろす、ほかは `jeepUsed` を出す）、倒れたとき（`jeepAfterFall`）、区域での置き場所（`parkJeep`・`keepJeep`・`jeepInArea`）と当たり判定（`jeepSolids`、`Solid.ref = JEEP_REF (−2)`・`kind: 'prop'`。`build/index.ts` が `syncSolids(…, extra = jeepKey)` で本拠・駐屯地・ふつうの区域のどれにも差し込む）
+  - `sim/world/travel.ts`: `TravelHow = boolean | 'jeep'`（false 徒歩 / true ファストトラベル / 'jeep'）。`legMinutes`・`travelFactor`・`findRoute` がこれを取る。`advanceTravel` はジープの `cell` を一行と一緒に進める。`proposals.ts` の `travelPlan` / `startTravel` / `proposeTravel` も同じ
+  - `sim/colony/rescue.ts`: `addRescued`（拠点以外のセルで出会った人）・`welcome`（候補にする）・`leaveBehind`・`walkedIn`・`rescueStep`（毎ステップ: 死・待っている人の合流）・`rescueDay`（待ちくたびれて隠れ直す）・`followers` / `waitingIn` / `waitingCells` / `rescueRoom`。区域での体は `tactical/companions.ts` が同行者と同じ runtime で歩かせる（`walkersOf` = 同行者 ＋ 保護した人。`CompanionPose.civil` が付き、戦わない・探索しない・感染しない）
+  - コマンド: `travel` に `jeep?`。イベント: `jeepUsed`（`PERSONAL_EVENTS`: 押した人にだけ届く。`main.ts` が戦略地図を開く）・`rescued{id, cell}`・`rescuedLeft{cell, n, why: 'seats'|'fell'}`・`rescuedWalked{n}`・`rescuedJoined{id}`・`rescuedLost{id, reason: 'died'|'left'}`（`net/host.ts` の `FORWARDED_EVENTS`）。`Interaction.kind` に `jeep`
+  - 修飾キー `jeep.time` / `jeep.fuel`（S7b）。探索の表 `gasoline`（`LootTableId`）
+  - 描画 `render/tactical/jeep.ts`（頂点色の 1 メッシュ）、保護した人は `render/tactical/companions.ts` の同じインスタンス（武器なし・色違い。上限 `COMPANION.max + JEEP.maxRescued`）。UI は `ui/world/WorldMap.tsx`（行き先の枠・印）・`ui/components/Tactical.tsx`（方位の印・遠いときの距離・保護の一覧）・`ui/command/CommandPanel.tsx`（備蓄の帯のタンク・雇用タブの注記）
 - **掃討の遠征（E1、STATE_VERSION 11）**: `colony/expeditions.ts` の `expeditionPlan`（倒す見込み・弾薬）・`returnChance(…, purpose)`・`expeditionHours`。数値は `COLONY.expedition.sweep`。結果の日誌は `log.expSwept` / `log.expCleared` / `log.expUnfired`、イベント `expeditionSent.purpose`・`expeditionReturned.purpose / kills`、断る理由 `sweepWeapon` / `purpose`。戦略地図の印 `MapMarker.kind` に `scavenge` / `sweep`
 - **同行（C1、STATE_VERSION 10）**: 同行者は `colony.survivors` の人のまま `location: { kind: 'party' }` と `Survivor.party: CompanionState`（指示 `order: 'follow'|'wait'|'goto'`・`hold`、いる区域 `cell`（−1 = 道中・まだ置いていない）、`pos` / `yaw`、`goal`、支給品 `issued` か棚の銃 `gun`、`mag` / `ammo`、持ち物 `carry`、列の順 `slot`）。数値は `data/companions.ts`
   - `colony/companions.ts`: 指名・解除（`join` / `release`、理由は `cannotJoin`）、武器（`arm`、`issuedWeapons`）、B での補充（`resupplyCompanions`）、本拠の区域での納品（`depositCompanions`、毎分）、食事（`companionMeal`: 本拠の備蓄 → 持参 → プレイヤーの所持）、死（`companionStep` が体力 0 の人を `killSurvivor(…, 'bitten')`）、プレイヤーの一人用の死で全員帰宅（`companionsHome`）。持ち物を倒れた場所に残すのは `colony/pack.ts` の `leavePack`（MP2 の `remains` を `pid = −生存者 id` で使う）。賃金 ×`wageMul` は `economy.ts payWages`、食事は `serveMeal`、士気は `morale.ts dailyMorale`
@@ -349,7 +357,7 @@ xoshiro128**。状態はプレーンオブジェクトで、関数に渡して�
 **コマンド**（UI・入力 → sim）: 判別共用体 `Command`。`dispatch(cmd)` でキューに積み、次の tick 冒頭で適用。
 例: `{type:'assignJob', survivor, job}`, `{type:'placeBlueprint', def, tx, ty, rot}`, `{type:'cancelStructure', id}`,
 `{type:'hire', candidate}`, `{type:'dismiss', survivor}`, `{type:'startResearch', id}`, `{type:'setAllocation', allocation}`, `{type:'dismissEnding'}`（07）,
-`{type:'sendExpedition', members, target, weapon, purpose?}`, `{type:'foundOutpost', cell}`, `{type:'travel', to}`,
+`{type:'sendExpedition', members, target, weapon, purpose?}`, `{type:'foundOutpost', cell}`, `{type:'travel', to, fast?, jeep?}`（V1: `jeep` はジープで）,
 `{type:'setSpeed', speed}`, `{type:'buyFood', amount, source}`, `{type:'buySupply', resource, amount}`（09b: 耳で弾薬・金属・部品・医薬品・燃料）, `{type:'resupply'}`, `{type:'setMode', mode}`
 
 プレイヤーのリアルタイム操作（移動・視点・射撃）はコマンドではなく、毎ステップ渡す `InputFrame`:
@@ -377,6 +385,7 @@ G1 が追加: コマンド `outpostRoles{id, roles}`・`outpostPriority{id, orde
 07 が追加: コマンド `dismissEnding`、`startResearch` / `setAllocation` を実装（research システム）。イベント `techCompleted{id}`, `eraAdvanced{era}`, `victory{tech}` を発火。`candidateFound.by` に `'radio'`。拒否理由 `unknownTech` / `techDone` / `techLocked` / `techEra` / `techPrereq` / `badAllocation` / `popCap`、`assignJob` の `locked`。
 C1 が追加: コマンド `companion{survivor, on}`・`companionWeapon{survivor, issued?, rack?}`（colony）、`companionOrder{order: 'follow'|'wait'|'toggleWait'|'goto'|'fire'|'hold'|'toggleFire', survivor?, at?}`（tactical）。イベント `companionShot{survivor, pos, dir, weapon}`・`companionHurt{survivor, hp, infected}`・`companionChanged{survivor, on}`・`companionOrdered{order}`。拒否理由 `hostOnly` / `already` / `outNow` / `notFit` / `partyFull` / `noCompanions` / `noPoint` / `unknownWeapon` / `unknownSurvivor`。`Bullet.companion?`、死因 `bitten`。
 MP3 が追加: コマンド `mpVote{id, yes}`（world。`travel` と同じく差し替えずに実行: `sim/index.ts` の `PARTY_COMMANDS`）。マルチでは `travel` が提案になり、`setSpeed` は投票になる（`pid` で誰の票か）。イベント `proposalMade{id, kind: 'travel'|'boat', by, to}`・`proposalEnded{id, outcome: 'agreed'|'refused'|'withdrawn'|'void', by}`、`colonyLog.who?`。断る理由 `proposalOpen` / `noProposal` / `notInRoom` / `alreadyTravelling` / `noBoat`
+V1 が追加: `travel` に `jeep?`。イベント `jeepUsed`・`rescued`・`rescuedLeft`・`rescuedWalked`・`rescuedJoined`・`rescuedLost`（上の「ジープと救出」）。拒否理由 `noJeep` / `jeepSeats` / `noFuel` / `rescueFull`。
 `dayStarted` は 00:00 に、同じ tick の `hourStarted{hour:0}` より先に発火する。
 
 イベントは tick 中にバッファされ、tick 末に購読者へ配信（`sim.events.on(type, fn)` / `onAny`）。sim 内システムが他システムのイベントを見る場合は「次の tick で処理」と決め、`ctx.prevEvents`（直前の tick で出たイベント）を読む。

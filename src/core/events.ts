@@ -124,6 +124,19 @@ export type GameEvent = { pid?: number } & (
   | { type: 'companionChanged'; survivor: EntityId; on: boolean }
   /** An order was given to the companions (the toggles resolved: what they do now). */
   | { type: 'companionOrdered'; order: 'follow' | 'wait' | 'goto' | 'fire' | 'hold' }
+  // --- the jeep and the rescued (V1) ---
+  /** E at the jeep: the strategic map opens for whoever pressed it. */
+  | { type: 'jeepUsed' }
+  /** Someone found far from the base came under the player's protection. */
+  | { type: 'rescued'; id: EntityId; cell: CellId }
+  /** Rescued people were left to wait in `cell` (no seat in the jeep / the player fell). */
+  | { type: 'rescuedLeft'; cell: CellId; n: number; why: 'seats' | 'fell' }
+  /** The party walked into the base / an outpost with rescued people: they have to be driven there. */
+  | { type: 'rescuedWalked'; n: number }
+  /** Someone left waiting joined the party again. */
+  | { type: 'rescuedJoined'; id: EntityId }
+  /** A rescued person died, or went back into hiding after waiting too long. */
+  | { type: 'rescuedLost'; id: EntityId; reason: 'died' | 'left' }
   // --- multiplayer (MP3) ---
   /** A player proposed to move the party (`by`: room id): everyone is asked. */
   | { type: 'proposalMade'; id: number; kind: 'travel' | 'boat'; by: number; to: CellId }
@@ -147,7 +160,7 @@ export type GameEvent = { pid?: number } & (
 export const PERSONAL_EVENTS: ReadonlySet<GameEvent['type']> = new Set<GameEvent['type']>([
   'shotFired', 'earsCollected', 'playerHurt', 'playerDied', 'dryFire', 'reloadStarted', 'reloadDone', 'knifeSwing',
   'playerInfected', 'playerRevived', 'weaponSwitch', 'weaponReady', 'weaponFound', 'weaponTaken', 'arrowsPicked',
-  'spotSearched', 'resupplied', 'earsDeposited', 'crafted', 'commandRejected', 'remainsLooted',
+  'spotSearched', 'resupplied', 'earsDeposited', 'crafted', 'commandRejected', 'remainsLooted', 'jeepUsed',
 ]);
 
 export type GameEventType = GameEvent['type'];

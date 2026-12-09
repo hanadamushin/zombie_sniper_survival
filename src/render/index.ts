@@ -26,6 +26,7 @@ import { createSurvivorRenderer } from './tactical/survivors.ts';
 import { createZombieRenderer } from './tactical/zombies.ts';
 import { createViewmodelRenderer } from './tactical/viewmodel.ts';
 import { createPickupRenderer } from './tactical/pickups.ts';
+import { createJeepRenderer } from './tactical/jeep.ts';
 
 export interface RenderContext {
   readonly renderer: THREE.WebGLRenderer;
@@ -203,6 +204,7 @@ export function createRenderer(canvas: HTMLCanvasElement, events: EventBus): Ren
   api.register(createEffectsRenderer());
   api.register(createShotRenderer()); // 08: the streak behind the player's own round
   api.register(createPickupRenderer());
+  api.register(createJeepRenderer()); // V1: the jeep where it stands
   api.register(createViewmodelRenderer()); // W1: its own pass after the scene (afterDraw)
   api.register(createScopeRenderer()); // last: drawn over everything
   return api;

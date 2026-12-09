@@ -1,5 +1,6 @@
 // Start location candidates (docs/02_systems_spec.md §2.4) and placing the player on the map.
 
+import { JEEP } from '../../data/jeep.ts';
 import { foundBase } from '../build/blueprints.ts';
 import type { RngState } from '../../core/rng.ts';
 import { rand } from '../../core/rng.ts';
@@ -135,4 +136,6 @@ export function beginAt(state: GameState, grid: StaticGrid, cell: CellId): void 
   state.world.travel = null;
   reveal(state, grid, cell, R.intelRadius);
   foundBase(state); // headquarters and the first field (06)
+  // V1: the jeep stands beside the headquarters (it is given its place when the area is made).
+  state.world.jeep = { cell, pos: null, fuel: JEEP.startFuel };
 }

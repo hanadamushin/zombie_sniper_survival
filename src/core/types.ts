@@ -14,7 +14,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 13;
+export const STATE_VERSION = 14;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -119,6 +119,9 @@ export interface PartyProposal {
   to: CellId;
   /** travel: between the base and outposts (06). */
   fast?: boolean;
+  /** V1: travel by jeep (the fuel as proposed is in `fuel`). */
+  jeep?: boolean;
+  fuel?: number;
   /** boat: over to the island, or back to the shore. */
   boat?: 'over' | 'back';
   /** Game minutes the journey takes (as proposed). */
@@ -151,11 +154,26 @@ export interface WorldState {
   weaponsTaken?: Record<string, string[]>;
   /** O1: the hidden stashes (Okinawa, Hashima; BALANCE.okinawa / hashima): what has been taken. Absent = untouched. */
   stashes?: Partial<Record<StashId, StashState>>;
-  /** `fast` (06): between the base and outposts, one cell per game hour. */
-  travel: { from: CellId; to: CellId; path: CellId[]; progress: number; fast?: boolean } | null;
+  /** `fast` (06): between the base and outposts, one cell per game hour. V1: `jeep` — by car (data/jeep.ts). */
+  travel: { from: CellId; to: CellId; path: CellId[]; progress: number; fast?: boolean; jeep?: boolean } | null;
+  /** V1: the jeep (one per game; absent in a state that never began at a base). */
+  jeep?: JeepState;
   hordeMeter: number;
   /** A horde on its way (06). `dir` is the bearing it comes from (radians, 0 = north, clockwise); `warned` once the colony knows. */
   pendingHorde: { arrivesDay: number; arrivesMinute: number; size: number; dir: number; warned?: boolean } | null;
+}
+
+/**
+ * V1: the Self-Defense Force jeep. It stands in `cell` (while the party drives: the cell they are in);
+ * `pos` is where in that cell's operation area (null until the area has been entered and a free spot
+ * found: sim/world/jeep.ts `parkJeep`), `rot` its heading in quarter turns (0: nose to the north).
+ */
+export interface JeepState {
+  cell: CellId;
+  pos: [number, number] | null;
+  rot?: 0 | 1 | 2 | 3;
+  /** Fuel aboard. */
+  fuel: number;
 }
 
 /** O1: the hidden stashes. */
@@ -534,6 +552,13 @@ export interface ColonyState {
   memorial: { name: string; day: number; cause: string }[];
   /** Day on which the hideouts of a cell were last set up (cell id -> day). */
   metCells: Record<string, number>;
+  /**
+   * V1: people met away from the base and the outposts, under the player's protection: they walk with
+   * the player (or wait where the jeep had no seat for them) until the jeep has brought them to the
+   * base or an outpost, where they become candidates (sim/colony/rescue.ts). Each has `rescued` and a
+   * `party` (their body in the field, as a companion's). Absent = nobody.
+   */
+  rescued?: Survivor[];
 }
 /**
  * One day of the ledger. Ears: income - wages - food - other = change of the ear stock.
@@ -603,6 +628,13 @@ export interface Survivor {
   // --- added by N1 (save version 13) ---
   /** The protagonist's partner (one per game, the host's in multiplayer; never in a save from before 13). */
   partner?: true;
+  // --- added by V1 (save version 14) ---
+  /**
+   * Under the player's protection (in ColonyState.rescued, not yet a candidate): the cell they were
+   * found in and the day; `left` — the day they were left behind to wait (no seat in the jeep, or the
+   * player fell). Their `party.order` says whether they walk with the player (`follow`) or wait.
+   */
+  rescued?: { from: CellId; day: number; left?: number };
 }
 
 /**

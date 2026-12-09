@@ -29,6 +29,7 @@
   --steel: #7f9bb0;
   --supply: #6fa8ff;
   --boat: #ffb347;
+  --jeep: #b7c95a;
   --line: rgba(222, 205, 160, 0.16);
   --line-2: rgba(222, 205, 160, 0.32);
   --line-3: rgba(222, 205, 160, 0.55);
@@ -576,6 +577,17 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .compass-mate[data-color='2'] { color: #79c47e; }
 .compass-mate[data-color='3'] { color: #d77079; }
 .compass-mate[data-dead='true'] { opacity: 0.55; text-decoration: line-through; }
+/* V1: the jeep on the compass (its own line under the raiders' and the mates' marks) */
+.compass-jeeps { position: absolute; left: 50%; top: calc(100% + 28px); width: 200px; height: 14px; transform: translateX(-50%); pointer-events: none; }
+.compass-jeep { position: absolute; top: 0; transform: translateX(-50%); padding: 0 3px; border-radius: 2px; background: var(--jeep); color: #1a1f0c; font-size: 11px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+.jeep-hint .arrow { color: var(--jeep); }
+.party-list .mate.rescued .mammo { color: #ffd9a0; }
+.party-list .mate.rescued[data-order='wait'] .mname { color: var(--paper-dim); }
+/* V1: fuel stands out in the stores (the jeep runs on it) */
+.stock-strip [data-res='fuel'] { padding: 0 5px; border: 1px solid var(--jeep); border-radius: var(--r1, 3px); }
+.stock-strip [data-res='fuel'] small { color: var(--jeep); }
+.map-info .route .jeep-line { margin: 2px 0; color: var(--jeep); }
+.rescued-note { border-left: 3px solid #ffd9a0; padding-left: 6px; }
 
 .guide { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); max-width: min(92%, 560px); padding: 5px 12px; border-radius: var(--r2); background: rgba(24, 22, 15, 0.86); border: 1px solid var(--khaki); font-size: var(--fs-m); text-align: center; }
 

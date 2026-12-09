@@ -63,6 +63,9 @@ const LEVEL_OF: Record<string, NoticeLevel> = {
   'log.outpostBuilt': 'good', 'log.hiredAtOutpost': 'good',
   // N1
   'log.partnerDied': 'danger', 'log.sleepWoken': 'warn', 'log.partnerNamed': 'good',
+  // V1: the people under protection
+  'log.rescued': 'good', 'log.rescuedArrived': 'good', 'log.rescuedRejoined': 'good', 'log.rescuedLeft': 'warn', 'log.rescuedLeftFell': 'warn',
+  'log.rescuedWalked': 'warn', 'log.rescuedGone': 'warn', 'log.rescueFull': 'warn', 'log.rescuedListFull': 'warn', 'log.rescuedDied': 'danger',
 };
 /** Seconds a toast stays up, by level. */
 const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, danger: 9 };
@@ -139,7 +142,7 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
         break;
       // C1: a companion bitten (the death itself comes through the colony log).
       case 'companionHurt': {
-        const who = s.colony.survivors.find((x) => x.id === e.survivor);
+        const who = s.colony.survivors.find((x) => x.id === e.survivor) ?? s.colony.rescued?.find((x) => x.id === e.survivor); // V1: or someone under protection
         if (who && e.hp > 0) push(e.infected ? 'danger' : 'warn', t(e.infected ? 'note.companionInfected' : 'note.companionHurt', { name: who.name, hp: Math.round(e.hp) }));
         break;
       }

@@ -22,7 +22,7 @@ import { t, type TextKey } from './i18n/ja.ts';
 
 export type StepId = 'move' | 'scope' | 'shoot' | 'ears' | 'meet' | 'hire' | 'job' | 'fence' | 'research' | 'map' | 'expedition' | 'outpost';
 /** Hints that are not part of the sequence: shown once, when the situation comes up. */
-export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party' | 'outpostHere' | 'bed';
+export type TipId = 'ammo' | 'tower' | 'hq' | 'moat' | 'cross' | 'night' | 'okinawa' | 'hashima' | 'weapons' | 'party' | 'outpostHere' | 'bed' | 'jeep' | 'rescue';
 
 export interface Hint {
   id: StepId | TipId;
@@ -47,7 +47,7 @@ const hasStructure = (s: GameState, pred: (def: string) => boolean): boolean => 
 const people = (s: GameState): number => s.colony.survivors.filter((x) => !x.partner).length + s.colony.memorial.length;
 
 /** N1: the lines the partner says instead of the hint (ui/i18n/ja.ts `tut.p.<id>`, short `tut.ps.<id>`). */
-const PARTNER_LINES: ReadonlySet<string> = new Set(['move', 'scope', 'shoot', 'ears', 'meet', 'hire', 'job', 'fence', 'bed', 'night', 'hq']);
+const PARTNER_LINES: ReadonlySet<string> = new Set(['move', 'scope', 'shoot', 'ears', 'meet', 'hire', 'job', 'fence', 'bed', 'night', 'hq', 'jeep', 'rescue']);
 /** N1: the partner, when she is where she can talk to the player (at the base or out with them). */
 export function partnerVoice(s: GameState): Survivor | null {
   const mate = partnerOf(s);
@@ -153,6 +153,8 @@ function tipFor(s: GameState): Hint | null {
   if (!seen(s, 'ammo') && ammo + s.player.weapon.mag <= 40 && stepDone(s, 'shoot')) return tip('ammo', 'tut.tip.ammo', 'tactical');
   // W1: the second weapon picked up: how to switch, and that gunshots carry.
   if (!seen(s, 'weapons') && s.player.loadout.slots.filter(Boolean).length >= 2) return tip('weapons', 'tut.tip.weapons', 'tactical');
+  // V1: the first person taken under protection: they have to be driven home.
+  if (!seen(s, 'rescue') && (s.colony.rescued?.length ?? 0) > 0) return tip('rescue', 'tut.tip.rescue');
   // C1: the first companion out: the three order keys.
   if (!seen(s, 'party') && s.colony.survivors.some((x) => x.location.kind === 'party')) return tip('party', 'tut.tip.party', 'tactical');
   // G1: the first time the player stands in one of their outposts: what can be decided only there.
@@ -162,6 +164,8 @@ function tipFor(s: GameState): Hint | null {
   if (!seen(s, 'moat') && isUnlocked('moat', s)) return tip('moat', 'tut.tip.moat');
   // N1: the night's attack is over (or will not come): the bed.
   if (!seen(s, 'bed') && playerAtHome(s) && !s.sleep && bedHours(s.time.minute) && sleepBlocked(s, 'home') === null && s.tactical) return tip('bed', 'tut.tip.bed', 'tactical');
+  // V1: once somebody has been hired: the jeep beside the headquarters.
+  if (!seen(s, 'jeep') && playerAtHome(s) && s.world.jeep?.cell === s.player.cell && stepDone(s, 'hire') && s.tactical) return tip('jeep', 'tut.tip.jeep', 'tactical');
   const hour = s.time.minute / 60;
   if (!seen(s, 'night') && hour >= 17.5 && hour < 20 && playerAtHome(s) && stepDone(s, 'hire')) return tip('night', 'tut.tip.night');
   return null;

@@ -35,3 +35,9 @@
 - チュートリアルのヒントは相棒が本拠か同行にいる間、彼女の台詞になる（`ui/guide.ts` の `voiced`、`PARTNER_LINES`、`ja.ts` の `tut.p.<id>`・吹き出し `tut.ps.<id>`）。研究のヒント（`research`）は今は台詞にしていない。研究まわりのヒントの文言を変える・足すなら、台詞も揃えるか `PARTNER_LINES` に入れない
 - 特性 `partner`（`src/data/traits.ts`）は士気の下がり幅・ほかの人の士気・遠征の生還率に効く。研究でこれらの式（`changeMorale`・`dailyMorale`・`returnChance`）を変えるなら、相棒の倍率が二重に掛からないかを見る
 - 研究で建てられる建物が増えても、ベッド（`bed`、最初から建てられる）は解禁の一覧に入っている（`tests/research.test.ts` の最初の解禁の一覧）
+
+## V1 からの注意（ジープと燃料・救出、2026-12-09）
+- **車両整備（S7b）はジープにも効く**: 修飾キー `jeep.time`（所要時間 ×0.7）と `jeep.fuel`（燃料 ×0.7）を足した（`src/data/techs.ts`。徒歩の `travel.time` ×0.4・ファストトラベルの `travel.fast` ×0.5 とは別。徒歩の倍率をそのまま掛けると 1 セル 12 分になるので分けた）。研究を足すなら、ジープ向けの効果はこの 2 つのキーに（`getMod(state, 'jeep.time' | 'jeep.fuel', base)`）。座席（`JEEP.seats` 6）・タンク（`JEEP.tank` 20）・保護できる人数（`JEEP.maxRescued` 8）は今はデータの定数で、研究で変えるなら `sim/world/jeep.ts` の `seatsOf`・`filled`、`colony/rescue.ts` の `rescueRoom` を `getMod` に通す
+- 説明文 `tech.S7b.desc`（`ja.ts`）と `docs/03_tech_tree.md` の S7b の行を書き直してある
+- ヒントに `jeep`・`rescue` を足した（`ui/guide.ts`、相棒の台詞 `tut.p.jeep` / `tut.p.rescue`）
+- 釣り合い: ボットは全員ジープを使う（`Policy.jeep`、`tests/balance/harness.ts`）。徒歩との比較は `npm run balance` の `jeep` の組（`docs/balance_log.md` §16）。建国の日数を組み直すとき、ジープの有無で建国は ±3 日しか動かない（移動はボットの 1 日のごく一部）

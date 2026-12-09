@@ -372,6 +372,13 @@ export function createAudio(deps: Deps): Audio {
       case 'survivorDied': low(0.35); break;
       case 'survivorLeft': low(0.2); break;
       case 'candidateFound': chime([392, 493.9], 0.2, 0.15, 'triangle'); break;
+      // V1: the jeep and the people under protection.
+      case 'jeepUsed': if (e.pid === undefined) { knock(2, 0.25); low(0.22); } break;
+      case 'rescued': chime([329.6, 392], 0.2, 0.15, 'triangle'); break;
+      case 'rescuedJoined': chime([392], 0.15, 0.12, 'triangle'); break;
+      case 'rescuedLeft':
+      case 'rescuedWalked':
+      case 'rescuedLost': low(0.2); break;
       case 'expeditionReturned': knock(3, 0.3); break;
       case 'resupplied': click(0.4, 1800); click(0.3, 2600); break;
       case 'outpostFounded': chime([392, 523.3, 659.3], 0.3, 0.16, 'triangle'); break;

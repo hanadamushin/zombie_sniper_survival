@@ -295,7 +295,8 @@ export class SnapshotEncoder {
     const mates = t ? companionPoses(state) : [];
     w.u8(mates.length);
     for (const q of mates) {
-      const s = state.colony.survivors.find((x) => x.id === q.id);
+      // V1: the rescued walk with them (their hp is in colony.rescued).
+      const s = (q.civil ? state.colony.rescued : state.colony.survivors)?.find((x) => x.id === q.id);
       w.u32(q.id);
       w.u16(qx(q.pos[0]));
       w.u16(qx(q.pos[2]));

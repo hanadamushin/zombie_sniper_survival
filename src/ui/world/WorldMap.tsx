@@ -7,6 +7,9 @@ import { BALANCE } from '../../data/balance.ts';
 import { cluesRead, stashKnown, stashLeft, stashTotalLeft } from '../../sim/world/stash.ts';
 import { dangerOf, isCleared } from '../../sim/world/derive.ts';
 import { findRoute, travelFactor, travelMinutesLeft } from '../../sim/world/travel.ts';
+import { fuelAfter, fuelOnHand, fuelToPump, jeepCan, jeepHere, seatsOf, tripFuel } from '../../sim/world/jeep.ts';
+import { followers, waitingCells } from '../../sim/colony/rescue.ts';
+import { JEEP } from '../../data/jeep.ts';
 import { forecastInfection } from '../../sim/research/forecast.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
 import { BUILD } from '../../data/buildings.ts';
@@ -21,7 +24,7 @@ import { mateColour, mateViews } from '../../sim/tactical/party.ts';
 import { RENDER } from '../../data/render.ts';
 import type { UiActions } from '../store.ts';
 import { cellName, fmt, formatDuration, intelOf, knownCount, roughly, zBand, zBandValue } from './info.ts';
-import { LANDMARK_COLOR, MapCanvas, MARKER_COLOR, SUPPLY_COLOR, setSupplyGlyph, type MapFocus, type MapMarker } from './MapCanvas.tsx';
+import { LANDMARK_COLOR, MapCanvas, MARKER_COLOR, SUPPLY_COLOR, setJeepGlyph, setSupplyGlyph, type MapFocus, type MapMarker } from './MapCanvas.tsx';
 import { allLandmarks } from '../../gen/real/landmarks.ts';
 import { legendGradient, lootColor, popColor, UNKNOWN, zColor } from './palette.ts';
 import type { Pin } from '../../net/index.ts';
@@ -95,6 +98,20 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
     [grid, selected, here, travel, stations],
   );
 
+  // V1: by jeep, when it stands in this cell.
+  const jeepCell = state.world.jeep?.cell ?? -1;
+  const jeepRoute = useMemo(
+    () => (grid && selected !== null && selected !== here && !travel && jeepCell === here ? findRoute(grid, here, selected, 'jeep') : null),
+    [grid, selected, here, travel, jeepCell],
+  );
+  // ... and the drive from there to the nearest pump (is there fuel left for it?).
+  const techs = state.research.done.length;
+  const backFuel = useMemo(
+    () => (grid && jeepRoute && selected !== null ? fuelToPump(state, grid, selected) : 0),
+    // (`state` is mutated in place; the station and technology counts stand in for it)
+    [grid, jeepRoute, selected, stations, techs],
+  );
+
   if (!grid || state.world.gridW !== grid.gridW) return <div class="mode-layer world" data-testid="mode-world" />;
   const cells = state.world.cells;
   // Epidemiological survey (S7a): the zombie view can show where they will be in a week.
@@ -111,6 +128,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
 
   // 07c: the base and every outpost are where ammunition is taken (B): badge + the rounds there.
   setSupplyGlyph(t('world.supplyGlyph'));
+  setJeepGlyph(t('world.jeepGlyph'));
   const markers: MapMarker[] = [];
   let hereLabel = t('world.here');
   // Caches (07c): known in the cells that have been walked; one marker per cell with the count and the rounds left.
@@ -152,6 +170,10 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
     parties.set(key, g);
   }
   for (const g of parties.values()) markers.push({ cell: g.cell, kind: g.kind, label: t(`world.exp.${g.kind}`, { n: g.n }) });
+  // V1: the people left waiting for the jeep, and the jeep itself.
+  for (const w of waitingCells(state)) markers.push({ cell: w.cell, kind: 'rescued', label: t('world.rescuedLabel', { n: w.n, days: w.days }) });
+  const jeep = state.world.jeep;
+  if (jeep) markers.push({ cell: jeep.cell, kind: 'jeep', label: jeep.cell === here && !travel ? undefined : t('world.jeepLabel', { fuel: jeep.fuel }) });
   if (selected !== null && selected !== here) markers.push({ cell: selected, kind: 'target' });
   if (travel) markers.push({ cell: travel.to, kind: 'target' });
   // MP2: the party's pins (on the ground of an area or on a cell of this map: shown on the cell either way).
@@ -170,11 +192,19 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
   const intel = intelOf(state, shown);
   const z = cells.Z[shown]!;
   const hub = info.hubId !== undefined ? grid.hubs[info.hubId] : undefined;
-  const go = (fast = false): void => {
+  const go = (fast = false, byJeep = false): void => {
     if (selected === null) return;
-    actions.dispatch(fast ? { type: 'travel', to: selected, fast: true } : { type: 'travel', to: selected });
+    actions.dispatch(byJeep ? { type: 'travel', to: selected, jeep: true } : fast ? { type: 'travel', to: selected, fast: true } : { type: 'travel', to: selected });
     setSelected(null);
   };
+  // V1: what a drive to the selected cell takes (time, fuel, seats) and why it cannot be made.
+  const jeepNow = jeepHere(state);
+  const seats = seatsOf(state);
+  const drive = jeepNow && jeepRoute
+    ? { minutes: jeepRoute.minutes * travelFactor(state, 'jeep'), fuel: tripFuel(state, grid, jeepRoute.path), have: fuelOnHand(state), left: fuelAfter(state, grid, jeepRoute.path), back: backFuel }
+    : null;
+  const driveWhy = !drive ? null : seats.over > 0 ? 'jeepSeats' : drive.fuel > drive.have + 1e-9 ? 'noFuel' : null;
+  const walkers = followers(state).length;
   const sea = grid.seaLinks?.find((l) => l.a === shown || l.b === shown);
   const outpost = outpostAt(state, shown);
   const O = BUILD.outpost;
@@ -217,7 +247,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
           <span>{t('world.legend.high')}</span>
         </div>
         <p class="legend marker-legend" data-testid="map-marker-legend">
-          {(['player', 'home', 'outpost', 'target', 'cache', ...STASH_IDS.some((id) => stashKnown(state, id) !== 'none') ? ['rumour', 'stash'] as const : [], ...state.world.expeditions.length > 0 ? ['scavenge', 'sweep'] as const : []] as const).map((k) => (
+          {(['player', 'home', 'outpost', 'target', 'cache', ...(jeep ? ['jeep'] as const : []), ...(waitingCells(state).length > 0 ? ['rescued'] as const : []), ...STASH_IDS.some((id) => stashKnown(state, id) !== 'none') ? ['rumour', 'stash'] as const : [], ...state.world.expeditions.length > 0 ? ['scavenge', 'sweep'] as const : []] as const).map((k) => (
             <span key={k}><i class="dot" style={{ background: MARKER_COLOR[k] }} />{t(`world.legend.${k}` as TextKey)}</span>
           ))}
           <span><i class="dash" />{t('world.legend.sea')}</span>
@@ -333,8 +363,28 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
             {route ? (
               <>
                 <p class="status" data-testid="route-info">{t('world.route', { cells: route.path.length - 1, time: formatDuration(route.minutes * travelFactor(state)) })}</p>
+                {/* V1: by jeep when it stands here: the time, the fuel and the seats */}
+                {drive && (
+                  <>
+                    <button class={driveWhy ? '' : 'primary'} data-testid="travel-jeep" disabled={driveWhy !== null} data-fuel={drive.fuel} data-minutes={Math.round(drive.minutes)} onClick={() => go(false, true)}>
+                      {t(state.mp ? 'world.proposeJeep' : 'world.jeepGo', { time: formatDuration(drive.minutes), fuel: drive.fuel })}
+                    </button>
+                    <p class="help jeep-line" data-testid="jeep-info" data-have={drive.have} data-seats={seats.crew + seats.riding}>
+                      {t('world.jeepInfo', { have: drive.have, tank: JEEP.tank, n: seats.crew + seats.riding, seats: JEEP.seats })}
+                    </p>
+                    {driveWhy === 'noFuel' && <p class="error" data-testid="jeep-nofuel">{t('world.jeepNoFuel', { need: drive.fuel, have: drive.have })}</p>}
+                    {driveWhy === 'jeepSeats' && <p class="error" data-testid="jeep-over">{t('world.jeepOver', { n: seats.crew, seats: JEEP.seats })}</p>}
+                    {!driveWhy && seats.rescued > seats.riding && <p class="error" data-testid="jeep-short">{t('world.jeepShort', { n: seats.rescued - seats.riding, days: JEEP.waitDays })}</p>}
+                    {!driveWhy && drive.back > drive.left + 1e-9 && <p class="error" data-testid="jeep-return" data-left={drive.left} data-back={drive.back}>{t('world.jeepReturn', { left: drive.left, back: drive.back })}</p>}
+                  </>
+                )}
                 {/* MP3: in a room the party only moves together — the button asks everyone */}
-                <button class="primary" data-testid="travel-go" onClick={() => go()}>{t(state.mp ? 'world.propose' : 'world.go')}</button>
+                <button class={drive && !driveWhy ? '' : 'primary'} data-testid="travel-go" onClick={() => go()}>
+                  {state.mp ? t('world.propose') : drive || jeep ? t('world.walkGo', { time: formatDuration(route.minutes * travelFactor(state)) }) : t('world.go')}
+                </button>
+                {drive && <p class="help" data-testid="jeep-stays">{t('world.jeepStays')}</p>}
+                {!drive && jeep && jeep.cell !== here && <p class="help" data-testid="jeep-away">{t('world.jeepAway', { name: cellName(grid, jeep.cell), fuel: jeep.fuel })}{jeepCan(state) > 0 ? ` ${t('world.jeepCan', { can: JEEP.can })}` : ''}</p>}
+                {walkers > 0 && <p class="help" data-testid="rescued-note">{t('world.rescuedNote', { n: walkers })}</p>}
                 {fastRoute && <button data-testid="travel-fast" onClick={() => go(true)}>{t(state.mp ? 'world.proposeFast' : 'world.fast', { time: formatDuration(fastRoute.minutes * travelFactor(state, true)) })}</button>}
                 {state.mp && <p class="help" data-testid="travel-together">{t('world.together')}</p>}
               </>

@@ -16,6 +16,8 @@ import { foundOutpost, upgradeOutpost } from './outposts.ts';
 import { assignGarrison, hireAtOutpost, outpostsDay, setPriority, setRoles } from './autonomy.ts';
 import { getMod } from '../research/modifiers.ts';
 import { advanceTravel } from './travel.ts';
+import { partyArrived } from './jeep.ts';
+import { rescueDay } from '../colony/rescue.ts';
 import { partySize } from '../tactical/party.ts';
 import { proposeTravel, settleProposal, startTravel, voteProposal, worldReady } from './proposals.ts';
 
@@ -41,11 +43,11 @@ export const worldSystem: System = {
     // run unswapped (sim/index.ts PARTY_COMMANDS), from the party's cell, `cmd.pid` proposing.
     travel(state, cmd, ctx) {
       if (state.mp) {
-        const reason = proposeTravel(state, ctx, cmd.pid ?? state.mp.host, cmd.to, cmd.fast === true);
+        const reason = proposeTravel(state, ctx, cmd.pid ?? state.mp.host, cmd.to, cmd.jeep ? 'jeep' : cmd.fast === true);
         if (reason) ctx.emit({ type: 'commandRejected', command: 'travel', reason, pid: cmd.pid });
         return;
       }
-      const reason = startTravel(state, ctx, cmd.to, cmd.fast === true);
+      const reason = startTravel(state, ctx, cmd.to, cmd.jeep ? 'jeep' : cmd.fast === true);
       if (reason) ctx.emit({ type: 'commandRejected', command: 'travel', reason });
     },
     mpVote(state, cmd, ctx) {
@@ -80,13 +82,18 @@ export const worldSystem: System = {
   },
 
   step(state, ctx) {
-    for (const e of ctx.prevEvents) if (e.type === 'zombieKilled') removeZombies(state, state.player.cell, 1);
+    for (const e of ctx.prevEvents) {
+      if (e.type === 'zombieKilled') removeZombies(state, state.player.cell, 1);
+      // V1: walked over the edge into the base's / an outpost's cell with rescued people.
+      else if (e.type === 'cellEntered' && e.walked) partyArrived(ctxNow(state, ctx.grid, ctx.emit), e.cell, false);
+    }
     if (state.mp?.proposal) settleProposal(state, ctx); // MP3: someone left, or a guest's boat was agreed while swapped
   },
 
   minute(state, ctx) {
     if (!state.world.travel || !worldReady(state, ctx.grid)) return;
     let from = state.player.cell;
+    const byJeep = state.world.travel.jeep === true;
     const { entered, arrived } = advanceTravel(state, ctx.grid);
     for (const cell of entered) {
       ctx.emit({ type: 'cellEntered', cell, from });
@@ -95,7 +102,11 @@ export const worldSystem: System = {
       const danger = dangerOf(state.world.cells.Z[cell] ?? 0);
       if (rand(stream(state, 'world.encounter')) < danger * BALANCE.world.travel.encounterScale) ctx.emit({ type: 'travelEncounter', cell, danger });
     }
-    if (arrived) ctx.emit({ type: 'travelArrived', cell: state.player.cell });
+    if (arrived) {
+      ctx.emit({ type: 'travelArrived', cell: state.player.cell });
+      // V1: the rescued who rode along are candidates at a station; those who walked are not.
+      partyArrived(ctxNow(state, ctx.grid, ctx.emit), state.player.cell, byJeep);
+    }
   },
 
   day(state, ctx) {
@@ -107,5 +118,6 @@ export const worldSystem: System = {
     state.world.hordeMeter += getMod(state, 'raid.hordeGain', inflow) * ramp; // difficulty, radio broadcasts (C6a)
     ctx.emit({ type: 'infectionStepped', day: state.time.day, homeInflow: inflow });
     outpostsDay(ctxNow(state, ctx.grid, ctx.emit), stats.inflow.slice(1));
+    rescueDay(ctxNow(state, ctx.grid, ctx.emit)); // V1: the rescued who waited too long
   },
 };

@@ -22,6 +22,7 @@ import { playerPresent, raidAbandoned, raidMinute, raidStep } from './raids.ts';
 import { heightAt } from '../tactical/collision.ts';
 import { outpostAt, outpostPrefab, prefabRev } from '../world/outposts.ts';
 import { getMod } from '../research/modifiers.ts';
+import { jeepKey, jeepSolids } from '../world/jeep.ts';
 import { defOf, isBuilt, maxHp, syncMap, syncSolids } from './structures.ts';
 
 function homeMap(state: GameState) {
@@ -29,21 +30,30 @@ function homeMap(state: GameState) {
   return area && area.map.params.isHome && !state.flags.range ? area : null;
 }
 
-/** In an outpost cell the compound's fence, tents and crates collide too. */
+/** V1: the owner of the extra boxes in a cell that is neither the base nor an outpost: only the jeep stands there. */
+const JEEP_ONLY = {};
+
+/** In an outpost cell the compound's fence, tents and crates collide too; V1: and the jeep wherever it stands. */
 function syncOutpost(state: GameState): void {
   const area = areaOf(state);
   if (!area || state.flags.range) return;
   const o = outpostAt(state, state.tactical!.cell);
-  if (!o) return syncSolids(area.map, null, 0, () => {});
+  const key = jeepKey(state);
+  if (!o) {
+    if (key === 0) return syncSolids(area.map, null, 0, () => {});
+    return syncSolids(area.map, JEEP_ONLY, 0, (solids) => jeepSolids(state, area.map, solids), key);
+  }
   syncSolids(area.map, o, prefabRev(o), (solids) => {
     const prefab = outpostPrefab(area.map, o.tier, o.facilities);
-    if (!prefab) return;
-    for (const b of prefab.boxes) {
-      if (!b.solid) continue;
-      const y = heightAt(area.map, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
-      solids.push({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, y0: y - 2, y1: y + b.h, kind: 'prop', ref: -1 });
+    if (prefab) {
+      for (const b of prefab.boxes) {
+        if (!b.solid) continue;
+        const y = heightAt(area.map, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
+        solids.push({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, y0: y - 2, y1: y + b.h, kind: 'prop', ref: -1 });
+      }
     }
-  });
+    jeepSolids(state, area.map, solids);
+  }, key);
 }
 
 /** Things that happen to structures with time. */
@@ -91,7 +101,7 @@ export const buildSystem: System = {
   },
   step(state, ctx) {
     const area = homeMap(state);
-    if (area) syncMap(state, area.map);
+    if (area) syncMap(state, area.map, jeepKey(state), (solids) => jeepSolids(state, area.map, solids));
     else syncOutpost(state);
     if (state.build.raid) {
       if (area && playerPresent(state)) raidStep(state, ctx, area);

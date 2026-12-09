@@ -32,6 +32,7 @@ import { techUnlocked } from '../build/structures.ts';
 import { transitMinute } from '../world/autonomy.ts';
 import { bedsStep } from './rest.ts';
 import { renameSurvivor } from './partner.ts';
+import { rescueStep } from './rescue.ts';
 
 /** Jobs that need a technology before anyone can be put on them (data/techs.ts `unlock job`). */
 export const JOB_TECH: Partial<Record<JobId, string>> = { medical: 'S4' };
@@ -175,6 +176,7 @@ export const colonySystem: System = {
     if (state.players) for (const p of others(state)) if (!p.away) asPlayer(state, p, ctx, (c) => interactStep(state, c));
     updateSurvivorMotion(state, ctx.dt);
     companionStep(state, ctx, companionSearch); // C1: the shelves the companions searched
+    rescueStep(state, ctx); // V1: the rescued who were bitten to death, or who join again
     if (state.mp) bedsStep(state, ctx); // N1: who is lying down, and whether the night can pass
   },
   minute(state, ctx) {

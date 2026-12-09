@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stream } from '../../src/core/rng.ts';
 import { createInitialState, type CellId, type GameState, type StaticGrid } from '../../src/core/types.ts';
 import { BALANCE } from '../../src/data/balance.ts';
+import { JEEP } from '../../src/data/jeep.ts';
 import { bedsTotal } from '../../src/sim/build/structures.ts';
 import { OUTPOST_RES } from '../../src/data/outposts.ts';
 import { ammoCap, outpostCap, storeCap } from '../../src/sim/world/garrison.ts';
@@ -36,6 +37,7 @@ const steps = (table: [number, number][]) => (d: number): number => {
   return v;
 };
 
+/** V1: every bot that travels uses the jeep (`jeep`); the `jeep` suite of run.ts plays three of them on foot. */
 export const POLICIES: Record<string, Policy> = {
   /** Hunts in the countryside, farms, builds thick walls, expands late. */
   solid: {
@@ -44,7 +46,7 @@ export const POLICIES: Record<string, Policy> = {
     jobs: { farming: 0.3, construction: 0.15, research: 0.25, defense: 0.12, crafting: 0.08 },
     keepDay: 2, outerDay: 25, towers: 4, party: 3, partyDanger: 0.25,
     outposts: steps([[0, 0], [50, 1], [65, 2], [80, 4], [95, 6]]), roam: true, research: true, branch: BRANCH_A,
-    sweep: { maxZ: 400, leadDays: 3, minPeople: 10 },
+    sweep: { maxZ: 400, leadDays: 3, minPeople: 10 }, jeep: true,
   },
   /** Pushes toward the towns early: parties, outposts, less wall. */
   expand: {
@@ -53,7 +55,7 @@ export const POLICIES: Record<string, Policy> = {
     jobs: { farming: 0.25, construction: 0.12, research: 0.22, defense: 0.1, crafting: 0.08 },
     keepDay: 5, outerDay: 50, towers: 2, party: 4, partyDanger: 0.4,
     outposts: steps([[0, 0], [10, 1], [22, 2], [35, 3], [50, 4], [65, 6]]), roam: true, research: true, branch: BRANCH_A,
-    sweep: { maxZ: 400, leadDays: 3, minPeople: 10 },
+    sweep: { maxZ: 400, leadDays: 3, minPeople: 10 }, jeep: true,
   },
   /** G1: the expand bot that also grows its outposts: residents posted from home, visits to raise them. */
   grow: {
@@ -63,7 +65,7 @@ export const POLICIES: Record<string, Policy> = {
     keepDay: 5, outerDay: 50, towers: 2, party: 4, partyDanger: 0.4,
     outposts: steps([[0, 0], [10, 1], [22, 2], [35, 3], [50, 4], [65, 6]]), roam: true, research: true, branch: BRANCH_A,
     sweep: { maxZ: 400, leadDays: 3, minPeople: 10 },
-    grow: { residents: steps([[0, 2], [20, 3], [35, 5], [50, 8], [70, 12]]), homeShare: 0.75, minHome: 8, visitEvery: 10 },
+    grow: { residents: steps([[0, 2], [20, 3], [35, 5], [50, 8], [70, 12]]), homeShare: 0.75, minHome: 8, visitEvery: 10 }, jeep: true,
   },
   /** Hires a few people in the first days and then leaves everything alone. */
   idle: {
@@ -79,7 +81,7 @@ export const POLICIES: Record<string, Policy> = {
     pop: steps([[0, 2], [10, 3]]),
     jobs: { farming: 0.34, construction: 0.1, research: 0.34, defense: 0, crafting: 0.34 },
     keepDay: 3, outerDay: -1, towers: 0, party: 0, partyDanger: 0,
-    outposts: () => 0, roam: true, research: true, branch: BRANCH_A,
+    outposts: () => 0, roam: true, research: true, branch: BRANCH_A, jeep: true,
   },
 };
 
@@ -160,6 +162,14 @@ export function checkInvariants(state: GameState, deep = true): string[] {
     if ((s.status === 'away') !== (s.location.kind === 'expedition')) out.push(`survivor ${s.id} status ${s.status} at ${s.location.kind}`);
   }
   for (const c of colony.candidates) if (ids.has(c.id)) out.push(`candidate ${c.id} is also a survivor`);
+  // V1: the people under protection are nobody's yet; the jeep's tank holds what it holds.
+  for (const r of colony.rescued ?? []) {
+    if (ids.has(r.id) || colony.candidates.some((c) => c.id === r.id)) out.push(`rescued ${r.id} is also on another list`);
+    if (!r.rescued || !r.party) out.push(`rescued ${r.id} without its state`);
+  }
+  if ((colony.rescued ?? []).length > JEEP.maxRescued) out.push(`rescued ${(colony.rescued ?? []).length} over ${JEEP.maxRescued}`);
+  const jeep = state.world.jeep;
+  if (jeep && (!(jeep.fuel >= 0) || jeep.fuel > JEEP.tank + 1e-6)) out.push(`jeep fuel ${jeep.fuel}`);
   const posted = new Set<number>();
   for (const o of state.world.outposts) {
     for (const id of o.garrison) {

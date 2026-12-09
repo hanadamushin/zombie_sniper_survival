@@ -271,6 +271,12 @@ function Hire({ state, actions, grid }: Props) {
         {t('cmd.earsAvail', { n: num(ears), stock: num(colony.stock.ears), carried })}
         {cap < 1000 ? `\u3000${t('cmd.popCap', { n: home, cap })}` : ''}
       </p>
+      {/* V1: the people under protection are hired once the jeep has brought them here */}
+      {(colony.rescued?.length ?? 0) > 0 && (
+        <p class="note rescued-note" data-testid="rescued-list" data-n={colony.rescued!.length}>
+          {t('cmd.rescued', { n: colony.rescued!.length, names: colony.rescued!.map((s) => s.name).join('、') })}
+        </p>
+      )}
       {colony.candidates.length === 0 && <p class="empty">{t('cmd.noCandidates')}</p>}
       {colony.candidates.map((s) => (
         <div class="row-card" key={s.id} data-testid="candidate-row">
@@ -598,6 +604,8 @@ function StockStrip({ state }: { state: GameState }) {
         <span key={r} class="delta-host" data-res={r} data-amount={colony.stock[r]} data-low={r === 'food' && colony.survivors.length > 0 && foodDays(state) < 2} title={r === 'ears' ? '' : `/ ${colony.capacity[r]}`}>
           {t(`res.${r}` as TextKey)} <b>{num(colony.stock[r])}</b>
           {r === 'food' && colony.survivors.length > 0 ? <small> {t('cmd.foodDays', { d: num(foodDays(state)) })}</small> : null}
+          {/* V1: what the jeep runs on — the tank beside the stores */}
+          {r === 'fuel' && state.world.jeep ? <small data-testid="stock-jeep" data-fuel={state.world.jeep.fuel}> {t('cmd.jeepFuel', { n: num(state.world.jeep.fuel) })}</small> : null}
           <Delta value={colony.stock[r]} format={num} />
         </span>
       ))}

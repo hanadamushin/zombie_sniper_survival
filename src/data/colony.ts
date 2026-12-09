@@ -342,6 +342,8 @@ const ROOM_LOOT_BASE: Record<string, LootTable> = {
   armory: { ammo: 0.15, metal: 0.04, parts: 0.03 },
   weapons: { ammo: 0.15, metal: 0.04, parts: 0.03 },
   fuel: { fuel: 0.16, metal: 0.02, parts: 0.01 },
+  // V1: the store of a petrol station (07d-2b): cans and drums for the jeep — about 12 a shelf.
+  gasoline: { fuel: 0.3, parts: 0.01 },
   ward: { medicine: 0.14, food: 0.02 },
   stock: { metal: 0.18, cement: 0.05, wood: 0.04, parts: 0.05 },
   train: { food: 0.04, medicine: 0.03, parts: 0.01 },

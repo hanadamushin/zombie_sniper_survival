@@ -15,7 +15,7 @@ import { CreditsPanel } from './Credits.tsx';
 import { BindingsPanel } from './Bindings.tsx';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
-export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.mpVote', 'help.modifier', 'help.menu'];
+export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.jeep', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.mpVote', 'help.modifier', 'help.menu'];
 
 /** The controls list, worded for the device used last (I1: a line can be empty for one device). */
 export function HelpKeys({ testId }: { testId?: string }) {

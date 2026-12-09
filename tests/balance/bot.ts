@@ -51,6 +51,9 @@ import { facilityError, outpostFoodDays } from '../../src/sim/world/autonomy.ts'
 import { garrisonOf, inbound, outpostCap, outpostRoom, watchRange } from '../../src/sim/world/garrison.ts';
 import { FACILITY_IDS, type FacilityId, type OutpostRole } from '../../src/data/outposts.ts';
 import { findRoute } from '../../src/sim/world/travel.ts';
+import { isStation } from '../../src/sim/world/outposts.ts';
+import { cannotDrive, fuelAfter, fuelToPump, jeepHere, pourFuel, useJeep } from '../../src/sim/world/jeep.ts';
+import { addRescued, followers, waitingCells, waitingIn } from '../../src/sim/colony/rescue.ts';
 
 /** How well the modelled player shoots. One game hour is one real minute at x1. */
 export interface Skill {
@@ -125,6 +128,13 @@ export interface Policy {
   grow?: { residents(d: number): number; homeShare: number; minHome: number; visitEvery: number; until?: number };
   /** MP4: players in the room (2-4; the others play like the host). Absent: single-player. */
   players?: number;
+  /**
+   * V1: uses the jeep — drives whenever it stands where the party is, the fuel reaches and everyone
+   * has a seat (walks otherwise), and drives out for the people it had to leave behind. Absent: walks
+   * everywhere; the people it brings home on foot are let off at the jeep standing there (E), those
+   * it walks to an outpost stay under its protection until it is home again.
+   */
+  jeep?: boolean;
 }
 
 export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
@@ -174,6 +184,14 @@ export interface Milestones {
   /** G1: residents who gave up on a hungry outpost; outposts that fell but stood (a ruin left). */
   withdrew?: number;
   outpostFalls?: number;
+  /** V1: journeys by jeep and on foot, the fuel the jeep burnt; people taken under protection, of them made candidates, left behind (no seat / the player fell) and lost (gone back into hiding). */
+  drives?: number;
+  walks?: number;
+  jeepFuel?: number;
+  rescued?: number;
+  delivered?: number;
+  leftBehind?: number;
+  rescuedLost?: number;
 }
 
 export interface Game {
@@ -223,7 +241,7 @@ export function attach(state: GameState, grid: StaticGrid, policy: Policy): Game
   const sim = createSim({ grid, systems: HEADLESS, warn: () => {} });
   const g: Game = {
     state, sim, grid, policy, rows: [],
-    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0 },
+    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0, drives: 0, walks: 0, jeepFuel: 0, rescued: 0, delivered: 0, leftBehind: 0, rescuedLost: 0 },
     today: { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 },
   };
   sim.events.onAny((e: GameEvent) => onEvent(g, e));
@@ -266,6 +284,9 @@ function onEvent(g: Game, e: GameEvent): void {
       }
       break;
     case 'outpostFounded': m.firstOutpost ??= d; break;
+    case 'rescued': m.rescued = (m.rescued ?? 0) + 1; break;
+    case 'rescuedLeft': m.leftBehind = (m.leftBehind ?? 0) + e.n; break;
+    case 'rescuedLost': m.rescuedLost = (m.rescuedLost ?? 0) + 1; break;
   }
 }
 
@@ -677,7 +698,29 @@ function meetPeople(g: Game): void {
   const rng = stream(state, 'bot');
   const c = ctxNow(state, grid, (e) => g.sim.events.emit(e));
   // Not every hideout is reached on the day (they are a walk away, and the dead are in between).
-  for (let i = 0; i < want; i++) if (first || chance(rng, 0.7)) addCandidates(c, cell, hideoutGroup(state), 'player');
+  // V1: away from the base and the outposts they come under the player's protection instead.
+  const station = isStation(state, cell);
+  for (let i = 0; i < want; i++) {
+    if (!first && !chance(rng, 0.7)) continue;
+    if (station) addCandidates(c, cell, hideoutGroup(state), 'player');
+    else addRescued(c, cell, hideoutGroup(state));
+  }
+}
+
+/**
+ * V1: the people under protection (colony/rescue.ts), without the map: those left waiting in the cell
+ * the player is in walk with the party again, and at the base or an outpost where the jeep stands
+ * they are let off it (E at the jeep).
+ */
+function tendRescued(g: Game): void {
+  const { state, grid } = g;
+  const cell = state.player.cell;
+  for (const s of waitingIn(state, cell)) {
+    s.party!.order = 'follow';
+    delete s.rescued!.left;
+  }
+  if (jeepHere(state) && (state.player.inv.fuel ?? 0) > 0) pourFuel(ctxNow(state, grid, (e) => g.sim.events.emit(e)));
+  if (followers(state).length > 0 && isStation(state, cell) && jeepHere(state)) useJeep(ctxNow(state, grid, (e) => g.sim.events.emit(e)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1104,6 +1147,8 @@ function visitOutpost(g: Game, o: Outpost): void {
 const TRIP_OUTPOST = 1;
 const TRIP_HUNT = 2;
 const TRIP_VISIT = 3;
+/** V1: out for the people under protection who were left waiting. */
+const TRIP_FETCH = 4;
 
 function regionsHeld(g: Game): Set<number> {
   const out = new Set<number>();
@@ -1180,13 +1225,31 @@ function huntTarget(g: Game, why: 'cache' | 'ears' | 'loot'): CellId | null {
 
 /** Set out for `to`; MP4: the host proposes, everyone else agrees (sim/world/proposals.ts). */
 function travel(g: Game, to: CellId): void {
-  const { state } = g;
-  g.sim.dispatch({ type: 'travel', to });
+  const { state, grid, policy } = g;
+  // V1: by jeep when the policy drives, it stands here, the fuel reaches and everyone has a seat.
+  // Only where the fuel also reaches home again (a jeep left dry out there has to be walked a can).
+  const route = policy.jeep && jeepHere(state) ? findRoute(grid, state.player.cell, to, 'jeep') : null;
+  const jeep = route !== null && cannotDrive(state, grid, route.path) === null && fuelAfter(state, grid, route.path) >= fuelToPump(state, grid, to);
+  const fuel = state.world.jeep?.fuel ?? 0;
+  const stock = state.colony.stock.fuel;
+  const packs = (): number => [state.player, ...others(state)].reduce((n, p) => n + (p.inv.fuel ?? 0), 0);
+  const carried0 = packs();
+  g.sim.dispatch(jeep ? { type: 'travel', to, jeep: true } : { type: 'travel', to });
   g.sim.applyCommands(state);
+  const count = (): void => {
+    if (!state.world.travel) return;
+    if (state.world.travel.jeep) {
+      g.m.drives = (g.m.drives ?? 0) + 1;
+      // What the journey burnt: out of the tank, the stores and the packs.
+      g.m.jeepFuel = Math.round(((g.m.jeepFuel ?? 0) + (fuel + stock + carried0) - ((state.world.jeep?.fuel ?? 0) + state.colony.stock.fuel + packs())) * 10) / 10;
+    } else g.m.walks = (g.m.walks ?? 0) + 1;
+  };
   const p = state.mp?.proposal;
-  if (!p) return;
-  for (const o of others(state)) if (!o.away) g.sim.dispatch({ type: 'mpVote', id: p.id, yes: true, pid: o.id });
-  g.sim.applyCommands(state);
+  if (p) {
+    for (const o of others(state)) if (!o.away) g.sim.dispatch({ type: 'mpVote', id: p.id, yes: true, pid: o.id });
+    g.sim.applyCommands(state);
+  }
+  count();
 }
 
 function trips(g: Game): void {
@@ -1223,6 +1286,12 @@ function trips(g: Game): void {
       const target = outpostTarget(g);
       if (target !== null) return go(target, TRIP_OUTPOST);
     }
+    // V1: a jeep left out there is walked a can of fuel (the pack holds one at the base) and driven home.
+    const jeep = state.world.jeep;
+    if (policy.jeep && jeep && jeep.cell !== home && (state.player.inv.fuel ?? 0) > 0 && findRoute(grid, home, jeep.cell)) return go(jeep.cell, TRIP_FETCH);
+    // V1: people left waiting (no seat, a fall) are fetched before they give up.
+    const waiting = waitingCells(state).filter((w) => findRoute(grid, home, w.cell) !== null).sort((a, b) => a.days - b.days || a.cell - b.cell)[0];
+    if (waiting && (policy.jeep || cellDistance(grid, home, waiting.cell) <= 2)) return go(waiting.cell, TRIP_FETCH);
     // G1: an outpost to look after.
     const visit = visitTarget(g);
     if (visit) {
@@ -1247,6 +1316,7 @@ function trips(g: Game): void {
   const cell = state.player.cell;
   const days = state.time.day - flag(state, 'tripDay');
   setFlag(state, 'lastTrip', state.time.day);
+  if (kind === TRIP_FETCH) return back(); // they joined on arrival (tendRescued)
   if (kind === TRIP_VISIT) {
     const o = state.world.outposts.find((x) => x.id === flag(state, 'visitId'));
     if (o && o.cell === cell) visitOutpost(g, o);
@@ -1286,6 +1356,7 @@ function botHour(g: Game): void {
   // MP4: so are the other players (on the map the tactical layer puts them beside the host).
   for (const p of others(state)) p.cell = travelling ? -1 : state.player.cell;
   if (!travelling) {
+    tendRescued(g);
     // MP4: each player's own hour, the host first (the others without the companions, who follow the host).
     const players = [null, ...fieldMates(state)];
     for (const p of players) {
@@ -1372,7 +1443,14 @@ function dayRow(g: Game): void {
     away: atHome(state) ? 0 : 1,
     mates: companionsOf(state).length,
     mateKills: g.today.mateKills,
+    fuel: Math.round(colony.stock.fuel * 10) / 10,
+    tank: state.world.jeep?.fuel ?? 0,
+    jeepAway: state.world.jeep && state.world.jeep.cell !== home ? 1 : 0,
+    protected: (colony.rescued ?? []).length,
+    candidates: colony.candidates.length,
   });
+  // V1: of the people taken under protection, those who became candidates.
+  g.m.delivered = (g.m.rescued ?? 0) - (g.m.rescuedLost ?? 0) - (colony.rescued ?? []).length;
   g.today = { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 };
 }
 

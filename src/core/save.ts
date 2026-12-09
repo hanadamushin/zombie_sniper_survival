@@ -5,6 +5,7 @@
 import { BALANCE } from '../data/balance.ts';
 import { locksOf } from '../data/techs.ts';
 import { OUTPOST } from '../data/outposts.ts';
+import { JEEP } from '../data/jeep.ts';
 import { createInitialState, defaultAim, defaultLoadout, initialColony, STATE_VERSION, type GameState } from './types.ts';
 
 export const AUTO_SLOT = 'auto';
@@ -186,7 +187,15 @@ export function validate(state: GameState): GameState {
     num(c.capacity[r], `colony.capacity.${r}`);
   }
   for (const key of ['survivors', 'candidates', 'ledger', 'log', 'memorial'] as const) if (!Array.isArray(c[key])) bad(`colony.${key}`);
-  for (const person of [...c.survivors, ...c.candidates]) {
+  // V1: the jeep, and the people under protection (they walk with the party like companions).
+  if (w.jeep !== undefined) {
+    const j = w.jeep as unknown;
+    if (!isObj(j) || (j.pos !== null && (!Array.isArray(j.pos) || j.pos.length !== 2))) bad('world.jeep');
+    num((j as { cell: unknown }).cell, 'world.jeep.cell');
+    num((j as { fuel: unknown }).fuel, 'world.jeep.fuel');
+  }
+  if (c.rescued !== undefined && !Array.isArray(c.rescued)) bad('colony.rescued');
+  for (const person of [...c.survivors, ...c.candidates, ...(c.rescued ?? [])]) {
     if (!isObj(person) || !isObj(person.location)) bad('colony.survivors');
     num(person.id, 'survivor.id');
     num(person.hp, 'survivor.hp');
@@ -424,3 +433,12 @@ export function createMpSaveStore(): SaveStore {
 // 12 -> 13 (N1): beds and the partner. A game under way does not get a partner out of nowhere, and
 // nobody is asleep: nothing to convert (`Survivor.partner`, `GameState.sleep`, `MpState.beds` are optional).
 MIGRATIONS[12] = (old) => ({ ...old });
+
+// 13 -> 14 (V1): the jeep and the people under protection. A game under way gets the jeep beside
+// its headquarters (the area gives it its place) with the fuel of a new game; nobody is under
+// protection yet (`ColonyState.rescued` is optional).
+MIGRATIONS[13] = (old) => {
+  const world = old.world as { homeCell?: number | null; jeep?: unknown } | undefined;
+  if (!world || world.jeep !== undefined || world.homeCell === null || world.homeCell === undefined) return { ...old };
+  return { ...old, world: { ...world, jeep: { cell: world.homeCell, pos: null, fuel: JEEP.startFuel } } };
+};

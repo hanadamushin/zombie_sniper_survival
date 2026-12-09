@@ -16,7 +16,8 @@ import type { SimContext } from '../system.ts';
 import { party, presentIds, memberName } from '../tactical/party.ts';
 import { isStation } from './outposts.ts';
 import { boatMinutes, boatWay, takeBoat } from './stash.ts';
-import { findRoute, travelFactor, type Route } from './travel.ts';
+import { boardJeep, cannotDrive, tripFuel } from './jeep.ts';
+import { findRoute, travelFactor, type Route, type TravelHow } from './travel.ts';
 
 type Ctx = Pick<SimContext, 'emit' | 'grid'>;
 
@@ -24,24 +25,36 @@ export function worldReady(state: GameState, grid: StaticGrid | null): grid is S
   return grid !== null && state.world.gridW === grid.gridW && state.world.cells.Z.length === grid.gridW * grid.gridH;
 }
 
-/** Can the party set out for `to` from where it is? The route, or why not (a `commandRejected` reason). */
-export function travelPlan(state: GameState, grid: StaticGrid | null, to: CellId, fast: boolean): Route | string {
+/**
+ * Can the party set out for `to` from where it is? The route, or why not (a `commandRejected` reason).
+ * `how`: on foot, fast travel between stations (06), or by jeep (V1: it must stand in this cell, seat
+ * every player and companion, and have the fuel).
+ */
+export function travelPlan(state: GameState, grid: StaticGrid | null, to: CellId, how: TravelHow): Route | string {
   if (!worldReady(state, grid)) return 'noMap';
   if (state.world.travel) return 'alreadyTravelling';
   // Fast travel (06): only between the base and outposts.
-  if (fast && !(isStation(state, state.player.cell) && isStation(state, to))) return 'notStation';
-  const route = findRoute(grid, state.player.cell, to, fast);
+  if (how === true && !(isStation(state, state.player.cell) && isStation(state, to))) return 'notStation';
+  const route = findRoute(grid, state.player.cell, to, how);
   if (!route || route.path.length < 2) return 'noRoute';
+  if (how === 'jeep') {
+    const why = cannotDrive(state, grid, route.path);
+    if (why) return why;
+  }
   return route;
 }
 
 /** Set out (the `travel` command; MP3: once the whole party agreed). Null, or why not. */
-export function startTravel(state: GameState, ctx: Ctx, to: CellId, fast: boolean): string | null {
-  const route = travelPlan(state, ctx.grid, to, fast);
+export function startTravel(state: GameState, ctx: Ctx, to: CellId, how: TravelHow): string | null {
+  const route = travelPlan(state, ctx.grid, to, how);
   if (typeof route === 'string') return route;
-  state.world.travel = { from: state.player.cell, to, path: route.path, progress: 0 };
-  if (fast) state.world.travel.fast = true;
-  ctx.emit({ type: 'travelStarted', from: state.player.cell, to, minutes: route.minutes * travelFactor(state, fast) });
+  const from = state.player.cell;
+  // V1: into the jeep — the fuel is spent now, the rescued without a seat stay here.
+  if (how === 'jeep') boardJeep(ctxNow(state, ctx.grid, ctx.emit), ctx.grid!, route.path);
+  state.world.travel = { from, to, path: route.path, progress: 0 };
+  if (how === true) state.world.travel.fast = true;
+  if (how === 'jeep') state.world.travel.jeep = true;
+  ctx.emit({ type: 'travelStarted', from, to, minutes: route.minutes * travelFactor(state, how) });
   return null;
 }
 
@@ -73,7 +86,7 @@ function open(state: GameState, ctx: Ctx, p: Omit<PartyProposal, 'id' | 'yes'>):
   const proposal: PartyProposal = { ...p, id: mp.nextProposal++, yes: [p.by] };
   mp.proposal = proposal;
   const name = memberName(state, p.by);
-  if (p.kind === 'travel') note(state, ctx, p.sea ? 'log.mpProposeSea' : 'log.mpProposeTravel', { name, cell: p.to, hours: Math.max(0.1, Math.round((p.minutes / 60) * 10) / 10) });
+  if (p.kind === 'travel') note(state, ctx, p.jeep ? 'log.mpProposeJeep' : p.sea ? 'log.mpProposeSea' : 'log.mpProposeTravel', { name, cell: p.to, hours: Math.max(0.1, Math.round((p.minutes / 60) * 10) / 10), fuel: p.fuel ?? 0 });
   else note(state, ctx, p.boat === 'over' ? 'log.mpProposeBoatOver' : 'log.mpProposeBoatBack', { name });
   ctx.emit({ type: 'proposalMade', id: proposal.id, kind: p.kind, by: p.by, to: p.to });
   settleProposal(state, ctx);
@@ -81,13 +94,18 @@ function open(state: GameState, ctx: Ctx, p: Omit<PartyProposal, 'id' | 'yes'>):
 }
 
 /** `travel` in a multiplayer game: ask everyone (`by` proposes and agrees). Null, or why not. */
-export function proposeTravel(state: GameState, ctx: Ctx, by: number, to: CellId, fast: boolean): string | null {
+export function proposeTravel(state: GameState, ctx: Ctx, by: number, to: CellId, how: TravelHow): string | null {
   if (!state.mp) return 'notInRoom';
-  const route = travelPlan(state, ctx.grid, to, fast);
+  const route = travelPlan(state, ctx.grid, to, how);
   if (typeof route === 'string') return route;
-  const minutes = Math.round(route.minutes * travelFactor(state, fast));
+  const minutes = Math.round(route.minutes * travelFactor(state, how));
   const p: Omit<PartyProposal, 'id' | 'yes'> = { kind: 'travel', by, to, minutes };
-  if (fast) p.fast = true;
+  if (how === true) p.fast = true;
+  if (how === 'jeep') {
+    // V1: 「ジープで」 — the fuel the drive burns is part of what is agreed to.
+    p.jeep = true;
+    p.fuel = tripFuel(state, ctx.grid!, route.path);
+  }
   if (crossesSea(ctx.grid!, route.path)) p.sea = true;
   return open(state, ctx, p);
 }
@@ -145,7 +163,7 @@ export function settleProposal(state: GameState, ctx: Ctx): void {
   // Everyone agreed.
   withActor(undefined, () => {
     let why: string | null;
-    if (p.kind === 'travel') why = startTravel(state, ctx, p.to, p.fast === true);
+    if (p.kind === 'travel') why = startTravel(state, ctx, p.to, p.jeep ? 'jeep' : p.fast === true);
     else why = takeBoat(ctxNow(state, ctx.grid, ctx.emit), p.boat, party(state));
     if (why) {
       note(state, ctx, 'log.mpVoid', { why });

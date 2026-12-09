@@ -491,9 +491,26 @@ export const RENDER = {
   /** C1: companions (drawn with the peers' figure, render/tactical/companions.ts): clothes by formation slot, the name tag by health. */
   companions: {
     colors: [0x6b7a3a, 0x7a4f3a, 0x3f6f6a, 0x6a5a86],
+    /** V1: the people under protection: plain clothes, a tag of their own colour. */
+    rescued: [0x9a9486, 0x8a8f9a, 0xa08a7a],
+    rescuedTag: '#ffd9a0',
     tag: { ok: '#d8eec0', hurt: '#f0d880', injured: '#f09a70', infected: '#d8a0f0' },
     /** Health below this shows as hurt (still fit). */
     hurtBelow: 75,
+  },
+  /** V1: the jeep (render/tactical/jeep.ts): olive drab body, canvas top, dark tyres. */
+  jeep: {
+    body: 0x4d5a32,
+    bonnet: 0x55633a,
+    canvas: 0x6e6a4a,
+    dark: 0x1c1d1a,
+    tyre: 0x151515,
+    hub: 0x3a4228,
+    seat: 0x2e2a22,
+    glass: 0x8fa3a8,
+    lamp: 0xe8e2c0,
+    can: 0x3f4a2a,
+    wheelR: 0.38,
   },
   /** MP2: pins on the ground (render/tactical/pins.ts): a column of light, the label above it. */
   pins: {

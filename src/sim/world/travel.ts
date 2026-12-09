@@ -3,6 +3,7 @@
 
 import type { CellId, GameState, StaticGrid } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
+import { JEEP } from '../../data/jeep.ts';
 import { getMod } from '../research/modifiers.ts';
 import { cellsWithin } from './grid.ts';
 
@@ -15,28 +16,55 @@ export interface Route {
   minutes: number;
 }
 
-/** Game minutes to walk from `from` into the adjacent cell `to`. */
-export function legMinutes(grid: StaticGrid, from: CellId, to: CellId, fast = false): number {
+/**
+ * How a journey is made: on foot (false), fast travel between the base and outposts (true, 06), or
+ * by jeep ('jeep', V1).
+ */
+export type TravelHow = boolean | 'jeep';
+
+/** How the journey under way is made. */
+export function howOf(travel: { fast?: boolean; jeep?: boolean }): TravelHow {
+  return travel.jeep ? 'jeep' : travel.fast === true;
+}
+
+/** Two cells in a row of a route that are not neighbours: a sea crossing (06). */
+export function isSeaLeg(grid: StaticGrid, from: CellId, to: CellId): boolean {
   const w = grid.gridW;
-  const f = fast ? T.fastMinutesPerCell / T.minutesPerCell : 1;
-  if (Math.abs((from % w) - (to % w)) > 1 || Math.abs(Math.floor(from / w) - Math.floor(to / w)) > 1) {
+  return Math.abs((from % w) - (to % w)) > 1 || Math.abs(Math.floor(from / w) - Math.floor(to / w)) > 1;
+}
+
+/** The diagonal and mountain factors of a land leg (walking and the jeep; fast travel has none). */
+export function legFactor(grid: StaticGrid, from: CellId, to: CellId): number {
+  const w = grid.gridW;
+  const diagonal = from % w !== to % w && Math.floor(from / w) !== Math.floor(to / w);
+  const mountain = grid.cells[to]?.land === 'mountain';
+  return (diagonal ? T.diagonalFactor : 1) * (mountain ? T.mountainFactor : 1);
+}
+
+/** Game minutes to walk (or drive: `how`) from `from` into the adjacent cell `to`. */
+export function legMinutes(grid: StaticGrid, from: CellId, to: CellId, how: TravelHow = false): number {
+  // V1: a jeep crosses the sea as fast travel does (on the ferry, through the tunnel).
+  const f = how ? T.fastMinutesPerCell / T.minutesPerCell : 1;
+  if (isSeaLeg(grid, from, to)) {
     // Not neighbours: a sea crossing (06).
     const link = grid.seaLinks?.find((l) => (l.a === from && l.b === to) || (l.a === to && l.b === from));
     return (link?.minutes ?? T.minutesPerCell * 4) * f;
   }
-  if (fast) return T.fastMinutesPerCell;
-  const diagonal = from % w !== to % w && Math.floor(from / w) !== Math.floor(to / w);
-  const mountain = grid.cells[to]?.land === 'mountain';
-  return T.minutesPerCell * (diagonal ? T.diagonalFactor : 1) * (mountain ? T.mountainFactor : 1);
+  if (how === true) return T.fastMinutesPerCell;
+  return (how === 'jeep' ? JEEP.minutesPerCell : T.minutesPerCell) * legFactor(grid, from, to);
 }
 
-/** Factor on travel times from technology (vehicles, S7b). Routes carry the unscaled minutes; multiply when showing or spending them. */
-export function travelFactor(state: GameState, fast = false): number {
-  return getMod(state, fast ? 'travel.fast' : 'travel.time', 1);
+/**
+ * Factor on travel times from technology (vehicles, S7b). Routes carry the unscaled minutes; multiply
+ * when showing or spending them. V1: the jeep has its own (`jeep.time`): what speeds up a walk or the
+ * fast travel does not make a car faster.
+ */
+export function travelFactor(state: GameState, how: TravelHow = false): number {
+  return getMod(state, how === 'jeep' ? 'jeep.time' : how ? 'travel.fast' : 'travel.time', 1);
 }
 
-/** Cheapest route over land and the fixed sea crossings, or null when the destination cannot be reached. `fast`: between outposts (06). */
-export function findRoute(grid: StaticGrid, from: CellId, to: CellId, fast = false): Route | null {
+/** Cheapest route over land and the fixed sea crossings, or null when the destination cannot be reached. `fast`: between outposts (06); 'jeep': by car (V1). */
+export function findRoute(grid: StaticGrid, from: CellId, to: CellId, fast: TravelHow = false): Route | null {
   if (!grid.cells[from] || !grid.cells[to]) return null;
   if (from === to) return { path: [from], minutes: 0 };
   const { gridW: w, gridH: h } = grid;
@@ -84,7 +112,7 @@ export function findRoute(grid: StaticGrid, from: CellId, to: CellId, fast = fal
   const ty = Math.floor(to / w);
   // Sea crossings jump across the map, so the straight-line estimate is only admissible without them.
   const links = grid.seaLinks ?? [];
-  const perCell = fast ? T.fastMinutesPerCell : T.minutesPerCell;
+  const perCell = fast === 'jeep' ? JEEP.minutesPerCell : fast ? T.fastMinutesPerCell : T.minutesPerCell;
   const heuristic = (cell: number): number => (links.length > 0 ? 0 : Math.max(Math.abs((cell % w) - tx), Math.abs(Math.floor(cell / w) - ty)) * perCell);
 
   cost[from] = 0;
@@ -146,16 +174,18 @@ export function advanceTravel(state: GameState, grid: StaticGrid): { entered: Ce
   const entered: CellId[] = [];
   if (!travel) return { entered, arrived: false };
   const last = travel.path.length - 1;
-  let budget = 1 / travelFactor(state, travel.fast === true); // minutes of unscaled route time covered in one game minute
+  const how = howOf(travel);
+  let budget = 1 / travelFactor(state, how); // minutes of unscaled route time covered in one game minute
   while (budget > 0 && travel.progress < last) {
     const leg = Math.floor(travel.progress);
-    const minutes = legMinutes(grid, travel.path[leg]!, travel.path[leg + 1]!, travel.fast === true);
+    const minutes = legMinutes(grid, travel.path[leg]!, travel.path[leg + 1]!, how);
     const remaining = (leg + 1 - travel.progress) * minutes;
     if (remaining <= budget + 1e-9) {
       budget -= remaining;
       travel.progress = leg + 1;
       const cell = travel.path[leg + 1]!;
       state.player.cell = cell;
+      if (travel.jeep && state.world.jeep) state.world.jeep.cell = cell; // V1: the jeep is where the party is
       reveal(state, grid, cell);
       entered.push(cell);
     } else {
@@ -175,7 +205,7 @@ export function travelMinutesLeft(state: GameState, grid: StaticGrid): number {
   let total = 0;
   for (let leg = Math.floor(travel.progress); leg < travel.path.length - 1; leg++) {
     const frac = leg === Math.floor(travel.progress) ? 1 - (travel.progress - leg) : 1;
-    total += frac * legMinutes(grid, travel.path[leg]!, travel.path[leg + 1]!, travel.fast === true);
+    total += frac * legMinutes(grid, travel.path[leg]!, travel.path[leg + 1]!, howOf(travel));
   }
-  return total * travelFactor(state, travel.fast === true);
+  return total * travelFactor(state, howOf(travel));
 }

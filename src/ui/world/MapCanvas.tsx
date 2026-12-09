@@ -10,7 +10,8 @@ export interface MapMarker {
   /** O1: `rumour` what a clue says of a hidden stash, `stash` its cell once known. */
   /** MP2: `mate` another player of the party, `pin` a player's pin. */
   /** E1: `scavenge` / `sweep` a party out there (the sweep's ring is dashed). */
-  kind: 'player' | 'home' | 'target' | 'candidate' | 'source' | 'outpost' | 'cache' | 'rumour' | 'stash' | 'mate' | 'pin' | 'scavenge' | 'sweep';
+  /** V1: `jeep` where the jeep stands (a badge at the upper right of the cell, no ring), `rescued` people left waiting to be fetched (their label under the cell's). */
+  kind: 'player' | 'home' | 'target' | 'candidate' | 'source' | 'outpost' | 'cache' | 'rumour' | 'stash' | 'mate' | 'pin' | 'scavenge' | 'sweep' | 'jeep' | 'rescued';
   /** 07c: ammunition can be taken here — drawn as a badge beside the ring. */
   supply?: boolean;
   label?: string;
@@ -60,7 +61,12 @@ export function setSupplyGlyph(glyph: string): void {
 }
 /** L1: the landmark diamond. */
 export const LANDMARK_COLOR = '#e8c25a';
-export const MARKER_COLOR: Record<MapMarker['kind'], string> = { player: '#ffffff', home: '#c9a24a', target: '#7fd4ff', candidate: '#ffffff', source: '#ff5a4a', outpost: '#8fd48a', cache: '#8fb4ff', rumour: '#e0a0ff', stash: '#ff9f3a', mate: '#9fe8ff', pin: '#ffd54a', scavenge: '#d9c27a', sweep: '#ff6a3d' };
+export const MARKER_COLOR: Record<MapMarker['kind'], string> = { player: '#ffffff', home: '#c9a24a', target: '#7fd4ff', candidate: '#ffffff', source: '#ff5a4a', outpost: '#8fd48a', cache: '#8fb4ff', rumour: '#e0a0ff', stash: '#ff9f3a', mate: '#9fe8ff', pin: '#ffd54a', scavenge: '#d9c27a', sweep: '#ff6a3d', jeep: '#b7c95a', rescued: '#ffd9a0' };
+/** V1: the glyph in the jeep's badge (set from the i18n table by the map screen). */
+let JEEP_GLYPH = '';
+export function setJeepGlyph(text: string): void {
+  JEEP_GLYPH = text;
+}
 
 export function MapCanvas(props: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -224,6 +230,31 @@ export function MapCanvas(props: Props) {
       const x = cx(m.cell);
       const y = cy(m.cell);
       const r = Math.max(5, scale * 0.75) + (m.active ? 3 : 0);
+      if (m.kind === 'jeep') {
+        // V1: a badge at the upper right of the cell (the ring belongs to whatever else is there).
+        const bx = x + r - 2;
+        const by = y - r - 12;
+        ctx.fillStyle = MARKER_COLOR.jeep;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.lineWidth = 2;
+        ctx.fillRect(bx, by, 14, 14);
+        ctx.strokeRect(bx, by, 14, 14);
+        ctx.fillStyle = '#1a1f0c';
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(JEEP_GLYPH, bx + 7, by + 7.5);
+        ctx.textAlign = 'left';
+        if (m.label) {
+          ctx.font = 'bold 12px system-ui, sans-serif';
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+          ctx.fillStyle = MARKER_COLOR.jeep;
+          ctx.strokeText(m.label, bx + 18, by + 7.5);
+          ctx.fillText(m.label, bx + 18, by + 7.5);
+        }
+        continue;
+      }
       ctx.lineWidth = m.active ? 3.5 : 2;
       ctx.strokeStyle = 'rgba(0,0,0,0.8)';
       ctx.beginPath();
@@ -288,8 +319,10 @@ export function MapCanvas(props: Props) {
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(0,0,0,0.85)';
         ctx.fillStyle = MARKER_COLOR[m.kind];
-        ctx.strokeText(m.label, x + r + 4, y);
-        ctx.fillText(m.label, x + r + 4, y);
+        // V1: people waiting are named a line lower (the cell's own label keeps the middle).
+        const ly = m.kind === 'rescued' ? y + 14 : y;
+        ctx.strokeText(m.label, x + r + 4, ly);
+        ctx.fillText(m.label, x + r + 4, ly);
       }
     }
   };

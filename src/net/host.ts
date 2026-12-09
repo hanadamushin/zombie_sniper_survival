@@ -36,6 +36,8 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
   'proposalMade', 'proposalEnded',
   // N1: the night in bed (everyone sleeps together)
   'sleepStarted', 'sleepEnded', 'sleepVote',
+  // V1: the people under the party's protection
+  'rescued', 'rescuedLeft', 'rescuedWalked', 'rescuedJoined', 'rescuedLost',
 ]);
 
 /**

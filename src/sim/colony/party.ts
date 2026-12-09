@@ -4,6 +4,7 @@
 // the others play on. When everyone is down: with a colony, time runs on until the last of them is
 // due and the whole party wakes up at the base; without one, the game is lost.
 
+import { jeepAfterFall } from '../world/jeep.ts';
 import { toAbsMinutes } from '../../core/time.ts';
 import type { GameState, PlayerState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
@@ -67,7 +68,8 @@ function revive(state: GameState, ctx: SimContext, p: PlayerState, wipe: boolean
   if (wipe && !local) {
     p.cell = -1; // beside the host on the next step (tactical/peers.ts)
   } else if (wipe && home !== null && (p.cell !== home || !area)) {
-    // Everyone was down: the party is carried home.
+    // Everyone was down: the party is carried home (V1: with the jeep that stood there; the rescued stay).
+    jeepAfterFall(c, p.cell);
     p.cell = home;
     state.world.travel = null;
     state.tactical = null; // the home area is made and the host placed at its centre

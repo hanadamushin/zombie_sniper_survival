@@ -1,7 +1,7 @@
 // Where the player and the colony meet on the tactical map: people hiding at search points
 // (E to talk -> candidates), searching a building, handing in ears at home, taking ammunition.
 
-import { outpostAt, resupplyAtOutpost, resupplyFromCache } from '../world/outposts.ts';
+import { isStation, outpostAt, resupplyAtOutpost, resupplyFromCache } from '../world/outposts.ts';
 import { randRange, stream } from '../../core/rng.ts';
 import type { EntityId, GameState, ResourceId, StaticGrid, Survivor, TacticalState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
@@ -12,6 +12,8 @@ import { playerAtHome } from './morale.ts';
 import { ctxNow, itemsParam, logEntry, moveEars, moveStock, withActor, type ColonyCtx } from './stock.ts';
 import { proposeBoat } from '../world/proposals.ts';
 import { addCandidates, hideoutGroup } from './survivors.ts';
+import { addRescued, rescueRoom } from './rescue.ts';
+import { jeepCan, jeepInReach, useJeep } from '../world/jeep.ts';
 import { bedInReach, useBed } from './rest.ts';
 import { partnerInReach } from './partner.ts';
 import { applyKeys, mapOf } from '../tactical/area.ts';
@@ -96,7 +98,8 @@ export function ensureHideouts(state: GameState): void {
 export interface Interaction {
   /** O1: `read` a clue at a landmark, `boat` across to Hashima and back. W1: `weapon` pick up a weapon from the ground. */
   /** N1: `bed` sleep until the morning, `partner` talk to the partner (and name her). */
-  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon' | 'remains' | 'bed' | 'partner';
+  /** V1: `jeep` get into the jeep (the strategic map opens), or let the rescued off it at the base. */
+  kind: 'talk' | 'search' | 'read' | 'boat' | 'weapon' | 'remains' | 'bed' | 'partner' | 'jeep';
   /** Search point id; -1 when talking to someone camping in the open. */
   spot: number;
   dist: number;
@@ -143,6 +146,9 @@ export function interactionAt(state: GameState): Interaction | null {
   // N1: a bed, when nothing nearer (the headquarters' bedroom has nothing else to do in it).
   const bed = bedInReach(state);
   if (bed && (!best || bed.dist < (best as Interaction).dist)) best = { kind: 'bed', spot: -1, dist: bed.dist };
+  // V1: the jeep, when nothing is nearer than its body.
+  const jeep = jeepInReach(state, mapOf(state));
+  if (jeep && (!best || jeep.dist < (best as Interaction).dist)) best = { kind: 'jeep', spot: -1, dist: jeep.dist };
   // O1: a clue board, or the boat at a landing, when nothing nearer.
   const found = best as Interaction | null;
   if (!found) {
@@ -204,6 +210,10 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
     if (mate) c.emit({ type: 'partnerTalk', id: mate.s.id, naming: state.flags.partnerNamed !== true });
     return;
   }
+  if (at.kind === 'jeep') {
+    useJeep(c);
+    return;
+  }
   if (at.kind === 'weapon') {
     const before = state.tactical?.pickups?.[at.pick!]?.item.id;
     takePickup(state, c.emit, at.pick!);
@@ -226,6 +236,20 @@ function interact(c: ColonyCtx, grid: StaticGrid | null): void {
     // The first contact is there whatever the cell's numbers say.
     const H = state.world.cells.H;
     if (hide.sure && (H[t.cell] ?? 0) < 1) H[t.cell] = 1;
+    // V1: far from the base and the outposts nobody can be told to come and wait at the gate: they
+    // come under the player's protection and have to be driven home (colony/rescue.ts).
+    if (!isStation(state, t.cell)) {
+      if (rescueRoom(state) <= 0) {
+        hide.met = false; // no more can be looked after now: they stay hidden
+        logEntry(c, 'people', 'log.rescueFull', {});
+        c.emit({ type: 'commandRejected', command: 'interact', reason: 'rescueFull' });
+        return;
+      }
+      const saved = addRescued(c, t.cell, hideoutGroup(state));
+      if (saved.length > 0) logEntry(c, 'people', 'log.rescued', { names: saved.map((s) => s.name).join('、'), n: saved.length });
+      else logEntry(c, 'people', 'log.metNobody', {});
+      return;
+    }
     const found = addCandidates(c, t.cell, hideoutGroup(state), 'player');
     if (found.length > 0) logEntry(c, 'people', 'log.met', { names: found.map((s) => s.name).join('、'), n: found.length });
     else logEntry(c, 'people', 'log.metNobody', {});
@@ -360,16 +384,26 @@ export function depositCarried(c: ColonyCtx): void {
     c.emit({ type: 'earsDeposited', amount: ears });
   }
   const items: Partial<Record<ResourceId, number>> = {};
+  // V1: while the jeep stands in another cell a can of fuel stays in the pack, to be walked out to it.
+  const can = jeepCan(state);
   for (const res of Object.keys(inv) as ResourceId[]) {
     if (res === 'ears' || res === 'ammo') continue;
-    const n = inv[res] ?? 0;
+    const keep = res === 'fuel' ? Math.min(can, inv.fuel ?? 0) : 0;
+    const n = (inv[res] ?? 0) - keep;
     if (n > 0) {
       moveStock(c, res, n);
       items[res] = n;
     }
-    delete inv[res];
+    if (keep > 0) inv[res] = keep;
+    else delete inv[res];
   }
   if (ears > 0 || Object.keys(items).length > 0) logEntry(c, 'economy', 'log.deposited', { ears, items: itemsParam(items) });
+  const fill = Math.floor(Math.min(can - (inv.fuel ?? 0), state.colony.stock.fuel));
+  if (fill >= 1) {
+    moveStock(c, 'fuel', -fill);
+    inv.fuel = (inv.fuel ?? 0) + fill;
+    logEntry(c, 'economy', 'log.jeepCan', { n: fill });
+  }
 }
 
 /** Handle `resupply`: stock ammunition -> the player, up to the carry limit. Home cell only (outposts: 06). */

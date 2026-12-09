@@ -74,6 +74,8 @@ export const MOD_KEYS = {
   'expedition.danger': 'added to the danger of the target — expeditions.ts',
   'travel.time': 'travel time on the strategic map — world/travel.ts',
   'travel.fast': 'fast-travel time — world/travel.ts',
+  'jeep.time': 'driving time of the jeep (V1) — world/travel.ts',
+  'jeep.fuel': 'fuel the jeep burns per cell (V1) — world/jeep.ts',
   'outpost.supply': 'daily ammunition sent to outposts — outposts.ts',
 } as const;
 export type ModKey = keyof typeof MOD_KEYS;
@@ -205,7 +207,8 @@ const DEFS: TechDef[] = [
     ['S6a', 2, 3600, ['S5a'], [B('hospital'), mul('infection.hours', 3.5)]],
     ['S6b', 2, 3600, ['S5b'], [B('powerPlant')]],
     ['S7a', 2, 4200, ['S6a'], [flag('map.forecast')]],
-    ['S7b', 2, 4200, ['S6b'], [mul('travel.time', 0.4), mul('travel.fast', 0.5), flag('supply.noDelay')]],
+    // V1: the workshop also keeps the jeep in trim (walking and fast travel have their own factors: a car is not made faster by them).
+    ['S7b', 2, 4200, ['S6b'], [mul('travel.time', 0.4), mul('travel.fast', 0.5), mul('jeep.time', 0.7), mul('jeep.fuel', 0.7), flag('supply.noDelay')]],
     ['S8', 3, 6000, [], [B('school'), flag('education')], { any: ['S6a', 'S6b'] }],
     ['S9', 3, 10000, ['S7a', 'S8'], [mul('infection.chance', 0), flag('vaccine')], { goal: true }],
   ]),

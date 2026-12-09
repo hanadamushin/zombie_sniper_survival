@@ -94,4 +94,10 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   sleepEnded: { notice: '「◯日目 5:00」と出て明るくなる。襲来で起きたときは「襲来だ！起きろ」とトースト（危険）' },
   sleepVote: { notice: 'ベッドの案内の下に「○○ が眠っています（2/3）」（マルチ）' },
   partnerTalk: { notice: '名前を決める入力欄（はじめの一度）' },
+  jeepUsed: { sound: 'エンジンの短い空ぶかし', notice: '戦略地図が開く（行き先の枠に「ジープで行く」）' },
+  rescued: { sound: '短い 2 音（雇用候補と同じ形、低め）', notice: 'ログのトースト「○○を保護した」・画面端の一覧に「保護」' },
+  rescuedLeft: { sound: '低い音', notice: 'ログのトースト「席が足りず、○○は△△に残った」・戦略地図の印' },
+  rescuedWalked: { sound: '低い音', notice: 'ログのトースト「ジープで連れて帰らないと雇えない」' },
+  rescuedJoined: { sound: '短い 1 音', notice: 'ログのトースト「○○がまた付いて来る」' },
+  rescuedLost: { sound: '低い音', notice: 'ログのトースト（やられた／待ちくたびれて身を隠した）' },
 };

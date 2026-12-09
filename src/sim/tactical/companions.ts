@@ -118,6 +118,23 @@ export function companionsOf(state: GameState): Survivor[] {
   return out;
 }
 
+/**
+ * V1: the people under the player's protection (colony/rescue.ts) whose bodies are walked here like
+ * the companions': those following (wherever the player is) and those waiting in this area. They
+ * carry nothing, search nothing and do not fight.
+ */
+function civiliansHere(state: GameState, t: TacticalState): Survivor[] {
+  const out: Survivor[] = [];
+  for (const s of state.colony.rescued ?? []) if (s.party && s.hp > 0 && (s.party.order !== 'wait' || s.party.cell === t.cell)) out.push(s);
+  return out;
+}
+
+/** Everyone whose body walks behind the player in this area: the companions, then the rescued. */
+function walkersOf(state: GameState, t: TacticalState): Survivor[] {
+  const civil = civiliansHere(state, t);
+  return civil.length > 0 ? [...companionsOf(state), ...civil] : companionsOf(state);
+}
+
 /** The gun a companion fires (data/weapons.ts id), or null for a melee weapon. */
 export function companionGun(cp: CompanionState): string | null {
   if (cp.gun) return cp.gun.id;
@@ -144,6 +161,8 @@ export interface CompanionPose {
   shotT: number;
   task: 'spot' | 'ears' | null;
   reloading: boolean;
+  /** V1: someone under protection (unarmed), not a companion. */
+  civil?: true;
 }
 
 export function companionPoses(state: GameState): CompanionPose[] {
@@ -152,23 +171,26 @@ export function companionPoses(state: GameState): CompanionPose[] {
   const rt = runtimes.get(t);
   const seen = mirrors.get(t);
   const out: CompanionPose[] = [];
-  for (const s of companionsOf(state)) {
+  for (const s of walkersOf(state, t)) {
     const cp = s.party!;
     if (cp.cell !== t.cell) continue;
     const b = rt?.bodies.get(s.id);
+    let pose: CompanionPose;
     if (!b && seen) {
       // MP guest: no bodies run here; what the host's snapshots say they do.
       const m = seen.get(s.id);
       if (!m) continue;
-      out.push({ ...m, id: s.id, pos: cp.pos, yaw: cp.yaw });
-      continue;
+      pose = { ...m, id: s.id, pos: cp.pos, yaw: cp.yaw };
+    } else {
+      pose = {
+        id: s.id, pos: cp.pos, yaw: cp.yaw,
+        aimYaw: b?.aimYaw ?? cp.yaw, aimPitch: b?.aimPitch ?? 0, aiming: b?.aiming ?? false,
+        moving: b?.moving ?? false, running: b ? Math.hypot(b.p.vel[0], b.p.vel[2]) > P.walk * 1.3 : false,
+        shotT: b?.shotT ?? 99, task: b?.task?.kind ?? null, reloading: (b?.reloadT ?? 0) > 0,
+      };
     }
-    out.push({
-      id: s.id, pos: cp.pos, yaw: cp.yaw,
-      aimYaw: b?.aimYaw ?? cp.yaw, aimPitch: b?.aimPitch ?? 0, aiming: b?.aiming ?? false,
-      moving: b?.moving ?? false, running: b ? Math.hypot(b.p.vel[0], b.p.vel[2]) > P.walk * 1.3 : false,
-      shotT: b?.shotT ?? 99, task: b?.task?.kind ?? null, reloading: (b?.reloadT ?? 0) > 0,
-    });
+    if (s.rescued) pose.civil = true;
+    out.push(pose);
   }
   return out;
 }
@@ -278,7 +300,7 @@ const near: number[] = [];
 export function updateCompanions(state: GameState, area: TacticalArea, ctx: SimContext): void {
   const t = state.tactical;
   if (!t) return;
-  const list = state.flags.range ? [] : companionsOf(state);
+  const list = state.flags.range ? [] : walkersOf(state, t);
   const rt = runtimeOf(t);
   if (list.length === 0) {
     if (rt.bodies.size > 0) rt.bodies.clear();
@@ -331,10 +353,12 @@ export function companionsAfterZombies(state: GameState, ctx: SimContext): void 
   if (!t) return;
   const rt = runtimes.get(t);
   if (!rt || rt.bodies.size === 0) return;
-  for (const s of companionsOf(state)) {
+  for (const s of walkersOf(state, t)) {
     const b = rt.bodies.get(s.id);
     if (!b || s.party!.cell !== t.cell) continue;
     const p = b.p;
+    // V1: the rescued are not followed through an infection (nobody is there to treat or to bury them).
+    if (s.rescued) p.infectedUntil = null;
     if (p.hp >= b.hpSeen - 1e-9 && (p.infectedUntil === null || s.infectedUntil !== null)) continue;
     const infected = p.infectedUntil !== null && s.infectedUntil === null;
     s.hp = Math.max(0, p.hp);
@@ -375,9 +399,11 @@ function think(state: GameState, area: TacticalArea, ctx: SimContext, rt: Runtim
   const down = b.p.aim.deadT > 0;
   b.shotT += dt;
   if (down) return;
-  const injured = s.status !== 'ok';
+  // V1: the rescued keep to the rear like the injured, search nothing and do not fight.
+  const civil = s.rescued !== undefined;
+  const injured = civil || s.status !== 'ok';
   // --- where to be ---
-  const danger = threatNear(state, area, b.p.pos, C.ears.safe);
+  const danger = civil || threatNear(state, area, b.p.pos, C.ears.safe);
   if (!danger) pickTask(state, map, rt, s, cp, b, dt);
   else if (b.task?.kind === 'spot') dropTask(rt, b);
   let goal: Vec3 | null = null;
@@ -387,10 +413,11 @@ function think(state: GameState, area: TacticalArea, ctx: SimContext, rt: Runtim
     goal = b.task.pos;
     stopAt = b.task.kind === 'spot' ? 1.2 : 1.0;
   } else if (cp.order === 'follow') {
-    const spot = formationSpot(map, lead, cp.slot, injured);
+    const slot = civil ? cp.slot - C.max : cp.slot;
+    const spot = formationSpot(map, lead, slot, injured);
     goal = spot ?? lead.pos;
     trailOk = true;
-    if (!spot) stopAt = (injured ? F.rear : F.behind) + Math.floor(cp.slot / 2) * F.row * 0.5;
+    if (!spot) stopAt = (injured ? F.rear : F.behind) + Math.floor(slot / 2) * F.row * 0.5;
   } else if (cp.goal) {
     goal = cp.goal;
     stopAt = cp.order === 'goto' ? F.gotoNear : F.near;
@@ -398,7 +425,7 @@ function think(state: GameState, area: TacticalArea, ctx: SimContext, rt: Runtim
   if (goal && cp.order === 'follow' && !b.task) goal = outOfLine(map, lead, goal);
   const way = goal ? waypoint(map, rt, b, goal, stopAt, trailOk, dt) : null;
   // --- fight (picks the target, may hold the body still to shoot) ---
-  const target = fight(state, area, ctx, s, cp, b, injured);
+  const target = civil ? null : fight(state, area, ctx, s, cp, b, injured);
   // A zombie close by that cannot be shot for the friends in the way: step up to it and strike.
   const close = target && b.blockedT >= C.closeIn && Math.hypot(target.pos[0] - b.p.pos[0], target.pos[2] - b.p.pos[2]) < C.selfDefence ? target.pos : null;
   // --- move ---

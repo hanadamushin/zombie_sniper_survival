@@ -25,6 +25,17 @@ export function companionFigures(state: GameState | null): PeerBody[] {
   const poses = companionPoses(state);
   if (poses.length === 0) return [];
   const out: PeerBody[] = [];
+  // V1: the people under protection walk behind them: plain clothes, nothing in their hands.
+  for (const s of state.colony.rescued ?? []) {
+    const pose = poses.find((p) => p.id === s.id);
+    if (!pose || !s.party) continue;
+    out.push({
+      pose: { id: -s.id, pos: pose.pos, yaw: pose.yaw, pitch: 0, stance: 'stand', dead: false, weapon: -1 },
+      name: s.name,
+      colour: R.rescued[s.party.slot % R.rescued.length],
+      tagColour: R.rescuedTag,
+    });
+  }
   for (const s of companionsOf(state)) {
     const pose = poses.find((p) => p.id === s.id);
     if (!pose) continue;

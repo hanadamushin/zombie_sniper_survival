@@ -1,6 +1,7 @@
 // Morale (spec §4.3), desertion, injuries and infections, death — and what happens when the
 // player dies (spec §3.5): three days later at the headquarters if anyone is left, defeat otherwise.
 
+import { jeepAfterFall } from '../world/jeep.ts';
 import { hasReached } from '../../core/time.ts';
 import type { GameState, PlayerState, StaticGrid, Survivor } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
@@ -222,6 +223,8 @@ function revivePlayer(state: GameState, _grid: StaticGrid | null, c: ColonyCtx):
   const lostAmmo = (p.inv.ammo ?? 0) + p.weapon.mag;
   // Carried back to the headquarters.
   state.world.travel = null;
+  // V1: the jeep that stood where the player fell comes home with them; the rescued stay there.
+  jeepAfterFall(c, p.cell);
   if (home !== null && p.cell !== home) {
     p.cell = home;
     state.tactical = null; // the home area is rebuilt and the player placed at its centre

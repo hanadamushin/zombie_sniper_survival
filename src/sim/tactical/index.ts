@@ -21,6 +21,7 @@ import { asPlayer, others, party } from './party.ts';
 import { crossedTogether, partyCross, peerCommands, syncPeers } from './peers.ts';
 import { lookScale, updateWeapon } from './weapon.ts';
 import { expireCorpses, updateZombies } from './zombies.ts';
+import { keepJeep } from '../world/jeep.ts';
 
 const NO_CONTROLS = Object.freeze(emptyInputFrame());
 
@@ -53,6 +54,7 @@ export const tacticalSystem: System = {
       // MP3: a guest who walked over the edge takes everyone into that cell.
       area = partyCross(state, ctx.grid, ctx.emit) ?? area;
     }
+    keepJeep(state, area.map); // V1: the jeep that stands in this cell has its place
     // 2. weapons: switching (W1), then scope, sway, trigger -> new bullets (and the noise of the shot)
     const live = dead ? { ...ctx, input: NO_CONTROLS } : ctx;
     updateLoadout(state, live);

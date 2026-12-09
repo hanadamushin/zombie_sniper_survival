@@ -186,9 +186,9 @@ describe('shops, restaurants and lodging (07d-2b)', () => {
     const minshuku = bp('shop.minshuku');
     expect(minshuku.rooms.filter((r) => r.level === 1 && r.use === 'tatami').length).toBe(4);
     expect(minshuku.rooms.some((r) => r.use === 'canteen')).toBe(true);
-    // Gas station: fuel can be found, the bay is a garage with tools.
+    // Gas station: fuel can be found (V1: the `gasoline` table, what the jeep runs on), the bay is a garage with tools.
     const gas = bp('shop.gas_station');
-    expect(gas.search.filter((s) => s.table === 'fuel').length).toBeGreaterThanOrEqual(2);
+    expect(gas.search.filter((s) => s.table === 'gasoline').length).toBeGreaterThanOrEqual(2);
     expect(gas.search.some((s) => s.table === 'tools')).toBe(true);
     expect(gas.rooms.some((r) => r.use === 'garage')).toBe(true);
     expect(ROOM_LOOT.fuel!.fuel!).toBeGreaterThan(ROOM_LOOT.garage!.fuel!);

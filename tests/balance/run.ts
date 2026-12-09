@@ -12,6 +12,8 @@
 //   outposts   the grow bot that stops looking after its outposts on day 60 (G1: do they shrink?)
 //   players    the solid and expand bots in a multiplayer room of 2-4 (MP4; 1 is their games in `bots`),
 //              and the solid bot hiring whoever it can pay for in rooms of 1-4 (how fast people are hired)
+//   jeep       the solid, expand and grow bots on foot (V1; by jeep: their games in `bots`), and the
+//              solid bot with 4 companions on foot (the seats: by jeep it is its game in `party`)
 // BALANCE_MP='active=1,1,1.2,1.4,1.6;raid=...;ears=...;hire=1,1,1.3,1.6,1.8' plays `players` with other
 // knobs (BALANCE.multiplayer.byPlayers; `hire` is the hiring cost by player count) for trying
 // a proposal; the tables say which were used.
@@ -54,6 +56,8 @@ export interface Job {
   knobs?: Partial<Record<Knob, number[]>>;
   /** MP4: hires whoever it meets as soon as the ears allow (no plan for the number of people). */
   hireAll?: boolean;
+  /** V1: plays on foot (Policy.jeep removed). */
+  onFoot?: boolean;
   /** Save, load and continue on this day, and compare with the game played in one go. */
   reloadDay?: number;
 }
@@ -121,6 +125,7 @@ function policyOf(job: Job): Policy {
   if (job.neglectFrom !== undefined && p.grow) p = { ...p, grow: { ...p.grow, until: job.neglectFrom } };
   if (job.players) p = { ...p, players: job.players };
   if (job.hireAll) p = { ...p, pop: () => 999 };
+  if (job.onFoot) p = { ...p, jeep: undefined };
   return p;
 }
 
@@ -250,6 +255,10 @@ function jobsFor(suites: string[], seeds: number[], days: number): Job[] {
       }
     }
   }
+  if (want('jeep')) {
+    for (const bot of ['solid', 'expand', 'grow']) for (const seed of seeds) jobs.push({ suite: 'jeep', name: `${bot}_foot_s${seed}`, bot, seed, difficulty: 1, days, onFoot: true });
+    for (const seed of seeds) jobs.push({ suite: 'jeep', name: `c4_foot_s${seed}`, bot: 'solid', companions: 4, seed, difficulty: 1, days, onFoot: true });
+  }
   if (want('sweep')) {
     for (const bot of ['solid', 'expand']) for (const seed of seeds) jobs.push({ suite: 'sweep', name: `${bot}_nosweep_s${seed}`, bot, seed, difficulty: 1, days, noSweep: true });
   }
@@ -370,6 +379,26 @@ function summarise(results: Result[], days: number): string {
       if (rs.length === 0) continue;
       const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
       out.push(`| ${name} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${cell(rs, 'residents60')} | ${cell(rs, 'residents100')} | ${cell(rs, 'residents150')} | ${cell(rs, 'residents240')} | ${cell(rs, 'outpostCap150')} | ${cell(rs, 'facilities150')} | ${cell(rs, 'outpostTiers150')} | ${cell(rs, 'homePop150')} | ${med((r) => r.m.withdrew ?? 0)} | ${med((r) => r.m.outpostFalls ?? 0)} | ${med((r) => r.m.outpostsLost)} | ${cell(rs, 'ears150')} |`);
+    }
+    out.push('');
+  }
+  // V1: by jeep (the games of `bots` and, with 4 companions, of `party`) and on foot.
+  if (results.some((r) => r.job.suite === 'jeep')) {
+    out.push(`### ジープ（標準、${days} 日。「ジープ」は「ボット × 難易度」の標準と「仲間の同行」の 4 人、「徒歩」はジープに乗らない同じボット）`, '',
+      '| ボット | 移動 | 建国 | 建国到達 | 崩壊 | 最初の雇用 | 10 人の日 | 20 人 | 30 人 | 人口 30 日 | 60 日 | 最大人口 | 最初の駐屯地 | ジープの移動 | 徒歩の移動 | 使った燃料 | 150 日目の燃料 | 保護した人 | うち候補になった | 置いて行った | 去った・死んだ | 30 日の耳の収入 | 150 日目の耳 | プレイヤー死亡 |',
+      '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    const rows: [string, boolean, Result[]][] = [];
+    for (const bot of ['solid', 'expand', 'grow']) {
+      rows.push([bot, true, results.filter((r) => r.job.suite === 'bots' && r.job.bot === bot && r.job.difficulty === 1)]);
+      rows.push([bot, false, results.filter((r) => r.job.suite === 'jeep' && r.job.bot === bot && r.job.companions === undefined)]);
+    }
+    rows.push(['solid＋仲間 4 人', true, results.filter((r) => r.job.suite === 'party' && r.job.companions === 4)]);
+    rows.push(['solid＋仲間 4 人', false, results.filter((r) => r.job.suite === 'jeep' && r.job.companions === 4)]);
+    for (const [name, jeep, rs] of rows) {
+      if (rs.length === 0) continue;
+      const med = (f: (r: Result) => number | null | undefined): string => fmt(median(nn(rs.map((r) => f(r) ?? null))));
+      const h = (key: string) => med((r) => r.hires?.[key] ?? null);
+      out.push(`| ${name} | ${jeep ? 'ジープ' : '徒歩'} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.firstHire)} | ${h('to10')} | ${h('to20')} | ${h('to30')} | ${h('pop30')} | ${h('pop60')} | ${med((r) => r.peakPop)} | ${med((r) => r.m.firstOutpost)} | ${med((r) => r.m.drives ?? 0)} | ${med((r) => r.m.walks ?? 0)} | ${med((r) => r.m.jeepFuel ?? 0)} | ${med((r) => Number(r.end.fuel))} | ${med((r) => r.m.rescued ?? 0)} | ${med((r) => r.m.delivered ?? 0)} | ${med((r) => r.m.leftBehind ?? 0)} | ${med((r) => r.m.rescuedLost ?? 0)} | ${med((r) => r.income10[0]! + r.income10[1]! + r.income10[2]!)} | ${med((r) => Number(r.end.ears))} | ${med((r) => r.m.playerDeaths)} |`);
     }
     out.push('');
   }

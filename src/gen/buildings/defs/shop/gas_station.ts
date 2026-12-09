@@ -2,7 +2,7 @@
 // pumps, the columns, a car or two left at the pumps), the low building behind it: the shop with the
 // office behind it, the toilet (its door outside), the store full of fuel cans and oil, and the
 // service bay with its wide door, the car lift, the tool cabinets and the bench. Fuel is found in
-// the store and the bay (the `fuel` table).
+// the store (the `gasoline` table, V1: what the jeep runs on) and the bay.
 //
 //   +--------+----+-------+------------------+
 //   | office | WC | store D   service bay     |
@@ -81,8 +81,8 @@ export const SHOP_GAS_STATION: BuildingDef = {
     k.furniture(0, x1 + P, t + 0.2, x2 - P, t + 0.7, 0.85, 'appliance', { search: { kind: 'cabinet', face: 'z+', table: 'toilet' } });
     k.partition(0, xS, t, xS, zf, [k.door(zb / 2 - t)]);
     k.room(0, x2 + P, t, xS - P, zf, 'storage');
-    k.furniture(0, x2 + P, t, xS - 0.6, t + 0.55, 1.9, 'shelf', { tint: 0.3, search: { kind: 'shelf', face: 'z+', table: 'fuel' } });
-    k.furniture(0, x2 + P, zf - 1.4, x2 + 1.1, zf - 0.4, 0.9, 'rust', { search: { kind: 'crate', face: 'x+', table: 'fuel' } });
+    k.furniture(0, x2 + P, t, xS - 0.6, t + 0.55, 1.9, 'shelf', { tint: 0.3, search: { kind: 'shelf', face: 'z+', table: 'gasoline' } });
+    k.furniture(0, x2 + P, zf - 1.4, x2 + 1.1, zf - 0.4, 0.9, 'rust', { search: { kind: 'crate', face: 'x+', table: 'gasoline' } });
     // Service bay.
     k.room(0, xS + P, t, w - t, zf, 'garage');
     const ways: [number, number][] = [[bayDoor, zf - 0.55], [xS + 0.61, zb / 2]];

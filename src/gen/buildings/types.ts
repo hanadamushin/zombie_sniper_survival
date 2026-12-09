@@ -135,6 +135,7 @@ export type FurnitureKind = 'shelf' | 'desk' | 'locker' | 'cabinet' | 'fridge' |
 /** Loot table ids (data/colony.ts ROOM_LOOT). Default: the room's use. */
 export type LootTableId = RoomUse | 'pharmacy' | 'grocery' | 'tools' | 'weapons'
   | 'fuel'
+  | 'gasoline'
   | 'stock'
   | 'field'
   | 'safe';

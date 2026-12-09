@@ -52,8 +52,8 @@ export type Command = { pid?: number } & (
   /** The ending screen has been read; the game goes on. */
   | { type: 'dismissEnding' }
   // --- world / tactical (02/03/04) ---
-  /** `fast` (06): fast travel — both ends must be the base or an outpost. */
-  | { type: 'travel'; to: CellId; fast?: boolean }
+  /** `fast` (06): fast travel — both ends must be the base or an outpost. `jeep` (V1): by jeep (it must stand in the party's cell; burns fuel). */
+  | { type: 'travel'; to: CellId; fast?: boolean; jeep?: boolean }
   | { type: 'resupply' }
   // --- weapons (W1) ---
   /** Put the weapon of a loadout slot on the rack at home. */

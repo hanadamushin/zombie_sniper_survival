@@ -52,6 +52,8 @@ import { bedSpots } from './sim/colony/rest.ts';
 import { partnerBubble } from './ui/guide.ts';
 import { companionFigures } from './render/tactical/companions.ts';
 import { COMPANION } from './data/companions.ts';
+import { JEEP } from './data/jeep.ts';
+import { jeepInArea } from './sim/world/jeep.ts';
 import { companionPoses, companionsOf } from './sim/tactical/companions.ts';
 import { roundsHeld } from './sim/colony/pack.ts';
 import { createPinRenderer, type GroundPin } from './render/tactical/pins.ts';
@@ -391,7 +393,7 @@ const net = createNet({
 });
 renderer.register(createPeerRenderer((dt) => net.bodies(dt)));
 // C1: the companions: the same figures (no packs: those are drawn above), with their own colours and tags.
-renderer.register(createPeerRenderer(() => companionFigures(state), { id: 'companions', max: COMPANION.max, remains: false }));
+renderer.register(createPeerRenderer(() => companionFigures(state), { id: 'companions', max: COMPANION.max + JEEP.maxRescued, remains: false }));
 // N1: the partner's short line over her head (none when the hints are off).
 renderer.register(createBubbleRenderer((s) => (settings.hints ? partnerBubble(s) : null)));
 // MP2: the party's pins on the ground ("name: kind" above a column of light).
@@ -454,6 +456,10 @@ sim.events.on('modeChanged', (e) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void saveSlot(AUTO_SLOT);
+});
+// V1: E at the jeep opens the strategic map (the host's own press; a guest's reaches it as its own event).
+sim.events.on('jeepUsed', (e) => {
+  if (e.pid === undefined && state && state.mode === 'tactical') dispatch({ type: 'setMode', mode: 'world' });
 });
 // Mode / speed changes should show up at once, not at the next 10 Hz sync.
 sim.events.on('modeChanged', () => ui.sync(state));
@@ -641,6 +647,10 @@ interface DebugApi {
   stash(): { site: StashSite | null; clues: ClueBoard[] };
   /** G1: the middle of the outpost compound on the current map (x, z), or null. */
   outpostSite(): [number, number] | null;
+  /** V1 e2e: the jeep (its cell, fuel, and where it stands when it is in the area the player is in). */
+  jeep(): { cell: number; fuel: number; at: { x: number; y: number; z: number; rot: number } | null } | null;
+  /** V1 e2e: n people hide a step from the player (E brings them out). */
+  hideout(n?: number): void;
 }
 declare global {
   interface Window {
@@ -736,6 +746,18 @@ window.__game = {
     outpostSite() {
       const map = state ? mapOf(state) : null;
       return map ? outpostSite(map) : null;
+    },
+    jeep() {
+      const j = state?.world.jeep;
+      if (!state || !j) return null;
+      return { cell: j.cell, fuel: j.fuel, at: jeepInArea(state, mapOf(state)) };
+    },
+    hideout(n = 1) {
+      const t = state?.tactical;
+      if (!state || !t) return;
+      const p = state.player.pos;
+      state.world.cells.H[t.cell] = Math.max(state.world.cells.H[t.cell] ?? 0, n + 5);
+      t.hideouts = Array.from({ length: n }, () => ({ spot: -1, pos: [p[0] + 1, p[2] + 1] as [number, number], met: false }));
     },
     setClock(hour) {
       if (!state) return;

@@ -13,6 +13,9 @@ import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPONS } from '../../data/weapons.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { interactionAt, nearestHideout } from '../../sim/colony/encounters.ts';
+import { followers, rescuedOf } from '../../sim/colony/rescue.ts';
+import { jeepBearing } from '../../sim/world/jeep.ts';
+import { JEEP } from '../../data/jeep.ts';
 import { partnerOf } from '../../sim/colony/partner.ts';
 import { bedInReach, sleepBlocked } from '../../sim/colony/rest.ts';
 import { clueInReach, clueIsRead, dockInReach, hashimaGuide, stashInReach, stashOpen, stashTotalLeft } from '../../sim/world/stash.ts';
@@ -28,7 +31,7 @@ import { weaponOf, zeroDistance } from '../../sim/tactical/weapon.ts';
 import { bearingName, raidStragglers, type Straggler } from '../../sim/build/raids.ts';
 import { BUILD } from '../../data/buildings.ts';
 import { cellsWithin } from '../../sim/world/grid.ts';
-import { cacheInReach, nearestSupply, outpostAt } from '../../sim/world/outposts.ts';
+import { cacheInReach, isStation, nearestSupply, outpostAt } from '../../sim/world/outposts.ts';
 import { roundsHeld } from '../../sim/colony/pack.ts';
 import { companionGun, companionPoses, companionsOf, usesRounds } from '../../sim/tactical/companions.ts';
 import { mateColour, mateViews, type MateView } from '../../sim/tactical/party.ts';
@@ -112,6 +115,7 @@ function Compass({ state }: { state: GameState }) {
   const box = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLDivElement>(null);
   const mates = useRef<HTMLDivElement>(null);
+  const jeepMark = useRef<HTMLSpanElement>(null);
   const heading0 = Math.round(headingDeg(state.player.yaw)) % 360;
   useLive((s) => {
     const h = Math.round(headingDeg(s.player.yaw)) % 360;
@@ -158,6 +162,24 @@ function Compass({ state }: { state: GameState }) {
         el.setAttribute('data-dist', String(Math.round(Math.hypot(dx, dz))));
       }
     }
+    // V1: the jeep in this area: its glyph across the view, an arrow at the edge beyond it.
+    const jm = jeepMark.current;
+    if (jm) {
+      const at = jeepBearing(s, mapOf(s));
+      if (!at || s.flags.range) setStyle(jm, 'display', 'none');
+      else {
+        const hd = (headingDeg(s.player.yaw) * Math.PI) / 180;
+        const rel = Math.atan2(Math.sin(at.bearing - hd), Math.cos(at.bearing - hd));
+        const x = Math.max(-1, Math.min(1, rel / (Math.PI / 2)));
+        const glyph = t('world.jeepGlyph');
+        const text = Math.abs(rel) > Math.PI / 2 ? (rel < 0 ? `◀${glyph}` : `${glyph}▶`) : glyph;
+        setStyle(jm, 'display', 'block');
+        setStyle(jm, 'left', `${(50 + x * 50).toFixed(1)}%`);
+        if (jm.textContent !== text) jm.textContent = text;
+        jm.setAttribute('data-rel', String(Math.round((rel * 180) / Math.PI)));
+        jm.setAttribute('data-dist', String(Math.round(at.dist)));
+      }
+    }
     // P1: the last few raiders on the compass — a mark across the view (±90°), an arrow at the edge beyond it.
     const strip = marks.current;
     if (!strip) return;
@@ -184,6 +206,7 @@ function Compass({ state }: { state: GameState }) {
     <div class="compass" ref={box} data-testid="hud-compass" data-heading={heading0}>
       <span class="compass-point" ref={point}>{t(`compass.${COMPASS[Math.round(heading0 / 45) % 8]!}` as TextKey)}</span>
       <span class="compass-deg" ref={deg}>{String(heading0).padStart(3, '0')}°</span>
+      <div class="compass-jeeps"><span class="compass-jeep" ref={jeepMark} data-testid="hud-compass-jeep" style={{ display: 'none' }} /></div>
       <div class="compass-marks" ref={marks} data-testid="hud-compass-marks" data-n="0">
         {Array.from({ length: BUILD.raid.lastFew }, (_, i) => <span key={i} class="compass-mark" style={{ display: 'none' }} />)}
       </div>
@@ -299,11 +322,13 @@ function PlayerRow({ state, m }: { state: GameState; m: MateView }) {
 function PartyList({ state }: { state: GameState }) {
   const mates = companionsOf(state).sort((a, b) => a.party!.slot - b.party!.slot);
   const players = state.mp ? mateViews(state) : [];
-  if ((mates.length === 0 && players.length === 0) || !settings.companionPanel) return null;
+  // V1: the people under protection, in the same box under the companions.
+  const saved = rescuedOf(state);
+  if ((mates.length === 0 && players.length === 0 && saved.length === 0) || !settings.companionPanel) return null;
   const poses = new Map(companionPoses(state).map((q) => [q.id, q]));
   const here = state.tactical?.cell;
   return (
-    <div class="hud-box party-list" data-testid="hud-party" data-n={mates.length} data-players={players.length}>
+    <div class="hud-box party-list" data-testid="hud-party" data-n={mates.length} data-players={players.length} data-rescued={saved.length}>
       {players.length > 0 && (
         <>
           <div class="party-head"><span>{t('mp.mates')}</span></div>
@@ -336,6 +361,25 @@ function PartyList({ state }: { state: GameState }) {
           </div>
         );
       })}
+      {saved.length > 0 && <div class="party-head">
+        <span>{t('rescue.title')}</span>
+        <small>{t('rescue.note')}</small>
+      </div>}
+      {saved.map((s) => {
+        const cp = s.party!;
+        const waiting = cp.order === 'wait';
+        const days = Math.max(0, (s.rescued?.left ?? state.time.day) + JEEP.waitDays - state.time.day);
+        return (
+          <div key={s.id} class="mate rescued" data-testid="hud-rescued" data-id={s.id} data-order={cp.order} data-hp={Math.round(s.hp)}>
+            <span class="mname">{s.name}</span>
+            <span class="gauge hp"><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, s.hp / BALANCE.player.hp)).toFixed(3)})` }} /></span>
+            <span class="mammo">{t('rescue.tag')}</span>
+            <span class="morder">
+              {waiting ? t(cp.cell === here ? 'rescue.waitHere' : 'rescue.waitAway', { days }) : t('rescue.follow')}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -356,6 +400,8 @@ function actionText(state: GameState, kind: string, readBefore: boolean): string
     case 'read': return t(readBefore ? 'hud.readAgain' : 'hud.read');
     case 'boat': return t(dockInReach(state) === 'island' ? 'hud.boatBack' : 'hud.boatOver');
     case 'partner': return t('hud.partnerTalk', { name: partnerOf(state)?.name ?? '' });
+    // V1: at the base or an outpost the people under protection get out first; otherwise the map opens.
+    case 'jeep': return t(followers(state).length > 0 && isStation(state, state.player.cell) ? 'hud.jeepLetOff' : 'hud.jeep');
     case 'bed': {
       const why = bedWhy(state);
       if (why) return t('hud.bedBlocked', { why: tk(`reject.${why}`) });
@@ -397,6 +443,9 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const boat = dead ? null : hashimaGuide(state, grid, mapOfCell);
   // P1: the last few raiders, each with its bearing and distance.
   const few = dead ? null : raidStragglers(state);
+  // V1: where the jeep stands, when it is in this area and not close by.
+  const carAt = dead || range ? null : jeepBearing(state, mapOf(state));
+  const car = carAt && carAt.dist > JEEP.hintDist ? carAt : null;
   const cache = dead || playerAtHome(state) ? null : cacheInReach(state, grid, mapOf(state));
   const post = playerAtHome(state) || state.world.travel ? undefined : outpostAt(state, p.cell);
   const supply = playerAtHome(state) ? state.colony.stock.ammo : post ? post.ammo : stashHere ? (stashHere.open ? stashHere.left : 0) : (cache?.left ?? 0);
@@ -464,9 +513,15 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
         {!dead && !range && !hireHint && <HintLine state={state} actions={actions} where="tactical" />}
         {hireHint && <div class="guide" data-testid="hud-hire-hint">{t('hud.hireHint', { n: state.colony.candidates.length })}</div>}
       </div>
-      {(supplyAt || boat || few) && (
+      {(supplyAt || boat || few || car) && (
         <div class="supply-stack">
           {few && <RaidLeft state={state} few={few} />}
+          {car && (
+            <div class="hud-box supply-hint jeep-hint" data-testid="hud-jeep" data-dist={Math.round(car.dist)}>
+              <span class="arrow" style={{ transform: `rotate(${(-car.turn).toFixed(2)}rad)` }}>▲</span>
+              <span>{t('hud.jeepAt', { dir: t(`compass.${COMPASS[Math.round(car.bearing / (Math.PI / 4)) % 8]!}` as TextKey), dist: fmtDist(car.dist) })}</span>
+            </div>
+          )}
           {supplyAt && (
             <div class="hud-box supply-hint" data-testid="hud-supply" data-dir={supplyAt.dir} data-kind={supplyAt.point.kind}>
               <span class="arrow" style={{ transform: `rotate(${(-supplyAt.turn).toFixed(2)}rad)` }}>▲</span>
