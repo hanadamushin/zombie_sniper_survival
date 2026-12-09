@@ -178,8 +178,8 @@ test('kumamoto: the guide, the fight, the revival base, ten days of clearing and
   await expect(page.getByTestId('hud-boss-bar')).toContainText('月輪の大熊');
   await expect(page.getByTestId('hud-boss-guide')).toHaveCount(0);
   expect(await page.evaluate(() => window.__game!.debug.bossInfo()!.bodies[0]!.state)).not.toBe('sleep');
+  await steps(page, 90); // its minions come, it moves
   await lookAtBoss(page, 60);
-  await steps(page, 90);
   await sync(page);
   await barsClear(page, page.viewportSize()!.width);
   await page.screenshot({ path: 'test-results/b1-kuma-fight.png' });
@@ -318,8 +318,8 @@ for (const id of OTHERS) {
     await walkInto(page);
     await expect(page.getByTestId('hud-boss')).toBeVisible();
     await expect(page.getByTestId('hud-boss-bar')).toHaveCount(info.bodies.length);
+    await steps(page, 90); // its minions come, it moves
     await lookAtBoss(page, id === 'shisa' ? 90 : 70);
-    await steps(page, 90);
     await sync(page);
     await barsClear(page, page.viewportSize()!.width);
     await page.screenshot({ path: `test-results/b1-${id}-fight.png` });
@@ -351,8 +351,8 @@ test.describe('narrow screen', () => {
     await expect(page.getByTestId('hud-boss-guide')).toBeVisible();
     await page.screenshot({ path: 'test-results/b1-360-guide.png' });
     await walkInto(page);
-    await lookAtBoss(page, 90);
     await steps(page, 30);
+    await lookAtBoss(page, 90);
     await sync(page);
     await expect(page.getByTestId('hud-boss-bar')).toHaveCount(2);
     await barsClear(page, 360);
