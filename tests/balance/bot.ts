@@ -1181,14 +1181,15 @@ const TRIP_BOSS = 5;
  * player sets out once the colony stands (`fromDay`, `minEra`, and `minPeople` fit people at home
  * to hold it meanwhile: a base of three is not left alone for days), with rounds for the whole fight
  * (`margin`), to the nearest capital whose boss still stands (`maxRoute` game minutes of road at
- * most), and rests `restDays` at home between two trips. A share of the hits finds a weak point
+ * most), and rests `restDays` at home between two trips; not when the horde meter, rising as it
+ * did the last days, would pass `horde` of its threshold before the player is back. A share of the hits finds a weak point
  * (skill.head x `weakAim`); the guard it summons costs skill.maxShots x `minionShots` rounds each.
  * The chance of being killed is `risk` for the average skill (risk 0.02), scaled by the skill's risk
  * and the cover of the armed companions; a fight without the rounds to finish it is given up (the
  * boss heals). The prefectures whose boss B2–B7 have not made yet are fought with the numbers of
  * the average of those made (the founding is measured as it will be once all 47 stand).
  */
-export const BOT_BOSS = { fromDay: 25, minEra: 1, minPeople: 8, restDays: 4, weakAim: 0.45, minionShots: 0.6, risk: 0.1, margin: 1.2, maxRoute: 2 * 1440 };
+export const BOT_BOSS = { fromDay: 25, minEra: 1, minPeople: 8, restDays: 4, weakAim: 0.45, minionShots: 0.6, risk: 0.1, margin: 1.2, maxRoute: 2 * 1440, horde: 0.95 };
 
 interface BossNumbers {
   def: BossDef;
@@ -1234,13 +1235,13 @@ function bossRounds(g: Game, pref: number): number {
  * a station fast travel goes to (an outpost, a revival base), and the station to set out from. The
  * home's own prefecture comes last: its zombies are the rifle's living (a conquered one has none).
  */
-function bossTarget(g: Game): { pref: number; via: CellId } | null {
+function bossTarget(g: Game): { pref: number; via: CellId; minutes: number } | null {
   const { state, grid } = g;
   const home = state.world.homeCell!;
   const homePref = grid.cells[home]?.pref ?? 0;
   const stations = [home, ...state.world.outposts.map((o) => o.cell), ...(state.bosses?.bases ?? []).map((b) => b.cell)];
   const hop = new Map<CellId, number>(stations.map((c) => [c, c === home ? 0 : (findRoute(grid, home, c, true)?.minutes ?? Infinity)]));
-  let best: { pref: number; via: CellId } | null = null;
+  let best: { pref: number; via: CellId; minutes: number } | null = null;
   let bestMin = Infinity;
   for (let pref = 1; pref <= 47; pref++) {
     const lair = BOSS_LAIRS[pref];
@@ -1251,11 +1252,23 @@ function bossTarget(g: Game): { pref: number; via: CellId } | null {
       const minutes = hop.get(via)! + walk.minutes + (pref === homePref ? 100_000 : 0);
       if (minutes < bestMin) {
         bestMin = minutes;
-        best = { pref, via };
+        best = { pref, via, minutes: hop.get(via)! + walk.minutes };
       }
     }
   }
   return best;
+}
+
+/**
+ * Whether the horde meter will still be under its threshold when the player is back: its rise of
+ * the last three days (the daily rows) over the days of the trip there and back.
+ */
+function hordeHolds(g: Game, minutes: number): boolean {
+  const { state } = g;
+  const rows = g.rows.slice(-3).map((r) => Number(r.horde));
+  const rise = rows.length > 1 ? Math.max(0, ...rows.slice(1).map((v, i) => v - rows[i]!)) : 0;
+  const days = (2 * minutes) / 1440 + 0.5;
+  return state.world.hordeMeter + rise * days < hordeThreshold(state) * BOT_BOSS.horde;
 }
 
 function bossReady(g: Game): { pref: number; via: CellId } | null {
@@ -1264,7 +1277,7 @@ function bossReady(g: Game): { pref: number; via: CellId } | null {
   if (state.colony.survivors.filter((x) => isFit(x) && x.location.kind === 'home').length < BOT_BOSS.minPeople) return null;
   if (state.time.day - flag(state, 'lastBoss') < BOT_BOSS.restDays) return null;
   const target = bossTarget(g);
-  if (target === null) return null;
+  if (target === null || !hordeHolds(g, target.minutes)) return null;
   const need = bossRounds(g, target.pref) * BOT_BOSS.margin;
   // Rounds from the stores fill the pouch before setting out (`go` resupplies): what fits is what goes.
   return Math.min(playerAmmoMax(state), carried(state) + state.colony.stock.ammo) >= need ? target : null;
@@ -1441,10 +1454,12 @@ function trips(g: Game): void {
     if (policy.jeep && jeep && jeep.cell !== home && (state.player.inv.fuel ?? 0) > 0 && findRoute(grid, home, jeep.cell)) return go(jeep.cell, TRIP_FETCH);
     // V1: people left waiting (no seat, a fall) are fetched before they give up.
     const waiting = waitingCells(state).filter((w) => findRoute(grid, home, w.cell) !== null).sort((a, b) => a.days - b.days || a.cell - b.cell)[0];
-    if (waiting && (policy.jeep || cellDistance(grid, home, waiting.cell) <= 2)) return go(waiting.cell, TRIP_FETCH);
+    const fetch = waiting && (policy.jeep || cellDistance(grid, home, waiting.cell) <= 2) ? waiting : null;
+    if (fetch && fetch.days <= 1) return go(fetch.cell, TRIP_FETCH);
     // B1: the nearest prefecture boss, once the colony stands and the rounds are there. Before the
-    // outposts' visits (a bot with six of them always has one due): `restDays` between two fights
-    // leave room for them.
+    // outposts' visits (a bot with six of them always has one due) and before the people waiting
+    // who are not about to give up (a jeep full of companions leaves some behind at every fetch, so
+    // there is always one): `restDays` between two fights leave room for them.
     const boss = bossReady(g);
     if (boss !== null) {
       setFlag(state, 'bossPref', boss.pref);
@@ -1452,6 +1467,7 @@ function trips(g: Game): void {
       // From a station further on: fast travel there first (the walk follows on arrival).
       return boss.via === home ? go(BOSS_LAIRS[boss.pref]!.cell, TRIP_BOSS) : go(boss.via, TRIP_BOSS, true);
     }
+    if (fetch) return go(fetch.cell, TRIP_FETCH);
     // G1: an outpost to look after.
     const visit = visitTarget(g);
     if (visit) {
