@@ -5,56 +5,77 @@
 import { useState } from 'preact/hooks';
 import { TECH_CATEGORIES, type GameState, type StaticGrid, type TechCategory } from '../../core/types.ts';
 import { locksOf, RESEARCH, TECH_LIST, TECHS, type TechDef } from '../../data/techs.ts';
-import { categoryShare, daysLeft, eraCount, researchPerDay, startError, techProgress, techStatus } from '../../sim/research/index.ts';
+import { categoryShare, daysLeft, eraCount, nodesForEra, researchPerDay, startError, techProgress, techStatus } from '../../sim/research/index.ts';
 import { victoryProgress } from '../../sim/research/victory.ts';
 import { isFit } from '../../sim/colony/survivors.ts';
 import { t } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
 import { num, tk } from './format.ts';
 
-// --- layout: ten columns (2 + 3 + 3 + 2 per era), two lanes per category (branch pairs sit one above the other) ---
-const COL_W = 124;
-const NODE_W = 112;
-const NODE_H = 24;
-const LANE_H = 28;
-const ROW_H = LANE_H * 2 + 8;
+// --- layout: ten columns (2 + 3 + 3 + 2 per era), four lanes per category. T1 doubled the tree: the
+// lanes went from two to four and the nodes a little narrower, and a row of buttons shows one category alone. ---
+const COL_W = 112;
+const NODE_W = 102;
+const NODE_H = 22;
+const LANE_H = 26;
+const LANES = 4;
+const ROW_H = LANE_H * LANES + 6;
 const HEAD_H = 22;
 const LEFT = 26;
 const ERA_COLS = [0, 2, 5, 8, 10] as const;
+export const TREE_ERA_COLS = ERA_COLS;
+export const TREE_LANES = LANES;
 
-/** [column, lane] of every node; lane 0.5 centres a node that has no sibling. */
+/** [column, lane] of every node (lane 0-3; halves centre a node between two). */
 const POS: Record<string, readonly [number, number]> = {
-  F1: [0, 0.5], F2: [1, 0.5], F3: [2, 0.5], F4a: [3, 0], F4b: [3, 1], F5: [5, 0.5], F6a: [6, 0], F6b: [6, 1], F7a: [7, 0], F7b: [7, 1], F8: [8, 0.5], F9: [9, 0.5],
-  W1: [0, 0.5], W2: [1, 0.5], W3: [2, 0], W4: [3, 0.5], W5a: [4, 0], W5b: [4, 1], W6a: [5, 0], W6b: [5, 1], W7: [6, 0.5], W8: [8, 0.5], W9: [9, 0.5],
-  A1: [0, 0.5], A2: [1, 0.5], A3: [2, 0.5], A4a: [3, 0], A4b: [3, 1], A5: [5, 0], A6a: [6, 0], A6b: [6, 1], A7: [8, 0.5], A8: [9, 0.5],
-  S1: [0, 0.5], S2: [1, 0.5], S3: [2, 0], S4: [2, 1], S5a: [3, 0], S5b: [3, 1], S6a: [5, 0], S6b: [5, 1], S7a: [6, 0], S7b: [6, 1], S8: [8, 0.5], S9: [9, 0],
-  C1: [0, 0.5], C2: [1, 0.5], C3: [2, 0.5], C4a: [3, 0], C4b: [3, 1], C5: [5, 0.5], C6a: [6, 0], C6b: [6, 1], C7: [7, 0.5], C8: [8, 0.5], C9: [9, 0.5],
+  F1: [0, 1.5], F2: [1, 0.5], F10: [1, 2], F11: [1, 3],
+  F12: [2, 0], F15: [2, 1], F3: [2, 2], F18: [2, 3], F4a: [3, 0], F4b: [3, 1], F13: [3, 2], F14: [3, 3],
+  F16: [6, 0], F17: [6, 1], F19: [6, 2], F5: [5, 1.5], F20: [5, 3], F6a: [7, 0], F6b: [7, 1], F7a: [7, 2], F7b: [7, 3],
+  F8: [8, 0.5], F9: [9, 2],
+  W1: [0, 1.5], W2: [1, 0.5], W10: [1, 2], W11: [1, 3],
+  W4: [2, 0], W12: [2, 1], W13: [2, 2], W3: [2, 3], W5a: [3, 0], W5b: [3, 1], W16: [3, 2], W14: [3, 3], W15: [4, 3],
+  W6a: [5, 0], W6b: [5, 1], W17: [5, 2], W18: [5, 3], W19: [6, 2], W20: [6, 3], W7: [7, 0.5],
+  W8: [8, 0.5], W9: [9, 0.5],
+  A1: [0, 1.5], A2: [1, 0.5], A10: [1, 2], A11: [1, 3],
+  A12: [2, 0], A3: [2, 1], A13: [2, 3], A19: [3, 0], A4a: [3, 1], A4b: [3, 2], A14: [3, 3], A15: [4, 1.5],
+  A18: [5, 0], A5: [5, 1.5], A20: [5, 3], A6a: [6, 0], A6b: [6, 1], A16: [6, 2], A17: [6, 3],
+  A7: [8, 1.5], A8: [9, 1.5],
+  S1: [0, 1.5], S2: [1, 0.5], S10: [1, 2], S11: [1, 3],
+  S3: [2, 0.5], S4: [2, 2.5], S12: [3, 0], S14: [3, 1], S13: [3, 2], S15: [3, 3], S5a: [4, 0], S5b: [4, 1], S16: [4, 2.5],
+  S6a: [5, 0], S6b: [5, 1], S17: [5, 2], S18: [5, 3], S7a: [6, 0], S7b: [6, 1], S19: [6, 2], S20: [6, 3],
+  S8: [8, 0.5], S9: [9, 0],
+  C1: [0, 1.5], C2: [1, 0.5], C10: [1, 2], C11: [1, 3],
+  C13: [2, 0], C14: [2, 1], C20: [2, 2], C3: [2, 3], C12: [3, 0], C15: [3, 1], C4a: [3, 2], C4b: [3, 3],
+  C5: [5, 0], C17: [5, 1], C19: [5, 2], C7: [5, 3], C6a: [6, 0], C6b: [6, 1], C16: [6, 2], C18: [6, 3],
+  C8: [8, 0.5], C9: [9, 1.5],
 };
 export const TREE_LAYOUT = POS;
 
-function box(t: TechDef): { x: number; y: number } {
+/** Where a node sits, given the categories shown (all, or one). */
+function box(t: TechDef, rows: readonly TechCategory[]): { x: number; y: number } {
   const [col, lane] = POS[t.id] ?? [0, 0];
-  const row = TECH_CATEGORIES.indexOf(t.cat);
-  return { x: LEFT + col * COL_W + (COL_W - NODE_W) / 2, y: HEAD_H + row * ROW_H + 6 + lane * LANE_H };
+  const row = Math.max(0, rows.indexOf(t.cat));
+  return { x: LEFT + col * COL_W + (COL_W - NODE_W) / 2, y: HEAD_H + row * ROW_H + 4 + lane * LANE_H };
 }
 const WIDTH = LEFT + 10 * COL_W;
-const HEIGHT = HEAD_H + TECH_CATEGORIES.length * ROW_H;
+const heightOf = (rows: readonly TechCategory[]): number => HEAD_H + rows.length * ROW_H;
 
 const name = (id: string): string => tk(`tech.${id}`);
 
-function Lines({ state }: { state: GameState }) {
+function Lines({ state, rows }: { state: GameState; rows: readonly TechCategory[] }) {
   const done = state.research.done;
   const locked = state.research.locked;
+  const height = heightOf(rows);
   return (
-    <svg class="tech-lines" width={WIDTH} height={HEIGHT} aria-hidden="true">
-      {ERA_COLS.slice(1, 4).map((c) => <line key={c} class="era" x1={LEFT + c * COL_W} y1={0} x2={LEFT + c * COL_W} y2={HEIGHT} />)}
-      {TECH_CATEGORIES.slice(1).map((cat, i) => <line key={cat} class="era" x1={0} y1={HEAD_H + (i + 1) * ROW_H} x2={WIDTH} y2={HEAD_H + (i + 1) * ROW_H} />)}
-      {TECH_LIST.flatMap((node) => {
-        const to = box(node);
+    <svg class="tech-lines" width={WIDTH} height={height} aria-hidden="true">
+      {ERA_COLS.slice(1, 4).map((c) => <line key={c} class="era" x1={LEFT + c * COL_W} y1={0} x2={LEFT + c * COL_W} y2={height} />)}
+      {rows.slice(1).map((cat, i) => <line key={cat} class="era" x1={0} y1={HEAD_H + (i + 1) * ROW_H} x2={WIDTH} y2={HEAD_H + (i + 1) * ROW_H} />)}
+      {TECH_LIST.filter((node) => rows.includes(node.cat)).flatMap((node) => {
+        const to = box(node, rows);
         return [...node.req.map((r) => [r, false] as const), ...(node.any ?? []).map((r) => [r, true] as const)].map(([from, any]) => {
           const src = TECHS[from];
-          if (!src) return null;
-          const a = box(src);
+          if (!src || !rows.includes(src.cat)) return null;
+          const a = box(src, rows);
           const cls = locked.includes(node.id) || locked.includes(from) ? 'dead' : done.includes(from) ? 'met' : '';
           return <line key={`${from}-${node.id}`} class={`${cls}${any ? ' any' : ''}`} x1={a.x + NODE_W} y1={a.y + NODE_H / 2} x2={to.x} y2={to.y + NODE_H / 2} />;
         });
@@ -63,9 +84,9 @@ function Lines({ state }: { state: GameState }) {
   );
 }
 
-function Node({ state, node, selected, onSelect }: { state: GameState; node: TechDef; selected: boolean; onSelect(id: string): void }) {
+function Node({ state, node, rows, selected, onSelect }: { state: GameState; node: TechDef; rows: readonly TechCategory[]; selected: boolean; onSelect(id: string): void }) {
   const status = techStatus(state, node.id);
-  const { x, y } = box(node);
+  const { x, y } = box(node, rows);
   const rp = techProgress(state, node.id);
   const pct = status === 'done' ? 100 : Math.min(100, Math.round((rp / node.cost) * 100));
   return (
@@ -88,7 +109,14 @@ function Node({ state, node, selected, onSelect }: { state: GameState; node: Tec
 function unlockList(node: TechDef): string {
   return node.effects
     .filter((e) => e.kind === 'unlock')
-    .map((e) => (e.kind !== 'unlock' ? '' : e.what === 'building' ? tk(`bld.${e.id}`) : e.what === 'gear' ? tk(`xweapon.${e.id}`) : e.what === 'job' ? tk(`job.${e.id}`) : tk(`world.outpost.tier.${e.id}`)))
+    .map((e) => {
+      if (e.kind !== 'unlock') return '';
+      if (e.what === 'building') return tk(`bld.${e.id}`);
+      if (e.what === 'gear') return tk(`xweapon.${e.id}`);
+      if (e.what === 'job') return tk(`job.${e.id}`);
+      if (e.what === 'facility') return t('research.facility', { name: tk(`outpost.fac.${e.id}`) });
+      return tk(`world.outpost.tier.${e.id}`);
+    })
     .join('、');
 }
 
@@ -209,6 +237,8 @@ function Victory({ state, grid }: { state: GameState; grid: StaticGrid | null })
 export function ResearchTab({ state, actions, grid }: { state: GameState; actions: UiActions; grid: StaticGrid | null }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [only, setOnly] = useState<TechCategory | null>(null);
+  const rows: readonly TechCategory[] = only ? [only] : TECH_CATEGORIES;
   const r = state.research;
   const researchers = state.colony.survivors.filter((s) => s.job === 'research' && isFit(s)).length;
   const node = selected ? TECHS[selected] : undefined;
@@ -224,22 +254,28 @@ export function ResearchTab({ state, actions, grid }: { state: GameState; action
         {researchers > 0 ? t('research.rpDay', { n: num(researchPerDay(state)), people: researchers }) : t('research.noResearchers')}
         {'\u3000'}
         {r.era < 3
-          ? t('research.era', { era: tk(`tech.era.${r.era}`), n: eraCount(state, r.era), need: RESEARCH.nodesPerEra })
+          ? t('research.era', { era: tk(`tech.era.${r.era}`), n: eraCount(state, r.era), need: nodesForEra(r.era) })
           : t('research.eraMax', { era: tk(`tech.era.${r.era}`) })}
       </p>
       <Allocation state={state} actions={actions} />
+      <div class="tech-filter" role="group" aria-label={t('research.filter')}>
+        <button data-testid="tech-filter-all" aria-pressed={only === null} onClick={() => setOnly(null)}>{t('research.filterAll')}</button>
+        {TECH_CATEGORIES.map((cat) => (
+          <button key={cat} data-testid={`tech-filter-${cat}`} aria-pressed={only === cat} onClick={() => setOnly(only === cat ? null : cat)}>{tk(`tech.cat.${cat}`)}</button>
+        ))}
+      </div>
       <div class="tech-scroll">
-        <div class="tech-tree" style={{ width: `${WIDTH}px`, height: `${HEIGHT}px` }}>
-          <Lines state={state} />
+        <div class="tech-tree" data-rows={rows.length} style={{ width: `${WIDTH}px`, height: `${heightOf(rows)}px` }}>
+          <Lines state={state} rows={rows} />
           {ERA_COLS.slice(0, 4).map((c, era) => (
             <span key={era} class="era-head" data-current={era === r.era} data-open={era <= r.era} style={{ left: `${LEFT + c * COL_W}px`, width: `${(ERA_COLS[era + 1]! - c) * COL_W}px` }}>
               {tk(`tech.era.${era}`)}
             </span>
           ))}
-          {TECH_CATEGORIES.map((cat, row) => (
+          {rows.map((cat, row) => (
             <span key={cat} class="cat-head" style={{ top: `${HEAD_H + row * ROW_H}px`, height: `${ROW_H}px` }}>{tk(`tech.cat.${cat}`)}</span>
           ))}
-          {TECH_LIST.map((n) => <Node key={n.id} state={state} node={n} selected={n.id === selected} onSelect={setSelected} />)}
+          {TECH_LIST.filter((n) => rows.includes(n.cat)).map((n) => <Node key={n.id} state={state} node={n} rows={rows} selected={n.id === selected} onSelect={setSelected} />)}
         </div>
       </div>
       {pending ? (

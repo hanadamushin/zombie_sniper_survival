@@ -10,7 +10,7 @@ import { mapSeedFor, type TacticalMap } from '../../gen/index.ts';
 import { cacheAmmo } from '../../gen/caches.ts';
 import { techUnlocked } from '../build/structures.ts';
 import { mealPerDay } from '../colony/jobs.ts';
-import { logEntry, moveEars, moveStock, type ColonyCtx } from '../colony/stock.ts';
+import { logEntry, moveEars, moveStock, playerAmmoMax, type ColonyCtx } from '../colony/stock.ts';
 import { isFit, statSum } from '../colony/survivors.ts';
 import { isCleared } from './derive.ts';
 import { stashSite, stashSupply } from './stash.ts';
@@ -116,7 +116,7 @@ export function resupplyAtOutpost(c: ColonyCtx): string | null {
   const o = outpostAt(state, state.player.cell);
   if (!o) return 'notHome';
   const inv = state.player.inv;
-  const room = BALANCE.player.maxAmmo - (inv.ammo ?? 0);
+  const room = playerAmmoMax(state) - (inv.ammo ?? 0);
   if (room <= 0) return 'full';
   const got = Math.floor(Math.min(room, o.ammo));
   if (got <= 0) return 'noAmmo';
@@ -252,6 +252,20 @@ export function outpostPrefab(map: TacticalMap, tier: number, facilities: Partia
     add(cx + 6.6, cz + 6.4, cx + 8.4, cz + 8.4, 6.5, 'wood');
     add(cx + 7.45, cz + 7.35, cx + 7.55, cz + 7.45, 8.5, 'steel', false); // the lookout's pole
   }
+  // T1: a meeting hall and an infirmary in the middle, the kitchen by the fire, the rampart's plates inside the fence.
+  if (count('hall') > 0) add(cx - 3.6, cz - 2.6, cx + 0.8, cz + 0.4, 2.8, 'wood');
+  if (count('infirmary') > 0) add(cx + 1.6, cz - 2.6, cx + 4.6, cz + 0.4, 2.2, 'cloth');
+  if (count('kitchen') > 0) add(cx - 4.4, cz + 6, cx - 2, cz + 8.2, 2, 'wood');
+  const plates = count('rampart');
+  if (plates > 0) {
+    add(cx - half + t, cz - half + t, cx + half - t, cz - half + t + 0.3, fenceH + 0.6, 'steel'); // north
+    add(cx - half + t, cz + half - t - 0.3, cx - 1.6, cz + half - t, fenceH + 0.6, 'steel'); // south, both sides of the entrance
+    add(cx + 1.6, cz + half - t - 0.3, cx + half - t, cz + half - t, fenceH + 0.6, 'steel');
+  }
+  if (plates > 1) {
+    add(cx - half + t, cz - half + t, cx - half + t + 0.3, cz + half - t, fenceH + 0.6, 'steel'); // west
+    add(cx + half - t - 0.3, cz - half + t, cx + half - t, cz + half - t, fenceH + 0.6, 'steel'); // east
+  }
   // Fields: soil and three rows of crops, west and east of the compound.
   for (let i = 0; i < count('field'); i++) {
     const x0 = i % 2 === 0 ? cx - 13.6 : cx + 9.7;
@@ -308,7 +322,7 @@ export function resupplyFromCache(c: ColonyCtx, map: TacticalMap | null): string
   const at = cacheInReach(state, grid, map);
   if (!at) return 'notHome';
   const inv = state.player.inv;
-  const room = BALANCE.player.maxAmmo - (inv.ammo ?? 0);
+  const room = playerAmmoMax(state) - (inv.ammo ?? 0);
   if (room <= 0) return 'full';
   const got = Math.min(room, at.left);
   const key = String(state.player.cell);

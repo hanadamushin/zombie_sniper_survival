@@ -27,6 +27,12 @@ type Emit = (e: GameEvent) => void;
 
 export type TechStatus = 'done' | 'active' | 'available' | 'unavailable' | 'locked';
 
+/** Nodes of `era` the colony needs to open the next one (T1: one figure per era). */
+export function nodesForEra(era: number): number {
+  const n = RESEARCH.nodesPerEra;
+  return n[Math.min(era, n.length - 1)]!;
+}
+
 /** Nodes of an era the colony has, all categories together. */
 export function eraCount(state: GameState, era: number): number {
   let n = 0;
@@ -130,7 +136,7 @@ export function completeTech(state: GameState, id: string, emit: Emit, grid: Par
   if (id === 'C9') for (const s of state.colony.survivors) changeMorale(s, RESEARCH.federationMorale);
 
   emit({ type: 'techCompleted', id });
-  while (r.era < 3 && eraCount(state, r.era) >= RESEARCH.nodesPerEra) {
+  while (r.era < 3 && eraCount(state, r.era) >= nodesForEra(r.era)) {
     r.era = (r.era + 1) as 1 | 2 | 3;
     logEntry(c, 'research', 'log.eraAdvanced', { era: r.era });
     emit({ type: 'eraAdvanced', era: r.era });

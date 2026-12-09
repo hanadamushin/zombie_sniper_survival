@@ -16,6 +16,7 @@ import { COMPANION, COMPANION_ISSUED } from '../../data/companions.ts';
 import { DEFENDER_WEAPONS } from '../../data/buildings.ts';
 import { LOADOUT, WEAPONS } from '../../data/weapons.ts';
 import { techUnlocked } from '../build/structures.ts';
+import { getMod } from '../research/modifiers.ts';
 import type { SimContext } from '../system.ts';
 import { mapOf } from '../tactical/area.ts';
 import { companionGun, companionsOf, takeSearched, usesRounds } from '../tactical/companions.ts';
@@ -33,6 +34,11 @@ const C = COMPANION;
 export { companionsOf };
 
 /** Is this survivor out with the player? */
+/** T1: rounds a companion carries at most (COMPANION.maxAmmo and the research `companion.ammo`, W15). */
+export function companionAmmoMax(state: GameState): number {
+  return Math.round(getMod(state, 'companion.ammo', C.maxAmmo));
+}
+
 export function isCompanion(s: Survivor): boolean {
   return s.location.kind === 'party' && s.party !== undefined && s.status !== 'dead';
 }
@@ -212,7 +218,7 @@ export function resupplyCompanions(c: ColonyCtx): number {
   if (playerAtHome(state)) {
     for (const s of companionsOf(state)) {
       if (!inHomeCell(state, s)) continue;
-      total += drawRounds(c, s, C.maxAmmo);
+      total += drawRounds(c, s, companionAmmoMax(state));
       packFood(c, s);
     }
     return total;
@@ -221,7 +227,7 @@ export function resupplyCompanions(c: ColonyCtx): number {
   if (!o) return 0;
   for (const s of here) {
     const cp = s.party!;
-    const room = Math.floor(C.maxAmmo - roundsHeld(s));
+    const room = Math.floor(companionAmmoMax(state) - roundsHeld(s));
     const got = Math.max(0, Math.min(room, Math.floor(o.ammo)));
     if (got <= 0) continue;
     o.ammo -= got;

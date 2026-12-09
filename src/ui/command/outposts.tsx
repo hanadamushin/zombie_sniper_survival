@@ -41,7 +41,7 @@ const tierName = (o: Outpost): string => t(`world.outpost.tier.${o.tier}` as Tex
 /** "n/cap人・食料d日" — the outposts' markers on the strategic map and the list in the command layer. */
 export function outpostLabel(state: GameState, o: Outpost): string {
   const n = o.garrison.length;
-  const cap = outpostCap(o);
+  const cap = outpostCap(o, state);
   const days = outpostFoodDays(state, o);
   return Number.isFinite(days) ? t('outpost.marker', { n, cap, d: num(Math.floor(days * 10) / 10) }) : t('outpost.markerEmpty', { n, cap });
 }
@@ -95,7 +95,7 @@ const PRESETS: Record<string, Record<OutpostRole, number>> = {
 export function OutpostScreen({ state, actions, grid, o }: Props & { o: Outpost }) {
   const present = isPresent(state, o);
   const people = garrisonOf(state, o);
-  const cap = outpostCap(o);
+  const cap = outpostCap(o, state);
   const coming = inbound(state, o);
   const days = outpostFoodDays(state, o);
   const def = outpostDefense(state, o);
@@ -153,7 +153,8 @@ export function OutpostScreen({ state, actions, grid, o }: Props & { o: Outpost 
           const F = FACILITIES[id];
           const max = F.max[o.tier - 1]!;
           const err = facilityError(state, o, id);
-          const desc = tk(`outpost.fac.${id}.desc`, { n: F.beds ?? F.defense ?? F.buildMul ?? (id === 'store' ? OUTPOST.storeAmmo : 1) });
+          const n = F.beds ?? F.defense ?? F.buildMul ?? F.healMul ?? (F.eatMul !== undefined ? Math.round((1 - F.eatMul) * 100) : id === 'store' ? OUTPOST.storeAmmo : 1);
+          const desc = tk(`outpost.fac.${id}.desc`, { n, m: F.moraleDay ?? 0 });
           const locked = err === 'locked';
           return (
             <div class="fac-row" key={id} data-testid={`fac-${id}`} data-count={facilityCount(o, id)} data-locked={locked}>

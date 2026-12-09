@@ -25,19 +25,31 @@ import { WEAPONS } from '../../data/weapons.ts';
 const X = COLONY.expedition;
 const SW = X.sweep;
 
-/** Chance that one member comes back unharmed (spec §4.4; E1: a sweep is riskier). */
-export function returnChance(s: Pick<Survivor, 'ath' | 'spd' | 'trait'>, weapon: ExpeditionWeapon, partySize: number, danger: number, bonus = 0, purpose: ExpeditionPurpose = 'scavenge'): number {
+/**
+ * Chance that one member comes back unharmed (spec §4.4; E1: a sweep is riskier). T1: `sweepRelief`
+ * (research `sweep.return`, sweepRelief(state)) takes off part of a sweep's penalty.
+ */
+export function returnChance(
+  s: Pick<Survivor, 'ath' | 'spd' | 'trait'>, weapon: ExpeditionWeapon, partySize: number, danger: number, bonus = 0, purpose: ExpeditionPurpose = 'scavenge', relief = 0,
+): number {
   const sweep = purpose === 'sweep';
   const dangerWeight = X.dangerWeight * (sweep ? SW.dangerWeightMul : 1);
-  const penalty = sweep ? SW.returnPenalty : 0;
+  const penalty = sweep ? Math.max(0, SW.returnPenalty - relief) : 0;
   const p = X.base + X.perAth * s.ath + X.perSpd * s.spd + weapon.bonus + bonus + X.perMember * (partySize - 1) - dangerWeight * danger - penalty + (traitOf(s.trait).returnBonus ?? 0);
   return Math.min(X.max - penalty, Math.max(X.min, p));
 }
 
-/** Zombies a party of `members` with `weapon` puts down in a cell of `danger` (before the cell's Z and the rounds cap it). */
-export function expeditionKills(weapon: ExpeditionWeapon, members: number, danger: number, purpose: ExpeditionPurpose = 'scavenge'): number {
-  return Math.round(members * weapon.kills * (0.4 + danger) * (purpose === 'sweep' ? SW.killMul : 1));
+/**
+ * Zombies a party of `members` with `weapon` puts down in a cell of `danger` (before the cell's Z and
+ * the rounds cap it). T1: `sweepMul` is the research `sweep.kills` (sweepKillMul(state)).
+ */
+export function expeditionKills(weapon: ExpeditionWeapon, members: number, danger: number, purpose: ExpeditionPurpose = 'scavenge', sweepMul = 1): number {
+  return Math.round(members * weapon.kills * (0.4 + danger) * (purpose === 'sweep' ? SW.killMul * sweepMul : 1));
 }
+
+/** T1: the research on sweeps (W17): more kills, and part of the return penalty taken off. */
+export const sweepKillMul = (state: GameState): number => getMod(state, 'sweep.kills', 1);
+export const sweepRelief = (state: GameState): number => getMod(state, 'sweep.return', 0);
 
 /** Hours spent in the target cell. */
 export function expeditionHours(purpose: ExpeditionPurpose = 'scavenge'): number {
@@ -54,6 +66,8 @@ const RACK_GEAR: Record<string, (id: string) => boolean> = {
   pistol: (id) => WEAPONS[id]?.cls === 'pistol',
   bow: (id) => WEAPONS[id]?.cls === 'bow',
   rifleArmor: (id) => WEAPONS[id]?.cls === 'rifle' || WEAPONS[id]?.cls === 'shotgun',
+  shotgun: (id) => WEAPONS[id]?.cls === 'shotgun',
+  rifleAuto: (id) => id === 'marksman' || id === 'carbine',
 };
 export function weaponAvailable(state: GameState, w: ExpeditionWeapon): boolean {
   const rack = RACK_GEAR[w.id];
@@ -93,7 +107,7 @@ export interface ExpeditionPlan {
 export function expeditionPlan(state: GameState, weapon: ExpeditionWeapon, members: number, cell: CellId, purpose: ExpeditionPurpose = 'scavenge'): ExpeditionPlan {
   const minAmmo = expeditionAmmo(state, weapon, members);
   const z = Math.max(0, Math.floor(state.world.cells.Z[cell] ?? 0));
-  const planned = Math.min(z, expeditionKills(weapon, members, expeditionDanger(state, cell), purpose));
+  const planned = Math.min(z, expeditionKills(weapon, members, expeditionDanger(state, cell), purpose, sweepKillMul(state)));
   if (purpose !== 'sweep' || weapon.ammo <= 0) return { purpose, planned, kills: planned, ammo: minAmmo, rounds: minAmmo, minAmmo };
   const ammo = Math.max(minAmmo, Math.ceil(planned * SW.ammoPerKill));
   const rounds = Math.min(ammo, Math.max(minAmmo, Math.floor(state.colony.stock.ammo)));
@@ -198,7 +212,7 @@ function resolve(c: ColonyCtx, exp: Expedition): void {
   const hurt: Survivor[] = [];
   const dead: Survivor[] = [];
   for (const s of party) {
-    if (chance(rng, returnChance(s, weapon, party.length, danger, bonus, purpose))) fine.push(s);
+    if (chance(rng, returnChance(s, weapon, party.length, danger, bonus, purpose, sweepRelief(state)))) fine.push(s);
     else if (chance(rng, X.deathShare)) dead.push(s);
     else hurt.push(s);
   }
@@ -227,7 +241,7 @@ function resolve(c: ColonyCtx, exp: Expedition): void {
   // Zombies put down on the way (E1: a sweep, as many as its rounds pay for), and their ears.
   const share = (fine.length + hurt.length) / Math.max(1, party.length);
   const rounds = sweep ? Math.max(0, exp.rounds ?? 0) : 0;
-  const kills = removeZombies(state, exp.target, Math.min(expeditionKills(weapon, party.length, danger, purpose), sweep ? sweepCap(weapon, rounds) : Infinity));
+  const kills = removeZombies(state, exp.target, Math.min(expeditionKills(weapon, party.length, danger, purpose, sweepKillMul(state)), sweep ? sweepCap(weapon, rounds) : Infinity));
   const ears = Math.floor(kills * (sweep ? SW.earsPerKill : X.earsPerKill) * share);
   if (ears > 0) {
     moveEars(c, 'income', ears);

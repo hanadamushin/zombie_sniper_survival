@@ -89,6 +89,8 @@ export function effectText(d: BuildingDef): string[] {
   if (d.morale) out.push(t('build.eff.morale', { n: d.morale }));
   if (d.capacity) out.push(t('build.eff.capacity'));
   if (d.fuelPerDay) out.push(t('build.eff.fuel', { n: num(d.fuelPerDay) }));
+  if (d.foodPerDay) out.push(t('build.eff.food', { n: num(d.foodPerDay) }));
+  if (d.medicinePerDay) out.push(t('build.eff.medicine', { n: num(d.medicinePerDay) }));
   const desc = tk(`bld.${d.id}.desc`);
   if (desc !== `bld.${d.id}.desc`) out.unshift(desc);
   return out;

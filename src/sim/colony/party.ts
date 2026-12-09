@@ -17,7 +17,7 @@ import { asPlayer, party, pidOf } from '../tactical/party.ts';
 import { placePlayer } from '../tactical/player.ts';
 import { weaponOf } from '../tactical/weapon.ts';
 import { clearZombiesNear } from '../tactical/zombies.ts';
-import { ctxNow, logEntry, moveStock, type ColonyCtx } from './stock.ts';
+import { ctxNow, logEntry, moveStock, playerAmmoMax, type ColonyCtx } from './stock.ts';
 import { isAlive } from './survivors.ts';
 
 const M = BALANCE.multiplayer;
@@ -94,7 +94,7 @@ function revive(state: GameState, ctx: SimContext, p: PlayerState, wipe: boolean
   // The colony makes sure nobody comes back to an empty armoury (as in single-player).
   const short = COLONY.health.recoverAmmo - state.colony.stock.ammo;
   if (short > 0) moveStock(c, 'ammo', short);
-  const give = Math.min(P.maxAmmo, state.colony.stock.ammo, Math.max(COLONY.health.recoverAmmo, asPlayer(state, p, ctx, () => weaponOf(state).magSize)));
+  const give = Math.min(playerAmmoMax(state), state.colony.stock.ammo, Math.max(COLONY.health.recoverAmmo, asPlayer(state, p, ctx, () => weaponOf(state).magSize)));
   p.inv.ammo = (p.inv.ammo ?? 0) + moveStock(c, 'ammo', -give);
   // An empty pack is not left lying about once its owner is up again.
   const t = state.tactical;

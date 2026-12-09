@@ -24,6 +24,7 @@ import { WEAPONS } from '../../data/weapons.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { findPath } from '../colony/ai.ts';
+import { getMod } from '../research/modifiers.ts';
 import type { SimContext } from '../system.ts';
 import { mapOf, type TacticalArea } from './area.ts';
 import { spawnBullet, timeTo, zeroAngle } from './ballistics.ts';
@@ -112,6 +113,11 @@ function runtimeOf(t: TacticalState): Runtime {
 }
 
 /** The survivors out with the player (alive). */
+/** A companion's aiming error in mils for a weapon's base error (T1: research `companion.aim`, the shooting range). */
+export function companionAimError(state: GameState, errorMil: number): number {
+  return getMod(state, 'companion.aim', errorMil);
+}
+
 export function companionsOf(state: GameState): Survivor[] {
   const out: Survivor[] = [];
   for (const s of state.colony.survivors) if (s.location.kind === 'party' && s.party && s.status !== 'dead') out.push(s);
@@ -845,7 +851,7 @@ function shoot(state: GameState, area: TacticalArea, ctx: SimContext, s: Survivo
   let yaw = Math.atan2(-dx, -dz);
   let pitch = Math.asin(Math.max(-1, Math.min(1, dy / Math.max(1e-6, len))));
   pitch += zeroAngle(def, Math.max(5, dist));
-  const sigma = prof.errorMil * MIL * skillOf(s) * (b.moving ? C.movingError : 1) * (1 + Math.max(0, dist - C.steady) / C.growth);
+  const sigma = companionAimError(state, prof.errorMil) * MIL * skillOf(s) * (b.moving ? C.movingError : 1) * (1 + Math.max(0, dist - C.steady) / C.growth);
   yaw += gauss(rng) * sigma;
   pitch += gauss(rng) * sigma;
   const pellets = def.pellets ?? 1;

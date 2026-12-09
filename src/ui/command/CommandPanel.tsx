@@ -5,20 +5,20 @@ import { Component } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { EXPEDITION_PURPOSES, RESOURCE_IDS, type CellId, type ExpeditionPurpose, type GameState, type JobId, type StaticGrid, type Survivor } from '../../core/types.ts';
 import { toAbsMinutes } from '../../core/time.ts';
-import { BALANCE } from '../../data/balance.ts';
 import { COLONY, EXPEDITION_WEAPONS, expeditionWeapon, SUPPLY_IDS } from '../../data/colony.ts';
-import { craftingByHand, foodDays, foodNeedPerDay, supplyDailyEars, supplyLot, supplyOpen, supplyPrice, villageNear, villagePrice, wageDue } from '../../sim/colony/economy.ts';
-import { canSweepWith, expeditionAmmo, expeditionBonus, expeditionDanger, expeditionPlan, expeditionRadius, expeditionTargets, returnChance, weaponAvailable } from '../../sim/colony/expeditions.ts';
+import { companionWageMul, craftingByHand, foodDays, villageCap, foodNeedPerDay, supplyDailyEars, supplyLot, supplyOpen, supplyPrice, villageNear, villagePrice, wageDue } from '../../sim/colony/economy.ts';
+import { canSweepWith, expeditionAmmo, expeditionBonus, expeditionDanger, expeditionPlan, expeditionRadius, expeditionTargets, returnChance, sweepRelief, weaponAvailable } from '../../sim/colony/expeditions.ts';
 import { farmPlots, housingBeds, jobMul, outputPerHour, seasonOf } from '../../sim/colony/jobs.ts';
 import { JOB_TECH } from '../../sim/colony/index.ts';
 import { craftBlocked } from '../../sim/colony/armory.ts';
 import { LOADOUT } from '../../data/weapons.ts';
 import { techUnlocked } from '../../sim/build/structures.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
-import { playerAtHome } from '../../sim/colony/morale.ts';
+import { desertThreshold, playerAtHome } from '../../sim/colony/morale.ts';
 import { askedWage, homePopulation, isFit, isHome, populationCap, signingFee } from '../../sim/colony/survivors.ts';
 import { cannotJoin, isCompanion, issuedWeapons } from '../../sim/colony/companions.ts';
 import { roundsHeld } from '../../sim/colony/pack.ts';
+import { playerAmmoMax } from '../../sim/colony/stock.ts';
 import { companionGun, companionsOf } from '../../sim/tactical/companions.ts';
 import { COMPANION } from '../../data/companions.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
@@ -121,8 +121,8 @@ class SurvivorRow extends Component<RowProps> {
           {rec && rec !== s.job && <span class="rec" title={t('cmd.recommendTitle', { job: tk(`job.${rec}`) })}>{t('cmd.recommend')}: {tk(`job.${rec}`)}</span>}
         </div>
         <div class="meta">
-          <span class="wage">{s.job === 'farming' && !isCompanion(s) ? t('cmd.wageFarmer') : t('cmd.wage', { n: num(wageDue(state, s) * (isCompanion(s) ? COMPANION.wageMul : 1)) })}</span>
-          <span class="morale" title={t('cmd.morale', { n: Math.round(s.morale) })} data-low={s.morale < COLONY.morale.desertBelow}>
+          <span class="wage">{s.job === 'farming' && !isCompanion(s) ? t('cmd.wageFarmer') : t('cmd.wage', { n: num(wageDue(state, s) * (isCompanion(s) ? companionWageMul(state) : 1)) })}</span>
+          <span class="morale" title={t('cmd.morale', { n: Math.round(s.morale) })} data-low={s.morale < desertThreshold(state)}>
             <span style={{ width: `${Math.round(s.morale)}%` }} />
             <em>{t('cmd.morale', { n: Math.round(s.morale) })}</em>
           </span>
@@ -211,7 +211,7 @@ function People({ state, actions }: Props) {
   const partySig = `${mates}|${playerAtHome(state) ? 1 : 0}|${(state.colony.rack ?? []).map((w) => w.id).join(',')}`;
   const counts = new Map<JobId, number>();
   for (const x of list) counts.set(x.job, (counts.get(x.job) ?? 0) + 1);
-  const trouble = (x: Survivor): boolean => x.status !== 'ok' || x.morale < COLONY.morale.desertBelow + 10 || x.unpaidDays > 0;
+  const trouble = (x: Survivor): boolean => x.status !== 'ok' || x.morale < desertThreshold(state) + 10 || x.unpaidDays > 0;
   const shown = list.filter((x) => filter === 'all' || (filter === 'idle' ? x.job === 'idle' : filter === 'trouble' ? trouble(x) : x.job === filter));
   const by: Record<SortKey, (a: Survivor, b: Survivor) => number> = {
     name: (a, b) => a.name.localeCompare(b.name, 'ja'),
@@ -300,10 +300,9 @@ function Hire({ state, actions, grid }: Props) {
 
 function Economy({ state, actions, grid }: Props) {
   const colony = state.colony;
-  const E = COLONY.economy;
   const wages = colony.survivors.reduce((sum, s) => sum + (s.job === 'farming' ? 0 : wageDue(state, s)), 0);
   const village = villageNear(state, grid);
-  const left = Math.max(0, E.villageDailyCap - colony.villageBought);
+  const left = Math.max(0, villageCap(state) - colony.villageBought);
   const lot = Math.min(4, left);
   const atHome = playerAtHome(state);
   const carriedAmmo = state.player.inv.ammo ?? 0;
@@ -358,8 +357,8 @@ function Economy({ state, actions, grid }: Props) {
         {supplyOpen(state) && <span class="note">{t('cmd.supplyLeft', { n: num(Math.max(0, supplyDailyEars(state) - colony.supplyBought)), cap: num(supplyDailyEars(state)) })}</span>}
       </div>
       <div class="actions">
-        <button data-testid="resupply" disabled={!atHome || colony.stock.ammo < 1 || carriedAmmo >= BALANCE.player.maxAmmo} onClick={() => actions.dispatch({ type: 'resupply' })}>
-          {t('cmd.resupply', { have: carriedAmmo, max: BALANCE.player.maxAmmo, stock: Math.floor(colony.stock.ammo) })}
+        <button data-testid="resupply" disabled={!atHome || colony.stock.ammo < 1 || carriedAmmo >= playerAmmoMax(state)} onClick={() => actions.dispatch({ type: 'resupply' })}>
+          {t('cmd.resupply', { have: carriedAmmo, max: playerAmmoMax(state), stock: Math.floor(colony.stock.ammo) })}
         </button>
         {!atHome && <span class="note">{t('cmd.resupplyAway')}</span>}
       </div>
@@ -416,7 +415,7 @@ function Expeditions({ state, actions, grid }: Props) {
   const dangerNow = (cell: CellId): number => expeditionDanger(state, cell);
   const known = (cell: CellId): boolean => (cells.intel[cell] ?? 0) >= 1;
   const chanceOf = (p: ExpeditionPurpose): number => chosen && members.length > 0
-    ? members.reduce((sum, id) => sum + returnChance(fit.find((s) => s.id === id)!, w, members.length, dangerNow(chosen.cell), expeditionBonus(state), p), 0) / members.length
+    ? members.reduce((sum, id) => sum + returnChance(fit.find((s) => s.id === id)!, w, members.length, dangerNow(chosen.cell), expeditionBonus(state), p, sweepRelief(state)), 0) / members.length
     : 0;
   // N1: sending the partner out asks first.
   const [ask, confirmBox] = usePartnerConfirm();

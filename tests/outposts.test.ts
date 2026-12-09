@@ -296,7 +296,7 @@ describe('G1: outposts that run themselves', () => {
     o.priority = ['field', 'bunk'];
     o.roles = { defense: 25, food: 25, scavenge: 25, build: 25 };
     assignRoles(state, o);
-    expect(outpostCap(o)).toBe(OUTPOST.popCap[0]);
+    expect(outpostCap(o, state)).toBe(OUTPOST.popCap[0]);
     let made = 0;
     for (let d = 0; d < 6; d++) {
       outpostsDay(ctxOf(r), [0]);
@@ -305,7 +305,7 @@ describe('G1: outposts that run themselves', () => {
     expect(made).toBeGreaterThan(0);
     expect(o.facilities?.field).toBe(1);
     expect(o.facilities?.bunk).toBe(1);
-    expect(outpostCap(o)).toBe(OUTPOST.popCap[0] + 2);
+    expect(outpostCap(o, state)).toBe(OUTPOST.popCap[0] + 2);
     expect(o.hungryDays).toBe(0);
     expect(o.garrison).toHaveLength(4);
     // The defence counts the walls and every resident (the defenders in full).

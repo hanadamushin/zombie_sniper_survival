@@ -14,8 +14,8 @@ export type OutpostRes = 'food' | 'wood' | 'metal' | 'parts' | 'medicine';
 export const OUTPOST_RES: readonly OutpostRes[] = ['food', 'wood', 'metal', 'parts', 'medicine'];
 
 /** The abstract facilities of an outpost. */
-export type FacilityId = 'bunk' | 'wall' | 'field' | 'store' | 'watchtower' | 'workshop';
-export const FACILITY_IDS: readonly FacilityId[] = ['bunk', 'wall', 'field', 'store', 'watchtower', 'workshop'];
+export type FacilityId = 'bunk' | 'wall' | 'field' | 'store' | 'watchtower' | 'workshop' | 'rampart' | 'kitchen' | 'infirmary' | 'hall';
+export const FACILITY_IDS: readonly FacilityId[] = ['bunk', 'wall', 'field', 'store', 'watchtower', 'workshop', 'rampart', 'kitchen', 'infirmary', 'hall'];
 
 export interface FacilityDef {
   id: FacilityId;
@@ -33,6 +33,15 @@ export interface FacilityDef {
   store?: number;
   watch?: number;
   buildMul?: number;
+  /**
+   * T1: factors on what the residents eat, on their daily rest and on the scavengers' chance of being
+   * hurt, and morale every resident gains a day. Each counts once however many stand (a second kitchen
+   * does not halve the meals again).
+   */
+  eatMul?: number;
+  healMul?: number;
+  hurtMul?: number;
+  moraleDay?: number;
 }
 
 const DEFS: readonly FacilityDef[] = [
@@ -48,6 +57,14 @@ const DEFS: readonly FacilityDef[] = [
   { id: 'watchtower', cost: { wood: 20, metal: 4 }, work: 60, tech: 'F2', max: [1, 1, 1], defense: 6, watch: 1 },
   // A workshop (W2): the builders work faster.
   { id: 'workshop', cost: { wood: 20, metal: 8 }, work: 50, tech: 'W2', max: [0, 1, 1], buildMul: 1.5 },
+  // T1. A rampart of scrap plates (F14): much defence for metal.
+  { id: 'rampart', cost: { metal: 20 }, work: 50, tech: 'F14', max: [0, 1, 2], defense: 18 },
+  // A field kitchen (A14): the residents eat a fifth less.
+  { id: 'kitchen', cost: { wood: 16, metal: 4 }, work: 40, tech: 'A14', max: [1, 1, 1], eatMul: 0.8 },
+  // An infirmary (S16): rest heals twice as fast, and the scavengers come to less harm.
+  { id: 'infirmary', cost: { wood: 16, medicine: 2 }, work: 50, tech: 'S16', max: [0, 1, 1], healMul: 2, hurtMul: 0.5 },
+  // A meeting hall (C16): bunks for three and a little morale every day.
+  { id: 'hall', cost: { wood: 30, metal: 6 }, work: 60, tech: 'C16', max: [0, 1, 1], beds: 3, moraleDay: 1 },
 ];
 export const FACILITIES: Readonly<Record<FacilityId, FacilityDef>> = Object.fromEntries(DEFS.map((d) => [d.id, d])) as Record<FacilityId, FacilityDef>;
 

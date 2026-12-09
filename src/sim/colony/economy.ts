@@ -16,6 +16,11 @@ import { hireCostMul, isAlive, isHome, statSum } from './survivors.ts';
 const E = COLONY.economy;
 
 /** Food the people at home eat per day. */
+/** C1: a companion's wage factor while out (danger money); T1: the contract (C14) lowers it. */
+export function companionWageMul(state: GameState): number {
+  return getMod(state, 'companion.wage', COMPANION.wageMul);
+}
+
 export function foodNeedPerDay(state: GameState): number {
   let need = 0;
   for (const s of state.colony.survivors) if (isHome(s)) need += mealPerDay(s);
@@ -81,12 +86,17 @@ export function villagePrice(state?: GameState): number {
   return state ? getMod(state, 'food.price', price) : price;
 }
 
+/** Food a farming village sells a day (T1: the farmers' cooperative A18 raises it). */
+export function villageCap(state: GameState): number {
+  return getMod(state, 'village.cap', E.villageDailyCap);
+}
+
 /** Buy food from the village (spec §5). Returns a rejection reason, or null when something was bought. */
 export function buyFromVillage(c: ColonyCtx, amount: number, quiet = false): string | null {
   const colony = c.state.colony;
   if (!villageNear(c.state, c.grid)) return 'noVillage';
   const price = villagePrice(c.state);
-  const left = E.villageDailyCap - colony.villageBought;
+  const left = villageCap(c.state) - colony.villageBought;
   const qty = Math.min(amount, left, colony.capacity.food - colony.stock.food, Math.floor((colony.stock.ears / price) * 10) / 10);
   if (left <= 0) return 'dailyCap';
   if (!(qty > 0)) return colony.stock.ears < price ? 'noEars' : 'noRoom';
@@ -106,13 +116,13 @@ function marketStands(state: GameState): boolean {
 /** 09b: ears per unit of a supply: cheaper with a market standing and with the trade technology (C4a). */
 export function supplyPrice(state: GameState, res: SupplyId): number {
   const S = E.supply;
-  return S.price[res] * (marketStands(state) ? S.marketPrice : 1) * (hasFlag(state, 'trade') ? S.tradePrice : 1);
+  return S.price[res] * (marketStands(state) ? S.marketPrice : 1) * (hasFlag(state, 'trade') ? S.tradePrice : 1) * getMod(state, 'supply.price', 1);
 }
 
 /** 09b: ears that can be spent on supplies per day: the base, its market, and every manned outpost by its tier. */
 export function supplyDailyEars(state: GameState): number {
   const S = E.supply;
-  let cap = S.dailyEars + (marketStands(state) ? S.marketEars : 0);
+  let cap = getMod(state, 'supply.ears', S.dailyEars) + (marketStands(state) ? S.marketEars : 0);
   for (const o of state.world.outposts) if (o.garrison.length > 0) cap += S.outpostEars * o.tier;
   return cap;
 }
@@ -169,7 +179,7 @@ export function payWages(c: ColonyCtx): void {
   let total = 0;
   const unpaid: string[] = [];
   for (const s of due) {
-    const wage = wageDue(c.state, s) * (out(s) ? COMPANION.wageMul : 1);
+    const wage = wageDue(c.state, s) * (out(s) ? companionWageMul(c.state) : 1);
     const owed = (s.wageOwed ?? 0) + wage;
     const pay = Math.floor(owed + 1e-9);
     if (colony.stock.ears >= pay) {

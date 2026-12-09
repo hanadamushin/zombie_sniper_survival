@@ -7,8 +7,8 @@ import { BALANCE } from '../../data/balance.ts';
 import { cluesRead, stashKnown, stashLeft, stashTotalLeft } from '../../sim/world/stash.ts';
 import { dangerOf, isCleared } from '../../sim/world/derive.ts';
 import { findRoute, travelFactor, travelMinutesLeft } from '../../sim/world/travel.ts';
-import { fuelAfter, fuelOnHand, fuelToPump, jeepCan, jeepHere, seatsOf, tripFuel } from '../../sim/world/jeep.ts';
-import { followers, waitingCells } from '../../sim/colony/rescue.ts';
+import { fuelAfter, fuelOnHand, fuelToPump, jeepCan, jeepHere, jeepSeats, jeepTank, seatsOf, tripFuel } from '../../sim/world/jeep.ts';
+import { followers, rescueWaitDays, waitingCells } from '../../sim/colony/rescue.ts';
 import { JEEP } from '../../data/jeep.ts';
 import { forecastInfection } from '../../sim/research/forecast.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
@@ -304,7 +304,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
             <span>
               {t('world.outpost.info', { tier: t(`world.outpost.tier.${outpost.tier}` as TextKey), ammo: Math.floor(outpost.ammo), cap: O.tiers[outpost.tier - 1]!.ammoCap, n: outpost.garrison.length, def: Math.round(outpostDefense(state, outpost)) })}
             </span>
-            <span class="help" data-testid="outpost-label" data-n={outpost.garrison.length} data-cap={outpostCap(outpost)}>{outpostLabel(state, outpost)}</span>
+            <span class="help" data-testid="outpost-label" data-n={outpost.garrison.length} data-cap={outpostCap(outpost, state)}>{outpostLabel(state, outpost)}</span>
             <button
               data-testid="outpost-open"
               onClick={() => {
@@ -370,11 +370,11 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
                       {t(state.mp ? 'world.proposeJeep' : 'world.jeepGo', { time: formatDuration(drive.minutes), fuel: drive.fuel })}
                     </button>
                     <p class="help jeep-line" data-testid="jeep-info" data-have={drive.have} data-seats={seats.crew + seats.riding}>
-                      {t('world.jeepInfo', { have: drive.have, tank: JEEP.tank, n: seats.crew + seats.riding, seats: JEEP.seats })}
+                      {t('world.jeepInfo', { have: drive.have, tank: jeepTank(state), n: seats.crew + seats.riding, seats: jeepSeats(state) })}
                     </p>
                     {driveWhy === 'noFuel' && <p class="error" data-testid="jeep-nofuel">{t('world.jeepNoFuel', { need: drive.fuel, have: drive.have })}</p>}
-                    {driveWhy === 'jeepSeats' && <p class="error" data-testid="jeep-over">{t('world.jeepOver', { n: seats.crew, seats: JEEP.seats })}</p>}
-                    {!driveWhy && seats.rescued > seats.riding && <p class="error" data-testid="jeep-short">{t('world.jeepShort', { n: seats.rescued - seats.riding, days: JEEP.waitDays })}</p>}
+                    {driveWhy === 'jeepSeats' && <p class="error" data-testid="jeep-over">{t('world.jeepOver', { n: seats.crew, seats: jeepSeats(state) })}</p>}
+                    {!driveWhy && seats.rescued > seats.riding && <p class="error" data-testid="jeep-short">{t('world.jeepShort', { n: seats.rescued - seats.riding, days: rescueWaitDays(state) })}</p>}
                     {!driveWhy && drive.back > drive.left + 1e-9 && <p class="error" data-testid="jeep-return" data-left={drive.left} data-back={drive.back}>{t('world.jeepReturn', { left: drive.left, back: drive.back })}</p>}
                   </>
                 )}

@@ -839,6 +839,9 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .tech-alloc input { width: 100%; margin: 0; }
 .tech-alloc small { color: var(--paper-dim); font-size: var(--fs-xs); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .research, .research > * { min-width: 0; }
+.tech-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.tech-filter button { padding: 1px 8px; font-size: var(--fs-xs); }
+.tech-filter button[aria-pressed='true'] { border-color: var(--khaki); color: var(--khaki); background: #3a3218; }
 .tech-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line-2); flex: 0 0 auto; background: rgba(0, 0, 0, 0.18); }
 .tech-tree { position: relative; }
 .tech-lines { position: absolute; left: 0; top: 0; pointer-events: none; }

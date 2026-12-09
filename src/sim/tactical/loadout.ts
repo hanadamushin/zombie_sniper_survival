@@ -8,6 +8,7 @@ import type { EventBus } from '../../core/events.ts';
 import type { GameState, PlayerState, WeaponItem } from '../../core/types.ts';
 import { LOADOUT, WEAPON_FINDS, WEAPONS, type WeaponDef } from '../../data/weapons.ts';
 import type { TacticalMap } from '../../gen/index.ts';
+import { getMod } from '../research/modifiers.ts';
 import type { SimContext } from '../system.ts';
 import { heightAt } from './collision.ts';
 
@@ -187,11 +188,16 @@ export function takePickup(state: GameState, emit: Emit, index: number): void {
   emit({ type: 'weaponTaken', weapon: g.item.id, slot, dropped: dropped?.id ?? null });
 }
 
-/** A spent arrow comes to rest here (some break). */
+/** T1: arrows the quiver holds (LOADOUT.maxArrows and the research `arrows.max`). */
+export function quiverMax(state: GameState): number {
+  return Math.round(getMod(state, 'arrows.max', LOADOUT.maxArrows));
+}
+
+/** A spent arrow comes to rest here (some break; research `arrows.recover` saves more of them). */
 export function dropArrow(state: GameState, pos: readonly [number, number, number]): void {
   const t = state.tactical;
   if (!t || state.flags.range) return;
-  if (rand(stream(state, 'tactical.arrow')) > LOADOUT.arrowSurvive) return;
+  if (rand(stream(state, 'tactical.arrow')) > Math.min(1, getMod(state, 'arrows.recover', LOADOUT.arrowSurvive))) return;
   (t.arrows ??= []).push({ id: state.nextId++, pos: [pos[0], pos[1], pos[2]] });
 }
 
@@ -201,9 +207,10 @@ export function collectArrows(state: GameState, emit: Emit): void {
   if (!t?.arrows?.length) return;
   const p = state.player;
   let n = 0;
+  const max = quiverMax(state);
   for (let i = t.arrows.length - 1; i >= 0; i--) {
     const a = t.arrows[i]!;
-    if (p.loadout.arrows >= LOADOUT.maxArrows) break;
+    if (p.loadout.arrows >= max) break;
     if (Math.abs(a.pos[1] - p.pos[1]) > 2 || Math.hypot(a.pos[0] - p.pos[0], a.pos[2] - p.pos[2]) > LOADOUT.arrowReach) continue;
     t.arrows.splice(i, 1);
     p.loadout.arrows += 1;

@@ -8,7 +8,7 @@ import { TACTICAL } from '../../data/tactical.ts';
 import { FAMILY_NAMES, GIVEN_NAMES } from '../../data/names.ts';
 import { TRAITS, traitOf } from '../../data/traits.ts';
 import { RESEARCH } from '../../data/techs.ts';
-import { getMod } from '../research/modifiers.ts';
+import { getMod, hasFlag } from '../research/modifiers.ts';
 import { logEntry, moveEars, type ColonyCtx } from './stock.ts';
 
 const S = COLONY.survivor;
@@ -136,14 +136,21 @@ export function returnHidden(state: GameState, cell: CellId | null | undefined):
   H[cell] = H[cell]! + 1;
 }
 
+/** T1: candidates on the list at once and the days each waits (COLONY.encounter and the research, C10). */
+export function candidateMax(state: GameState): number {
+  return Math.round(getMod(state, 'candidate.max', COLONY.encounter.maxCandidates));
+}
+export function candidateWait(state: GameState): number {
+  return Math.round(getMod(state, 'candidate.wait', COLONY.encounter.waitDays));
+}
+
 /**
  * People found in `cell` become candidates. The cell's H drops by the number found; the number is
  * capped by H and by the room on the list.
  */
 export function addCandidates(c: ColonyCtx, cell: CellId, want: number, by: 'player' | 'expedition' | 'radio'): Survivor[] {
   const { state, grid } = c;
-  const E = COLONY.encounter;
-  const room = Math.max(0, E.maxCandidates - state.colony.candidates.length);
+  const room = Math.max(0, candidateMax(state) - state.colony.candidates.length);
   const n = takeHidden(state, cell, Math.min(want, room));
   const land = grid?.cells[cell]?.land ?? 'rural';
   const rng = stream(state, 'colony.people');
@@ -151,7 +158,7 @@ export function addCandidates(c: ColonyCtx, cell: CellId, want: number, by: 'pla
   for (let i = 0; i < n; i++) {
     const s = generateSurvivor(state, land, rng);
     s.fromCell = cell;
-    s.waitsUntilDay = c.day + E.waitDays;
+    s.waitsUntilDay = c.day + candidateWait(state);
     state.colony.candidates.push(s);
     found.push(s);
     c.emit({ type: 'candidateFound', id: s.id, cell, by });
@@ -210,10 +217,18 @@ export function hire(c: ColonyCtx, candidateId: number): string | null {
   takeCandidate(c.state, s);
   s.pos = arrivalPos(c.state);
   s.task = null;
+  if (hasFlag(c.state, 'apprentice')) teach(s);
   colony.survivors.push(s);
   logEntry(c, 'people', 'log.hired', { name: s.name, fee, wage: askedWage(c.state, s), trait: s.trait });
   c.emit({ type: 'survivorHired', id: s.id });
   return null;
+}
+
+/** T1 apprenticeship (C20): the better of athletics and knowledge goes up (the wage stays as agreed). */
+export function teach(s: Survivor): void {
+  const gain = RESEARCH.apprenticeGain;
+  if (s.ath >= s.kno) s.ath = Math.min(RESEARCH.schoolMax, s.ath + gain);
+  else s.kno = Math.min(RESEARCH.schoolMax, s.kno + gain);
 }
 
 export function dismiss(c: ColonyCtx, id: number): string | null {

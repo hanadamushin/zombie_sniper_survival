@@ -74,10 +74,16 @@ function upkeep(state: GameState, ctx: SimContext): void {
   }
   if (state.time.minute === 0) {
     // Water moats are kept full by pumps; without fuel they drain to ordinary ditches for the day.
-    let fuel = 0;
-    for (const st of build.structures) if (isBuilt(st)) fuel += defOf(st).fuelPerDay ?? 0;
+    const fuel = dailyFuel(state);
     if (fuel > 0) moveStock(ctxNow(state, ctx.grid, ctx.emit), 'fuel', -fuel);
   }
+}
+
+/** Fuel the base's engines burn a day (T1: research and the battery bank `fuel.use`). */
+export function dailyFuel(state: GameState): number {
+  let fuel = 0;
+  for (const st of state.build.structures) if (isBuilt(st)) fuel += defOf(st).fuelPerDay ?? 0;
+  return fuel * getMod(state, 'fuel.use', 1);
 }
 
 export const buildSystem: System = {

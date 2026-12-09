@@ -73,7 +73,7 @@ export const COMPANION = {
   steady: 25,
   growth: 60,
   /** The issued weapons (as the defenders': data/buildings.ts DEFENDER_WEAPONS) and the gun each fires. */
-  issued: { rifleArmor: 'rifle', pistol: 'pistol', bow: 'bow', melee: null } as Record<string, string | null>,
+  issued: { rifleAuto: 'marksman', rifleArmor: 'rifle', shotgun: 'shotgun', pistol: 'pistol', bow: 'bow', melee: null } as Record<string, string | null>,
   /** How they handle each gun (data/weapons.ts ids). */
   guns: {
     rifle: { range: 70, interval: 1.4, acquire: 0.9, errorMil: 6, head: 0.3 },
@@ -98,4 +98,4 @@ export const COMPANION = {
 } as const;
 
 /** The issued weapons a companion can be given, best first (same techs as the defenders'). */
-export const COMPANION_ISSUED: readonly string[] = ['rifleArmor', 'pistol', 'bow', 'melee'];
+export const COMPANION_ISSUED: readonly string[] = ['rifleAuto', 'rifleArmor', 'shotgun', 'pistol', 'bow', 'melee'];

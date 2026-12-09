@@ -75,10 +75,24 @@ test('research: from the palisade to earthworks to steel walls, an exclusive bra
   await expect(page.getByTestId('build-moat')).toBeEnabled();
   await expect(page.getByTestId('build-steelWall')).toBeDisabled();
 
-  // The rest of the survival era opens the settled era; metal walls follow.
-  await page.evaluate(() => window.__game!.debug.grantTech(['F2', 'W1', 'W2', 'A1', 'S1']));
+  // The rest of the survival era opens the settled era; metal walls follow (T1: ten nodes of it, F1 and nine more).
+  await page.evaluate(() => window.__game!.debug.grantTech(['F2', 'W1', 'W2', 'A1', 'S1', 'F10', 'F11', 'W10']));
   await page.getByTestId('tab-research').click();
+  await expect(page.getByTestId('research-tab')).toHaveAttribute('data-era', '0');
+  await page.evaluate(() => window.__game!.debug.grantTech(['W11']));
   await expect(page.getByTestId('research-tab')).toHaveAttribute('data-era', '1');
+
+  // T1: 111 nodes; the whole tree at 1280 px, and one category at a time with the filter.
+  await expect(page.locator('.tech-node')).toHaveCount(111);
+  await page.screenshot({ path: 'test-results/research-tree-1280.png', fullPage: true });
+  await page.getByTestId('tech-filter-F').click();
+  await expect(page.getByTestId('tech-filter-F')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.tech-node')).toHaveCount(23);
+  await expect(page.getByTestId('tech-W1')).toHaveCount(0);
+  await expect(page.getByTestId('tech-F20')).toBeVisible();
+  await page.screenshot({ path: 'test-results/research-filter-1280.png', fullPage: true });
+  await page.getByTestId('tech-filter-all').click();
+  await expect(page.locator('.tech-node')).toHaveCount(111);
   await page.getByTestId('tech-F3').click();
   await page.getByTestId('tech-start').click();
   await page.evaluate(() => {
@@ -155,9 +169,15 @@ test('research: from the palisade to earthworks to steel walls, an exclusive bra
   expect(perf.triangles).toBeLessThan(500_000);
   expect(perf.tick + perf.draw).toBeLessThan(4);
 
-  // Narrow screens: the tree scrolls inside its own box.
+  // Narrow screens: the tree scrolls inside its own box; the filter buttons wrap.
   await page.setViewportSize({ width: 360, height: 640 });
   await page.screenshot({ path: 'test-results/research-360.png' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const filter = await page.getByTestId('tech-filter-C').boundingBox();
+  expect(filter!.x + filter!.width).toBeLessThanOrEqual(360);
+  await page.getByTestId('tech-filter-S').click();
+  await expect(page.locator('.tech-node')).toHaveCount(23);
+  await page.screenshot({ path: 'test-results/research-360-filter.png', fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(errors).toEqual([]);
 });

@@ -71,6 +71,8 @@ export function weaponOf(state: GameState, id: string = state.player.weapon.id):
       recoilMil: m('recoil', base.recoilMil),
       recoilSideMil: m('recoil', base.recoilSideMil),
       ammoPerShot: Math.max(0.25, m('ammoPerShot', base.ammoPerShot)),
+      reloadTime: m('reload', base.reloadTime),
+      noise: m('noise', base.noise),
     };
     byId.set(base.id, def);
   }

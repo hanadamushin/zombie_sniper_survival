@@ -9,7 +9,7 @@ import { COLONY } from '../../data/colony.ts';
 import { lootYield } from './loot.ts';
 import type { SimContext } from '../system.ts';
 import { playerAtHome } from './morale.ts';
-import { ctxNow, itemsParam, logEntry, moveEars, moveStock, withActor, type ColonyCtx } from './stock.ts';
+import { ctxNow, itemsParam, logEntry, moveEars, moveStock, playerAmmoMax, withActor, type ColonyCtx } from './stock.ts';
 import { proposeBoat } from '../world/proposals.ts';
 import { addCandidates, hideoutGroup } from './survivors.ts';
 import { addRescued, rescueRoom } from './rescue.ts';
@@ -359,7 +359,7 @@ export function lootRemains(c: ColonyCtx, index: number): void {
   const got: Partial<Record<ResourceId, number>> = {};
   for (const res of Object.keys(r.inv) as ResourceId[]) {
     const n = r.inv[res] ?? 0;
-    const take = res === 'ammo' ? Math.max(0, Math.min(n, BALANCE.player.maxAmmo - (p.inv.ammo ?? 0))) : n;
+    const take = res === 'ammo' ? Math.max(0, Math.min(n, playerAmmoMax(state) - (p.inv.ammo ?? 0))) : n;
     if (take > 0) {
       p.inv[res] = (p.inv[res] ?? 0) + take;
       got[res] = take;
@@ -417,7 +417,7 @@ export function resupply(c: ColonyCtx): string | null {
     return resupplyFromCache(c, mapOf(state));
   }
   const inv = state.player.inv;
-  const room = BALANCE.player.maxAmmo - (inv.ammo ?? 0);
+  const room = playerAmmoMax(state) - (inv.ammo ?? 0);
   if (room <= 0) return 'full';
   const got = Math.floor(Math.min(room, state.colony.stock.ammo));
   if (got <= 0) return 'noAmmo';

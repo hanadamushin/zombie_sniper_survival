@@ -6,6 +6,7 @@ import { stream } from '../../src/core/rng.ts';
 import { createInitialState, type CellId, type GameState, type StaticGrid } from '../../src/core/types.ts';
 import { BALANCE } from '../../src/data/balance.ts';
 import { JEEP } from '../../src/data/jeep.ts';
+import { jeepTank } from '../../src/sim/world/jeep.ts';
 import { bedsTotal } from '../../src/sim/build/structures.ts';
 import { OUTPOST_RES } from '../../src/data/outposts.ts';
 import { ammoCap, outpostCap, storeCap } from '../../src/sim/world/garrison.ts';
@@ -169,7 +170,7 @@ export function checkInvariants(state: GameState, deep = true): string[] {
   }
   if ((colony.rescued ?? []).length > JEEP.maxRescued) out.push(`rescued ${(colony.rescued ?? []).length} over ${JEEP.maxRescued}`);
   const jeep = state.world.jeep;
-  if (jeep && (!(jeep.fuel >= 0) || jeep.fuel > JEEP.tank + 1e-6)) out.push(`jeep fuel ${jeep.fuel}`);
+  if (jeep && (!(jeep.fuel >= 0) || jeep.fuel > jeepTank(state) + 1e-6)) out.push(`jeep fuel ${jeep.fuel}`);
   const posted = new Set<number>();
   for (const o of state.world.outposts) {
     for (const id of o.garrison) {
@@ -177,7 +178,7 @@ export function checkInvariants(state: GameState, deep = true): string[] {
       posted.add(id);
     }
     // G1: no more residents than the outpost houses, its stores within their walls.
-    if (o.garrison.length > outpostCap(o)) out.push(`outpost ${o.id}: ${o.garrison.length} residents over ${outpostCap(o)}`);
+    if (o.garrison.length > outpostCap(o, state)) out.push(`outpost ${o.id}: ${o.garrison.length} residents over ${outpostCap(o, state)}`);
     for (const res of OUTPOST_RES) {
       const v = o.stock?.[res] ?? 0;
       if (!(v >= -1e-6) || v > storeCap(o, res) + 1e-6) out.push(`outpost ${o.id}: ${res} ${v} (cap ${storeCap(o, res)})`);

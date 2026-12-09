@@ -24,6 +24,11 @@ import { centreOf, defOf, isBuilt, jobFacility, overlayOf, techUnlocked, TILE, T
 
 const R = BUILD.raid;
 
+/** Hit chance a defender gains up a tower (T1: research `tower.hit`, the firing step F15). */
+export function towerHitBonus(state: GameState): number {
+  return getMod(state, 'tower.hit', R.towerHit);
+}
+
 /** What a defender fights with: the best unlocked weapon the stores can feed. */
 export function defenderWeapon(state: GameState, ammoLeft: number = state.colony.stock.ammo): DefenderWeapon {
   for (const w of DEFENDER_WEAPONS) if (techUnlocked(state, w.tech) && (w.ammo === 0 || ammoLeft >= w.ammo)) return w;
@@ -169,7 +174,7 @@ export function updateDefenders(state: GameState, area: TacticalArea, ctx: SimCo
     // A sniper (W9) is one of the best defenders, up a tower, with a firearm.
     const sniper = onTower && w.ammo > 0 && snipers.has(s.id);
     const range = w.range * (onTower && w.range > 5 ? towerRange : 1) * (sniper ? RESEARCH.snipers.range : 1);
-    const hitChance = w.hit + (onTower ? R.towerHit : 0) + (sniper ? RESEARCH.snipers.hit : 0);
+    const hitChance = w.hit + (onTower ? towerHitBonus(state) : 0) + (sniper ? RESEARCH.snipers.hit : 0);
     rt.cd.set(s.id, shoot(s.id, s.pos[0], y, s.pos[1], w, range, hitChance, sniper ? RESEARCH.snipers.headshot : w.headshot, w.interval / defenderSkill(state, d.power)));
   }
 

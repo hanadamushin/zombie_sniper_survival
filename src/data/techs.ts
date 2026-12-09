@@ -77,6 +77,40 @@ export const MOD_KEYS = {
   'jeep.time': 'driving time of the jeep (V1) — world/travel.ts',
   'jeep.fuel': 'fuel the jeep burns per cell (V1) — world/jeep.ts',
   'outpost.supply': 'daily ammunition sent to outposts — outposts.ts',
+  // --- T1: the nodes added when the tree was doubled (each read in one place) ---
+  'weapon.reload': 'reload time of every firearm of the player — tactical/weapon.ts weaponOf',
+  'weapon.noise': 'noise radius of the player\'s shots (W1) — tactical/weapon.ts weaponOf',
+  'player.ammoMax': 'rounds the player can carry — colony/stock.ts playerAmmoMax',
+  'arrows.max': 'arrows in the player\'s quiver — tactical/loadout.ts quiverMax',
+  'arrows.recover': 'share of the arrows that can be used again — tactical/loadout.ts',
+  'companion.aim': 'aim error of companions (C1) — tactical/companions.ts',
+  'companion.ammo': 'rounds a companion carries at most (C1) — colony/companions.ts',
+  'companion.wage': 'wage factor of a companion out with the player (C1) — colony/economy.ts companionWageMul',
+  'companion.morale': 'morale a companion gains each day out (C1) — colony/morale.ts',
+  'party.heal': 'health companions regain per hour out with the player (C1) — colony/morale.ts healthHour',
+  'sweep.kills': 'kills of a sweeping party (E1) — colony/expeditions.ts',
+  'sweep.return': 'added to the return chance of a sweeping party (E1) — colony/expeditions.ts',
+  'tower.hit': 'hit chance a defender gains on a tower — defense.ts / raids.ts',
+  'wire.slow': 'speed factor of a zombie in wire or stakes — tactical/zombies.ts',
+  'wire.dps': 'damage per second wire and stakes do — tactical/zombies.ts',
+  'raid.warn': 'hours of warning added before a horde — raids.ts warningHours',
+  'fuel.use': 'fuel the buildings burn per day — build/index.ts',
+  'garden.food': 'food the headquarters\' kitchen garden gives per day — colony/jobs.ts',
+  'forage.yield': 'what foragers at home and at outposts gather — colony/jobs.ts, world/autonomy.ts',
+  'village.cap': 'food a farming village sells per day — colony/economy.ts',
+  'supply.ears': 'ears the pedlars take per day (09b) — colony/economy.ts',
+  'supply.price': 'price factor of the pedlars\' goods (09b) — colony/economy.ts',
+  'candidate.wait': 'days a candidate waits for an offer — colony/survivors.ts',
+  'candidate.max': 'candidates at once — colony/survivors.ts',
+  'morale.fed': 'morale for a full meal — colony/morale.ts',
+  'desert.below': 'morale below which people start to think of leaving — colony/morale.ts desertThreshold',
+  'sleep.heal': 'health the player gets back per hour asleep in a bed (N1) — colony/rest.ts',
+  'jeep.seats': 'seats in the jeep (V1) — world/jeep.ts jeepSeats',
+  'jeep.tank': 'fuel the jeep\'s tank holds (V1) — world/jeep.ts jeepTank',
+  'rescue.wait': 'days rescued people wait where they were left (V1) — colony/rescue.ts rescueWaitDays',
+  'outpost.defense': 'defence of every outpost (G1) — world/garrison.ts outpostDefense',
+  'outpost.popCap': 'residents every outpost holds (G1) — world/garrison.ts outpostCap',
+  'outpost.farm': 'food per point the residents grow (G1) — world/autonomy.ts',
 } as const;
 export type ModKey = keyof typeof MOD_KEYS;
 
@@ -105,10 +139,12 @@ export const FLAGS = {
   'garrison.fed': 'garrisons live off the land: outposts send food home — research/effects.ts',
   education: 'the school teaches: knowledge +1 every 30 days — research/effects.ts',
   turret: 'automatic turrets fire while there is fuel and ammunition — defense.ts',
+  apprentice: 'a new hire has been taught: +1 to the better of athletics and knowledge — colony/survivors.ts hire',
 } as const;
 export type FlagId = keyof typeof FLAGS;
 
-export type UnlockKind = 'building' | 'gear' | 'job' | 'outpostTier';
+/** T1: `facility` is an outpost facility (data/outposts.ts, G1). */
+export type UnlockKind = 'building' | 'gear' | 'job' | 'outpostTier' | 'facility';
 export type TechEffect =
   | { kind: 'unlock'; what: UnlockKind; id: string }
   | { kind: 'modifier'; key: ModKey; op: 'add' | 'mul'; value: number }
@@ -136,6 +172,7 @@ const gear = (id: string): TechEffect => ({ kind: 'unlock', what: 'gear', id });
 const mul = (key: ModKey, value: number): TechEffect => ({ kind: 'modifier', key, op: 'mul', value });
 const add = (key: ModKey, value: number): TechEffect => ({ kind: 'modifier', key, op: 'add', value });
 const flag = (f: FlagId): TechEffect => ({ kind: 'flag', flag: f });
+const fac = (id: string): TechEffect => ({ kind: 'unlock', what: 'facility', id });
 
 type Row = [id: string, era: 0 | 1 | 2 | 3, cost: number, req: readonly string[], effects: readonly TechEffect[], extra?: Partial<Pick<TechDef, 'any' | 'excludes' | 'goal'>>];
 const rows = (cat: TechCategory, list: Row[]): TechDef[] => list.map(([id, era, cost, req, effects, extra]) => ({ id, cat, era, cost, req, effects, ...extra }));
@@ -150,9 +187,18 @@ const rows = (cat: TechCategory, list: Row[]): TechDef[] => list.map(([id, era, 
 const DEFS: TechDef[] = [
   // ------------------------------------------------------------------ F: fortification
   ...rows('F', [
-    ['F1', 0, 210, [], [B('earthwork'), B('gateEarth'), B('moat'), B('hut')]],
-    ['F2', 0, 280, ['F1'], [B('tower')]],
+    ['F1', 0, 210, [], [B('earthwork'), B('gateEarth'), B('moat'), B('hut'), fac('bunk')]],
+    ['F2', 0, 280, ['F1'], [B('tower'), fac('watchtower')]],
+    // T1: sharpened stakes — cheap wood that holds and hurts what wades through, like wire.
+    ['F10', 0, 180, ['F1'], [B('stakes')]],
+    ['F11', 0, 220, ['F1'], [mul('repair.speed', 1.3), mul('wall.hp', 1.1)]],
     ['F3', 1, 1200, ['F1'], [B('steelWall'), B('gateSteel'), B('house')]],
+    // T1: an alarm bell (two more hours of warning), the watch in shifts, a steel tower, the outposts' rampart, better traps.
+    ['F12', 1, 1000, ['F2'], [B('bell')]],
+    ['F15', 1, 1000, ['F2'], [add('tower.hit', 0.06)]],
+    ['F13', 1, 1400, ['F2', 'F3'], [B('steelTower')]],
+    ['F14', 1, 1200, ['F3'], [fac('rampart')]],
+    ['F18', 1, 1000, ['F10'], [mul('wire.dps', 2), mul('wire.slow', 0.7)]],
     ['F4a', 1, 2000, ['F2', 'F3'], [mul('moat.work', 0.6), B('drawbridge'), flag('moat.slow')], { excludes: 'F4b' }],
     ['F4b', 1, 2000, ['F2', 'F3'], [B('barbedWire'), mul('wall.hp', 1.25), mul('repair.speed', 1.5)], { excludes: 'F4a' }],
     ['F5', 2, 2700, ['F3'], [B('concreteWall'), B('gateConcrete'), B('apartment'), add('build.radius', 60)]],
@@ -160,15 +206,29 @@ const DEFS: TechDef[] = [
     ['F6b', 2, 3600, ['F4b', 'F5'], [add('wall.selfRepair', 0.01)]],
     ['F7a', 2, 4800, ['F5'], [B('turret'), flag('turret')], { excludes: 'F7b' }],
     ['F7b', 2, 4800, ['F5'], [flag('militia')], { excludes: 'F7a' }],
+    // T1: a concrete pillbox, floodlights, the walls thickened, the outposts turned into forts.
+    ['F16', 2, 3000, ['F5'], [B('bunker')]],
+    ['F17', 2, 2600, ['F5'], [B('floodlight')]],
+    ['F19', 2, 2400, ['F5'], [mul('wall.hp', 1.15), add('build.radius', 30)]],
+    ['F20', 2, 2600, ['F14'], [mul('outpost.defense', 1.3)]],
     ['F8', 3, 6000, [], [add('build.radius', 120), mul('tower.range', 1.25)], { any: ['F6a', 'F6b'] }],
     ['F9', 3, 10000, ['F8'], [mul('defense.hp', 1.5)], { any: ['F7a', 'F7b'], goal: true }],
   ]),
   // ------------------------------------------------------------------ W: weapons
   ...rows('W', [
     ['W1', 0, 210, [], [gear('melee'), mul('knife.damage', 1.5)]],
-    ['W2', 0, 280, ['W1'], [B('workshop')]],
+    ['W2', 0, 280, ['W1'], [B('workshop'), fac('workshop')]],
+    // T1: the player's guns kept in order (reloads), and a bandolier (more rounds carried).
+    ['W10', 0, 180, ['W1'], [mul('weapon.reload', 0.8)]],
+    ['W11', 0, 220, ['W1'], [add('player.ammoMax', 50)]],
     ['W3', 1, 1200, ['W1'], [gear('bow')]],
     ['W4', 1, 1600, ['W2'], [gear('pistol'), gear('rifleArmor')]],
+    // T1: shotguns for parties and defenders, a suppressor, better arrows, companions who can shoot, a magazine.
+    ['W12', 1, 1200, ['W2'], [gear('shotgun')]],
+    ['W13', 1, 1000, ['W2'], [mul('weapon.noise', 0.7)]],
+    ['W16', 1, 1000, ['W2'], [B('magazine')]],
+    ['W14', 1, 1000, ['W3'], [add('arrows.max', 15), add('arrows.recover', 0.15)]],
+    ['W15', 1, 1200, ['W3'], [mul('companion.aim', 0.75), add('companion.ammo', 30)]],
     // W1: W5 works on the bolt-action rifles (data/weapons.ts `bolt`), W6a on every rifle scope, W6b on every firearm.
     // One shot, one kill — even through a row of them. Slow, loud on the shoulder, and hungry.
     // 09: 3 -> 2 rounds a shot. Ammunition is what the whole economy is short of; at 3 the large calibre cost
@@ -179,19 +239,38 @@ const DEFS: TechDef[] = [
     ['W6a', 2, 3600, ['W4'], [mul('rifle.zoomMax', 2), flag('scope.rangefinder')], { excludes: 'W6b' }],
     ['W6b', 2, 3600, ['W4'], [add('rifle.pierce', 2), mul('weapon.velocity', 1.1), mul('weapon.drag', 0.8), mul('craft.cost', 0.6)], { excludes: 'W6a' }],
     ['W7', 2, 4200, [], [flag('scope.nightVision')], { any: ['W6a', 'W6b'] }],
+    // T1: sweeping as a drill, automatic rifles, a firing range, ammunition by the crate.
+    ['W17', 2, 2600, ['W4'], [mul('sweep.kills', 1.3), add('sweep.return', 0.07)]],
+    ['W18', 2, 3000, ['W4'], [gear('rifleAuto')]],
+    ['W19', 2, 2400, ['W4'], [B('shootingRange')]],
+    ['W20', 2, 2600, ['W16'], [mul('craft.cost', 0.8), mul('job.crafting', 1.15)]],
     ['W8', 3, 6000, ['W7'], [mul('ammo.issue', 0.5), add('expedition.bonus', 0.05)]],
     ['W9', 3, 7000, ['W8'], [flag('snipers')]],
   ]),
   // ------------------------------------------------------------------ A: agriculture
   ...rows('A', [
-    ['A1', 0, 210, [], [B('farm')]],
-    ['A2', 0, 280, ['A1'], [B('storehouse'), mul('capacity.food', 1.5)]],
+    ['A1', 0, 210, [], [B('farm'), fac('field')]],
+    ['A2', 0, 280, ['A1'], [B('storehouse'), mul('capacity.food', 1.5), fac('store')]],
+    // T1: the kitchen garden of the headquarters dug wider, and a well.
+    ['A10', 0, 180, ['A1'], [mul('garden.food', 1.6)]],
+    ['A11', 0, 220, ['A1'], [B('well')]],
     ['A3', 1, 1200, ['A1'], [mul('farm.yield', 1.3)]],
+    // T1: a smokehouse, hunting and gathering, the outposts' kitchen, a hen house, preserves.
+    ['A12', 1, 1000, ['A2'], [B('smokehouse')]],
+    ['A13', 1, 1000, ['A1'], [mul('forage.yield', 1.5)]],
+    ['A14', 1, 1200, ['A3'], [fac('kitchen')]],
+    ['A15', 1, 1000, ['A3'], [B('coop')]],
+    ['A19', 1, 1200, ['A12'], [mul('capacity.food', 1.25), mul('farm.yield', 1.05)]],
     ['A4a', 1, 2000, ['A3'], [B('ranch')], { excludes: 'A4b' }],
     ['A4b', 1, 2000, ['A3'], [B('greenhouse')], { excludes: 'A4a' }],
     ['A5', 2, 2700, ['A3'], [mul('job.farming', 1.4)]],
     ['A6a', 2, 3600, ['A2'], [add('expedition.radius', 2), mul('expedition.time', 0.8), flag('garrison.fed')], { any: ['A4a', 'A4b'], excludes: 'A6b' }],
     ['A6b', 2, 3600, ['A2'], [B('tavern'), flag('brewery')], { any: ['A4a', 'A4b'], excludes: 'A6a' }],
+    // T1: an orchard, irrigation, an agreement with the farming villages, the outposts' fields cleared.
+    ['A16', 2, 2600, ['A5'], [B('orchard')]],
+    ['A17', 2, 2400, ['A5'], [mul('farm.yield', 1.15), mul('job.farming', 1.1)]],
+    ['A18', 2, 2400, ['A2'], [add('village.cap', 12), mul('food.price', 0.9)]],
+    ['A20', 2, 2600, ['A14'], [mul('outpost.farm', 1.3)]],
     ['A7', 3, 6000, ['A5'], [mul('farm.yield', 1.5), add('farm.seasonMin', 0.7)]],
     ['A8', 3, 7000, ['A7'], [mul('food.priceMax', 1.2 / 2.5), flag('noStarve')]],
   ]),
@@ -199,16 +278,30 @@ const DEFS: TechDef[] = [
   ...rows('S', [
     ['S1', 0, 210, [], [mul('heal.rest', 2)]],
     ['S2', 0, 280, ['S1'], [flag('intel.zombies')]],
+    // T1: a herb garden (a little medicine every day), and sleep that heals (N1's bed).
+    ['S10', 0, 180, ['S1'], [B('herbGarden')]],
+    ['S11', 0, 220, ['S1'], [mul('sleep.heal', 2), mul('heal.rest', 1.25)]],
     ['S3', 1, 1200, [], [B('lab')]],
     ['S4', 1, 1600, ['S1'], [B('clinic'), { kind: 'unlock', what: 'job', id: 'medical' }]],
     // P1: S5a and S5b are no longer one or the other (the owner: no reason to choose between the serum and the power grid).
     ['S5a', 1, 2000, ['S3', 'S4'], [mul('infection.chance', 0.4), mul('cure.medicine', 0.5)]],
     ['S5b', 1, 2000, ['S3', 'S4'], [B('generator'), mul('job.crafting', 1.3), mul('job.all', 1.1)]],
+    // T1: a reading room, a quarantine hut, saving fuel, a first-aid kit for the party, the outposts' sick bay.
+    ['S12', 1, 1200, ['S3'], [B('library')]],
+    ['S14', 1, 1000, ['S3'], [mul('fuel.use', 0.7)]],
+    ['S13', 1, 1000, ['S4'], [B('quarantine')]],
+    ['S15', 1, 1000, ['S4'], [add('party.heal', 2), add('expedition.bonus', 0.03)]],
+    ['S16', 1, 1200, ['S4'], [fac('infirmary')]],
     ['S6a', 2, 3600, ['S5a'], [B('hospital'), mul('infection.hours', 3.5)]],
     ['S6b', 2, 3600, ['S5b'], [B('powerPlant')]],
     ['S7a', 2, 4200, ['S6a'], [flag('map.forecast')]],
     // V1: the workshop also keeps the jeep in trim (walking and fast travel have their own factors: a car is not made faster by them).
     ['S7b', 2, 4200, ['S6b'], [mul('travel.time', 0.4), mul('travel.fast', 0.5), mul('jeep.time', 0.7), mul('jeep.fuel', 0.7), flag('supply.noDelay')]],
+    // T1: the jeep rebuilt (two more seats, a larger tank), rescue drills, batteries, medicine made at home.
+    ['S17', 2, 2600, ['S5b'], [add('jeep.seats', 2), add('jeep.tank', 10)]],
+    ['S18', 2, 2400, ['S15'], [add('rescue.wait', 3), mul('jeep.fuel', 0.9)]],
+    ['S19', 2, 3000, ['S6b'], [B('battery')]],
+    ['S20', 2, 2400, ['S5a'], [mul('cure.medicine', 0.7), mul('job.medical', 1.2)]],
     ['S8', 3, 6000, [], [B('school'), flag('education')], { any: ['S6a', 'S6b'] }],
     ['S9', 3, 10000, ['S7a', 'S8'], [mul('infection.chance', 0), flag('vaccine')], { goal: true }],
   ]),
@@ -216,13 +309,27 @@ const DEFS: TechDef[] = [
   ...rows('C', [
     ['C1', 0, 210, [], [B('canteen'), mul('food.use', 0.95), mul('morale.hungry', 0.7)]],
     ['C2', 0, 280, ['C1'], [mul('hire.fee', 0.7), flag('hire.stats')]],
+    // T1: a call for people (candidates wait longer, more of them), and living together (meals cheer more).
+    ['C10', 0, 180, ['C1'], [add('candidate.wait', 3), add('candidate.max', 4)]],
+    ['C11', 0, 220, ['C1'], [add('morale.fed', 1), mul('morale.hungry', 0.85)]],
     ['C3', 1, 1200, [], [{ kind: 'unlock', what: 'outpostTier', id: '2' }, mul('outpost.supply', 1.5)]],
     ['C4a', 1, 2000, ['C1', 'C3'], [B('market'), flag('trade'), mul('food.price', 0.8), mul('wage', 1.1)], { excludes: 'C4b' }],
     ['C4b', 1, 2000, ['C1', 'C3'], [B('barracks'), mul('wage', 0.75), mul('job.all', 1.1), mul('morale.max', 0.8), flag('desert.armed')], { excludes: 'C4a' }],
+    // T1: a bathhouse, regular pedlars, rules for danger money, an inn, apprentices.
+    ['C12', 1, 1000, ['C1'], [B('bathhouse')]],
+    ['C13', 1, 1000, ['C2'], [add('supply.ears', 8), mul('supply.price', 0.9)]],
+    ['C14', 1, 1000, ['C2'], [mul('companion.wage', 0.8), add('companion.morale', 1)]],
+    ['C20', 1, 1200, ['C2'], [flag('apprentice')]],
+    ['C15', 1, 1200, ['C3'], [B('inn')]],
     ['C5', 2, 2700, ['C3'], [{ kind: 'unlock', what: 'outpostTier', id: '3' }, B('monument'), add('colony.popCap', 1000)]],
     ['C6a', 2, 3600, ['C5'], [B('radio'), flag('radio'), mul('raid.hordeGain', 1.5)], { excludes: 'C6b' }],
     ['C6b', 2, 3600, ['C5'], [flag('horde.scout'), flag('intel.scout'), add('expedition.danger', -0.1)], { excludes: 'C6a' }],
     ['C7', 2, 4200, [], [mul('wage', 0.9), flag('ears.receipt')], { any: ['C4a', 'C4b'] }],
+    // T1: the outposts' meeting hall, settlers encouraged, law and order, work organised.
+    ['C16', 2, 2600, ['C5'], [fac('hall')]],
+    ['C17', 2, 2400, ['C3'], [add('outpost.popCap', 3)]],
+    ['C18', 2, 2400, ['C5'], [add('desert.below', -8), mul('wage', 0.95)]],
+    ['C19', 2, 2600, ['C3'], [mul('job.construction', 1.2), mul('job.scavenging', 1.15)], { any: ['C4a', 'C4b'] }],
     ['C8', 3, 6000, ['C5'], [flag('outpost.autonomy')]],
     ['C9', 3, 10000, ['C8', 'C7'], [flag('federation')], { goal: true }],
   ]),
@@ -234,8 +341,13 @@ export const GOAL_TECHS: readonly string[] = DEFS.filter((d) => d.goal).map((d) 
 
 /** Numbers of the research system and of the tech effects that are behaviour rather than a modifier. */
 export const RESEARCH = {
-  /** Nodes of an era (all categories together) that open the next one. */
-  nodesPerEra: 6,
+  /**
+   * Nodes of the current era (all categories together) that open the next one: survival, settlement,
+   * rebuilding. T1: the tree was doubled (56 -> 111 nodes, 20 / 42 / 39 of them in these eras) and the
+   * figures went from six of every era to these, at most half of what each era offers; the eras still
+   * come around the days of 09 (docs/balance_log.md §17).
+   */
+  nodesPerEra: [10, 12, 12] as readonly number[],
   /** People the colony can hold before C5 (administration) lifts the limit. */
   popCap: 30,
   /** Sway factor at night without night-vision gear (W7), below this share of daylight. */
@@ -257,6 +369,8 @@ export const RESEARCH = {
   /** S8: days between lessons, and the ceiling. */
   schoolDays: 30,
   schoolMax: 10,
+  /** T1 apprenticeship (C20): a new hire gains this on the better of athletics and knowledge, up to schoolMax. The wage stays what was agreed. */
+  apprenticeGain: 1,
   /** S9: share of the zombies in held cells (home, outposts) that dies every day. */
   vaccineClear: 0.05,
   /** A6a: food an outpost sends home per garrison member and day. */

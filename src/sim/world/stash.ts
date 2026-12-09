@@ -18,7 +18,7 @@ import { LANDMARKS, type LandmarkSpot } from '../../data/landmarks/index.ts';
 import { blueprintOf, toWorld, type BuildingPlacement } from '../../gen/buildings/index.ts';
 import { stashHost, stashOfCell } from '../../gen/stash.ts';
 import { GROUND, type TacticalMap } from '../../gen/types.ts';
-import { logEntry, moveStock, type ColonyCtx } from '../colony/stock.ts';
+import { logEntry, moveStock, playerAmmoMax, type ColonyCtx } from '../colony/stock.ts';
 import { generateSurvivor } from '../colony/survivors.ts';
 import { areaOf } from '../tactical/area.ts';
 import { cellsWithin } from './grid.ts';
@@ -228,7 +228,7 @@ export function takeFromStash(c: ColonyCtx): string | null {
   const st = stashState(state, site.id);
   const def = stashDef(site.id);
   if (site.id === 'okinawa') {
-    const room = BALANCE.player.maxAmmo - (inv.ammo ?? 0);
+    const room = playerAmmoMax(state) - (inv.ammo ?? 0);
     if (room <= 0) return 'full';
     const got = Math.floor(Math.min(room, left.ammo ?? 0));
     if (got <= 0) return 'noAmmo';

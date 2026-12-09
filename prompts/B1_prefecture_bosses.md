@@ -118,3 +118,10 @@
 - 区域の生成の最後（扉の踏み段の後・`finishMap` の前）に `placeVehicles`（`src/gen/vehicles.ts`）が車と信号を置く。どれも `Solid.kind = 'scenery'`・`ref = -1` の箱で、弾・人・ゾンビを止め、遮蔽になる。歩ける格子（ナビ）は車を知らない（ゾンビは押し出しで回り込む）
 - ボスの戦う場所・復興拠点を区域の中に作るなら、`placeVehicles` より前に敷地（solid か placement）を置けば車はそこを避ける（中に入れる建物から 3.3m、他の建物から 2.2m、他の固い物から 0.8m）。後から置くなら、その範囲の `map.vehicles` と、それに合う `scenery`（`ref = -1`）の箱を取り除く必要がある（描画は `map.vehicles` を見る）
 - 車の数は `VEHICLES.cap`（都市 240・郊外 170・田舎 70）。ボス戦で遮蔽を減らしたいときは区域の種類ごとに上限を下げるより、戦う場所の範囲だけ外す方が町並みが変わらない
+
+## T1 からの注意（研究を 2 倍に、2026-12-09）
+- **研究は 111 ノード**（`docs/03_tech_tree.md`。新しい 55 には 🆕）。時代の解禁は 生存期 10・定住期 12・再建期 12 個（`RESEARCH.nodesPerEra` を `nodesForEra(era)` で読む。数を 1 つに戻さない）。ボス用の研究（弱点・対ボス装備など）を足すなら、各カテゴリの最終研究（復興期の 2 つ）とその前の流れは発注者が「ちょうどいい」としたので触らず、途中に足す。`tests/research-t1.test.ts` が「全ノードに sim の効果がある」「研究画面のレイアウト（時代の列 `TREE_ERA_COLS`・4 段 `TREE_LANES`・重ならない）」を確かめる。足したノードは `src/ui/command/research.tsx` の `POS` に置き場所が要る
+- 研究画面はカテゴリの絞り込み（`tech-filter-*`）を持つ。1 行 4 段・列幅 112px なので、1 時代 1 カテゴリに 4 つを超えて並べるなら列を足す（`ERA_COLS`）
+- **新しい効果の読み口**（ボスが関わりそうなもの）: 塔の命中 `towerHitBonus`、鉄線 `wireSlow` / `wireDps`、大群の予告 `warningHours`（警鐘 F12 で +2 時間）、所持弾の上限 `playerAmmoMax`（弾帯 W11 で 200。`BALANCE.player.maxAmmo` を直接読まない）、矢筒 `quiverMax`、仲間の弾 `companionAmmoMax`・狙い `companionAimError`、ジープの座席 `jeepSeats`・タンク `jeepTank`、置いて来た人の待つ日数 `rescueWaitDays`。ボス戦の数値をこれらに掛けるなら、この関数を通す
+- 駐屯地の施設が 4 つ増えた（鉄板の塁・炊事場・診療所・集会所。`FACILITY_IDS`）。`outpostCap(o, state)` は state を取るようになった（研究 C17 の +3）。復興拠点を駐屯地の仕組みで作るなら、施設の上限 `max` に等級の列を足す
+- 通しプレイのボット（`tests/balance/bot.ts`）は研究を「今の時代のノードを先に」選ぶ（`techOrder` の並びはその中で使う）。ボス用の研究を足したら `techOrder` に入れる（入れないと最後まで取られない）

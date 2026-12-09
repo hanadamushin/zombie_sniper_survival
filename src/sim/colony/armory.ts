@@ -6,7 +6,7 @@ import type { GameState } from '../../core/types.ts';
 import { CRAFT, LOADOUT, WEAPONS, type CraftItem } from '../../data/weapons.ts';
 import { isBuilt } from '../build/structures.ts';
 import { techAvailable } from '../research/modifiers.ts';
-import { freshItem, freeSlotFor, removeSlot, stowItem } from '../tactical/loadout.ts';
+import { freshItem, freeSlotFor, quiverMax, removeSlot, stowItem } from '../tactical/loadout.ts';
 import { playerAtHome } from './morale.ts';
 import { logEntry, moveStock, type ColonyCtx } from './stock.ts';
 
@@ -47,7 +47,7 @@ export function craftBlocked(state: GameState, item: string): string | null {
   if (!techAvailable(state, r.tech)) return 'locked';
   if (!state.flags.unlockAll && !state.build.structures.some((s) => s.def === r.building && isBuilt(s))) return 'noWorkshop';
   for (const [res, n] of Object.entries(r.cost)) if ((state.colony.stock[res as 'wood'] ?? 0) < n) return 'noMaterials';
-  if (item === 'arrows' && state.player.loadout.arrows >= LOADOUT.maxArrows) return 'quiverFull';
+  if (item === 'arrows' && state.player.loadout.arrows >= quiverMax(state)) return 'quiverFull';
   if (item === 'bow' && freeSlotFor(state.player, 'bow') === null && (state.colony.rack?.length ?? 0) >= LOADOUT.rackSize) return 'rackFull';
   return null;
 }
@@ -63,10 +63,10 @@ export function craft(c: ColonyCtx, item: string): string | null {
     if (free !== null) stowItem(state.player, freshItem('bow'), free);
     else (state.colony.rack ??= []).push(freshItem('bow'));
     // A new bow comes with a first quiver.
-    state.player.loadout.arrows = Math.min(LOADOUT.maxArrows, state.player.loadout.arrows + CRAFT.arrows.n);
+    state.player.loadout.arrows = Math.min(quiverMax(state), state.player.loadout.arrows + CRAFT.arrows.n);
     c.emit({ type: 'crafted', item, n: 1 });
   } else {
-    const n = Math.min(CRAFT.arrows.n, LOADOUT.maxArrows - state.player.loadout.arrows);
+    const n = Math.min(CRAFT.arrows.n, quiverMax(state) - state.player.loadout.arrows);
     state.player.loadout.arrows += n;
     c.emit({ type: 'crafted', item, n });
   }

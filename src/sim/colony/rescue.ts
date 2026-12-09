@@ -13,13 +13,13 @@
 
 import { stream } from '../../core/rng.ts';
 import type { CellId, GameState, Survivor } from '../../core/types.ts';
-import { COLONY } from '../../data/colony.ts';
 import { COMPANION } from '../../data/companions.ts';
 import { JEEP } from '../../data/jeep.ts';
+import { getMod } from '../research/modifiers.ts';
 import type { SimContext } from '../system.ts';
 import { nearestPlayerDist } from '../tactical/party.ts';
 import { ctxNow, logEntry, type ColonyCtx } from './stock.ts';
-import { generateSurvivor, returnHidden, takeHidden } from './survivors.ts';
+import { candidateMax, candidateWait, generateSurvivor, returnHidden, takeHidden } from './survivors.ts';
 
 /** Everyone under the player's protection (alive). */
 export function rescuedOf(state: GameState): Survivor[] {
@@ -41,7 +41,7 @@ export function waitingCells(state: GameState): { cell: CellId; n: number; days:
   const out: { cell: CellId; n: number; days: number }[] = [];
   for (const s of rescuedOf(state)) {
     if (s.party?.order !== 'wait') continue;
-    const days = Math.max(0, (s.rescued?.left ?? state.time.day) + JEEP.waitDays - state.time.day);
+    const days = Math.max(0, (s.rescued?.left ?? state.time.day) + rescueWaitDays(state) - state.time.day);
     const known = out.find((o) => o.cell === s.party!.cell);
     if (known) {
       known.n++;
@@ -52,6 +52,11 @@ export function waitingCells(state: GameState): { cell: CellId; n: number; days:
 }
 
 /** How many more people can be taken under protection. */
+/** T1: days people left behind wait for the jeep (JEEP.waitDays and the research `rescue.wait`, S18). */
+export function rescueWaitDays(state: GameState): number {
+  return Math.round(getMod(state, 'rescue.wait', JEEP.waitDays));
+}
+
 export function rescueRoom(state: GameState): number {
   return Math.max(0, JEEP.maxRescued - rescuedOf(state).length);
 }
@@ -94,16 +99,16 @@ function drop(state: GameState, s: Survivor): void {
  */
 export function welcome(c: ColonyCtx, cell: CellId, list: readonly Survivor[]): Survivor[] {
   const { state } = c;
-  const E = COLONY.encounter;
   const out: Survivor[] = [];
+  const max = candidateMax(state);
   for (const s of list) {
-    if (state.colony.candidates.length >= E.maxCandidates) break;
+    if (state.colony.candidates.length >= max) break;
     drop(state, s);
     delete s.rescued;
     delete s.party;
     s.location = { kind: 'home' };
     s.fromCell = cell;
-    s.waitsUntilDay = c.day + E.waitDays;
+    s.waitsUntilDay = c.day + candidateWait(state);
     state.colony.candidates.push(s);
     out.push(s);
     c.emit({ type: 'candidateFound', id: s.id, cell, by: 'player' });
@@ -129,7 +134,7 @@ export function leaveBehind(c: ColonyCtx, list: readonly Survivor[], cell: CellI
     }
     s.rescued!.left = c.day;
   }
-  logEntry(c, 'people', why === 'seats' ? 'log.rescuedLeft' : 'log.rescuedLeftFell', { names: list.map((s) => s.name).join('、'), n: list.length, cell, days: JEEP.waitDays });
+  logEntry(c, 'people', why === 'seats' ? 'log.rescuedLeft' : 'log.rescuedLeftFell', { names: list.map((s) => s.name).join('、'), n: list.length, cell, days: rescueWaitDays(c.state) });
   c.emit({ type: 'rescuedLeft', cell, n: list.length, why });
 }
 
@@ -171,7 +176,7 @@ export function rescueDay(c: ColonyCtx): void {
   const { state } = c;
   for (const s of [...rescuedOf(state)]) {
     const left = s.rescued?.left;
-    if (s.party?.order !== 'wait' || left === undefined || c.day - left < JEEP.waitDays) continue;
+    if (s.party?.order !== 'wait' || left === undefined || c.day - left < rescueWaitDays(state)) continue;
     // The party is standing right there: they will join in a moment.
     if (state.tactical && state.tactical.cell === s.party.cell && !state.world.travel) continue;
     drop(state, s);

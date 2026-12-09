@@ -19,7 +19,7 @@ import { weaponOf } from '../tactical/weapon.ts';
 import { clearZombiesNear } from '../tactical/zombies.ts';
 import { moraleBonus } from '../build/structures.ts';
 import { housingBeds } from './jobs.ts';
-import { ctxNow, ledgerOf, logEntry, moveEars, moveStock, type ColonyCtx } from './stock.ts';
+import { ctxNow, ledgerOf, logEntry, moveEars, moveStock, playerAmmoMax, type ColonyCtx } from './stock.ts';
 import { isAlive, isHome, returnHidden } from './survivors.ts';
 import { leavePack } from './pack.ts';
 import { companionsHome } from './companions.ts';
@@ -53,6 +53,11 @@ export function killSurvivor(c: ColonyCtx, s: Survivor, cause: string): void {
   c.emit({ type: 'survivorDied', id: s.id, cause });
 }
 
+/** Morale below which people start to count the days to leaving (T1: research `desert.below`). */
+export function desertThreshold(state: GameState): number {
+  return getMod(state, 'desert.below', M.desertBelow);
+}
+
 /** The morning after an unpaid day. */
 export function unpaidMorale(c: ColonyCtx): void {
   for (const s of c.state.colony.survivors) if (s.unpaidDays > 0) changeMorale(s, traitOf(s.trait).unpaidMorale ?? M.unpaid);
@@ -68,12 +73,15 @@ export function dailyMorale(c: ColonyCtx): void {
   const hungerMul = getMod(c.state, 'morale.hungry', 1); // rationing (C1) softens it
   const moraleMax = getMod(c.state, 'morale.max', 100); // discipline (C4b) caps it
   const noStarve = hasFlag(c.state, 'noStarve');
+  const fed = getMod(c.state, 'morale.fed', M.fed); // T1: the cooks (C11)
+  const strain = getMod(c.state, 'companion.morale', COMPANION.moralePerDay); // T1: the contract (C14)
+  const desertBelow = desertThreshold(c.state); // T1: the social contract (C18)
   // N1: someone who lifts everyone (the partner) at home.
   const lift = colony.survivors.filter(isHome).reduce((sum, x) => sum + (traitOf(x.trait).moraleForOthers ?? 0), 0);
   for (const s of [...colony.survivors]) {
     if (isHome(s)) {
       const meals = s.meals;
-      if (s.missed === 0) changeMorale(s, M.fed);
+      if (s.missed === 0) changeMorale(s, fed);
       else if (meals > 0) changeMorale(s, M.hungry * hungerMul);
       else {
         changeMorale(s, M.starving * hungerMul);
@@ -87,13 +95,13 @@ export function dailyMorale(c: ColonyCtx): void {
       changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + comforts + lift - (traitOf(s.trait).moraleForOthers ?? 0));
     } else if (s.location.kind === 'party') {
       // C1: out with the player: their meals count as at home (packed food), no bed, the strain of it.
-      if (s.missed === 0) changeMorale(s, M.fed);
+      if (s.missed === 0) changeMorale(s, fed);
       else if (s.meals > 0) changeMorale(s, M.hungry * hungerMul);
       else {
         changeMorale(s, M.starving * hungerMul);
         if (!noStarve) s.hp -= H.starveHp;
       }
-      changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + COMPANION.moralePerDay);
+      changeMorale(s, (traitOf(s.trait).moralePerDay ?? 0) + strain);
     }
     if (s.morale > moraleMax) s.morale = moraleMax;
     s.meals = 0;
@@ -102,7 +110,7 @@ export function dailyMorale(c: ColonyCtx): void {
       killSurvivor(c, s, 'starvation');
       continue;
     }
-    s.lowMoraleDays = s.morale < M.desertBelow ? s.lowMoraleDays + 1 : 0;
+    s.lowMoraleDays = s.morale < desertBelow ? s.lowMoraleDays + 1 : 0;
     if (s.lowMoraleDays >= M.desertDays && s.location.kind === 'home') desert(c, s);
   }
   if (homeless > 0 && c.day % 3 === 0) logEntry(c, 'morale', 'log.homeless', { n: homeless });
@@ -141,6 +149,9 @@ export function healthHour(c: ColonyCtx): void {
   const rest = getMod(state, 'heal.rest', H.restPerHour); // first aid (S1)
   for (const s of atHome) if (s.hp < 100) s.hp = Math.min(100, s.hp + rest);
   for (const player of here) if (player.hp < BALANCE.player.hp) player.hp = Math.min(BALANCE.player.hp, player.hp + H.playerRestPerHour);
+  // T1: field medicine (S15): companions out with the player patch themselves up a little every hour.
+  const fieldHeal = getMod(state, 'party.heal', 0);
+  if (fieldHeal > 0) for (const s of colony.survivors) if (s.location.kind === 'party' && !atHome.includes(s) && s.hp > 0 && s.hp < 100) s.hp = Math.min(100, s.hp + fieldHeal);
 
   // Infections: the most urgent case first.
   type Patient = { until: { day: number; minute: number }; s: Survivor | null; p?: PlayerState };
@@ -260,7 +271,7 @@ function revivePlayer(state: GameState, _grid: StaticGrid | null, c: ColonyCtx):
   // The colony makes sure the player does not come back to an empty armoury.
   const short = H.recoverAmmo - state.colony.stock.ammo;
   if (short > 0) moveStock(c, 'ammo', short);
-  const give = Math.min(P.maxAmmo, state.colony.stock.ammo, Math.max(H.recoverAmmo, weaponOf(state).magSize));
+  const give = Math.min(playerAmmoMax(state), state.colony.stock.ammo, Math.max(H.recoverAmmo, weaponOf(state).magSize));
   p.inv.ammo = moveStock(c, 'ammo', -give);
   ledgerOf(state, c.day);
   logEntry(c, 'death', 'log.playerDown', { days: H.recoverDays, ears: lostEars, ammo: lostAmmo });

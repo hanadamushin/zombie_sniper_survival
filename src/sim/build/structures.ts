@@ -78,6 +78,14 @@ export function structureById(state: GameState, id: number): Structure | undefin
 
 /** A moat tile that bodies have made passable. */
 /** Bodies a moat tile takes before the dead can walk across (a water moat swallows more, 09). */
+/** Barbed wire (and the sharpened stakes) slow whatever wades through to this share (T1: research `wire.slow`). */
+export function wireSlow(state: GameState): number {
+  return getMod(state, 'wire.slow', BUILD.wireSlow);
+}
+/** Health a second the wire takes off a zombie in it (T1: research `wire.dps`, obstacle design F18). */
+export function wireDps(state: GameState): number {
+  return getMod(state, 'wire.dps', BUILD.wireDps);
+}
 export const moatNeed = (st: Structure): number => (defOf(st).unfillable ? BUILD.waterMoatFill : BUILD.moatFill);
 export const moatFilled = (st: Structure): boolean => (st.corpsesInMoat ?? 0) >= moatNeed(st);
 

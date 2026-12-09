@@ -65,9 +65,17 @@ function packFuel(state: GameState): number {
   return n;
 }
 
-/** The tank once it has been filled up here (JEEP.tank at most; only a station has a pump). */
+/** T1: seats in the jeep and fuel its tank holds (JEEP and the research `jeep.seats` / `jeep.tank`, S17). */
+export function jeepSeats(state: GameState): number {
+  return Math.round(getMod(state, 'jeep.seats', JEEP.seats));
+}
+export function jeepTank(state: GameState): number {
+  return getMod(state, 'jeep.tank', JEEP.tank);
+}
+
+/** The tank once it has been filled up here (jeepTank at most; only a station has a pump). */
 function filled(state: GameState, j: JeepState): number {
-  return atPump(state, j) ? Math.max(j.fuel, Math.min(JEEP.tank, j.fuel + state.colony.stock.fuel)) : j.fuel;
+  return atPump(state, j) ? Math.max(j.fuel, Math.min(jeepTank(state), j.fuel + state.colony.stock.fuel)) : j.fuel;
 }
 
 /** Fuel a drive starting now could use: the tank (filled up at a station) and the packs. */
@@ -116,7 +124,7 @@ export function burnFuel(c: ColonyCtx, need: number): void {
   const { state } = c;
   const j = state.world.jeep;
   if (!j) return;
-  if (atPump(state, j)) j.fuel = round1(j.fuel + moveStock(c, 'fuel', -Math.max(0, JEEP.tank - j.fuel)));
+  if (atPump(state, j)) j.fuel = round1(j.fuel + moveStock(c, 'fuel', -Math.max(0, jeepTank(state) - j.fuel)));
   for (const p of party(state)) {
     if (j.fuel >= need - 1e-9) break;
     const take = Math.min(p.inv.fuel ?? 0, need - j.fuel);
@@ -138,7 +146,7 @@ export function pourFuel(c: ColonyCtx): number {
   if (!j || atPump(state, j)) return 0;
   let poured = 0;
   for (const p of party(state)) {
-    const take = Math.min(p.inv.fuel ?? 0, JEEP.tank - j.fuel);
+    const take = Math.min(p.inv.fuel ?? 0, jeepTank(state) - j.fuel);
     if (take <= 0 || p.away) continue;
     j.fuel = round1(j.fuel + take);
     p.inv.fuel = round1((p.inv.fuel ?? 0) - take);
@@ -168,9 +176,10 @@ export interface Seats {
 export function seatsOf(state: GameState): Seats {
   const crew = partySize(state) + companionsOf(state).length;
   const rescued = followers(state).length;
-  const room = Math.max(0, JEEP.seats - crew);
+  const seats = jeepSeats(state);
+  const room = Math.max(0, seats - crew);
   const riding = Math.min(room, rescued);
-  return { crew, rescued, riding, free: room - riding, over: Math.max(0, crew - JEEP.seats) };
+  return { crew, rescued, riding, free: room - riding, over: Math.max(0, crew - seats) };
 }
 
 /** Why the party cannot drive off along `path` now (a `commandRejected` reason), or null. */

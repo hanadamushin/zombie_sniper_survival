@@ -18,6 +18,7 @@ import type { EntityId, GameState, PlayerState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { BUILD } from '../../data/buildings.ts';
 import { REST } from '../../data/rest.ts';
+import { getMod } from '../research/modifiers.ts';
 import { blueprintOf, toWorld } from '../../gen/buildings/index.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { basePlacement, centreOf, defOf, isBuilt } from '../build/structures.ts';
@@ -138,6 +139,11 @@ function startSleep(state: GameState, ctx: Ctx, at: 'home' | EntityId): void {
   logEntry(ctxNow(state, ctx.grid, ctx.emit), 'people', 'log.sleepStart', { hours: Math.round(((until - from) / 60) * 10) / 10 });
 }
 
+/** Health a night's sleep gives back an hour (T1: research `sleep.heal`, rest medicine S11). */
+export function sleepHealPerHour(state: GameState): number {
+  return getMod(state, 'sleep.heal', B.healPerHour);
+}
+
 function endSleep(state: GameState, ctx: Ctx, reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved'): void {
   const sleep = state.sleep;
   if (!sleep) return;
@@ -145,7 +151,7 @@ function endSleep(state: GameState, ctx: Ctx, reason: 'morning' | 'raid' | 'hord
   if (state.mp) state.mp.beds = [];
   const hours = Math.max(0, (toAbsMinutes(state.time) - sleep.from) / 60);
   // A night's sleep: some health back (MP: for everyone who slept).
-  const heal = hours * B.healPerHour;
+  const heal = hours * sleepHealPerHour(state);
   for (const p of party(state)) if (!p.away && p.aim.deadT <= 0) p.hp = Math.min(BALANCE.player.hp, p.hp + heal);
   const c = ctxNow(state, ctx.grid, ctx.emit);
   ctx.emit({ type: 'sleepEnded', reason, day: state.time.day, minute: state.time.minute, hours: Math.round(hours * 10) / 10 });

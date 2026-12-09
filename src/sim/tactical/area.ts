@@ -19,8 +19,8 @@ import { TACTICAL } from '../../data/tactical.ts';
 import { rangeMap } from './range.ts';
 import { yardMap } from './yard.ts';
 import { BALANCE } from '../../data/balance.ts';
-import { LOADOUT, WEAPON_ORDER } from '../../data/weapons.ts';
-import { freshItem } from './loadout.ts';
+import { WEAPON_ORDER } from '../../data/weapons.ts';
+import { freshItem, quiverMax } from './loadout.ts';
 import { hasRealData, realAreaOf, realPending, requestRealArea } from '../world/realAreas.ts';
 
 export interface TacticalArea {
@@ -164,7 +164,7 @@ function ensureRange(state: GameState): TacticalArea {
         const z = fz + BALANCE.range.table[1];
         (state.tactical!.pickups ??= []).push({ id: state.nextId++, pos: [x, heightAt(map, x, z), z], item: freshItem(id) });
       });
-      state.player.loadout.arrows = LOADOUT.maxArrows;
+      state.player.loadout.arrows = quiverMax(state);
     }
   }
   return area;

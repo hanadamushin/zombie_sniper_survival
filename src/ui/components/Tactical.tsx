@@ -13,7 +13,7 @@ import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPONS } from '../../data/weapons.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { interactionAt, nearestHideout } from '../../sim/colony/encounters.ts';
-import { followers, rescuedOf } from '../../sim/colony/rescue.ts';
+import { followers, rescuedOf, rescueWaitDays } from '../../sim/colony/rescue.ts';
 import { jeepBearing } from '../../sim/world/jeep.ts';
 import { JEEP } from '../../data/jeep.ts';
 import { partnerOf } from '../../sim/colony/partner.ts';
@@ -33,6 +33,7 @@ import { BUILD } from '../../data/buildings.ts';
 import { cellsWithin } from '../../sim/world/grid.ts';
 import { cacheInReach, isStation, nearestSupply, outpostAt } from '../../sim/world/outposts.ts';
 import { roundsHeld } from '../../sim/colony/pack.ts';
+import { playerAmmoMax } from '../../sim/colony/stock.ts';
 import { companionGun, companionPoses, companionsOf, usesRounds } from '../../sim/tactical/companions.ts';
 import { mateColour, mateViews, type MateView } from '../../sim/tactical/party.ts';
 import { MAX_MEMBERS } from '../../net/protocol.ts';
@@ -370,7 +371,7 @@ function PartyList({ state }: { state: GameState }) {
       {saved.map((s, i) => {
         const cp = s.party!;
         const waiting = cp.order === 'wait';
-        const days = Math.max(0, (s.rescued?.left ?? state.time.day) + JEEP.waitDays - state.time.day);
+        const days = Math.max(0, (s.rescued?.left ?? state.time.day) + rescueWaitDays(state) - state.time.day);
         return (
           <div key={s.id} class={i < RESCUED_ROWS_NARROW ? 'mate rescued' : 'mate rescued extra'} data-testid="hud-rescued" data-id={s.id} data-order={cp.order} data-hp={Math.round(s.hp)}>
             <span class="mname">{s.name}</span>
@@ -455,7 +456,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const post = playerAtHome(state) || state.world.travel ? undefined : outpostAt(state, p.cell);
   const supply = playerAtHome(state) ? state.colony.stock.ammo : post ? post.ammo : stashHere ? (stashHere.open ? stashHere.left : 0) : (cache?.left ?? 0);
   const carried = p.inv.ammo ?? 0;
-  const canResupply = !dead && supply >= 1 && carried < BALANCE.player.maxAmmo;
+  const canResupply = !dead && supply >= 1 && carried < playerAmmoMax(state);
   // Rangefinder (W6a) and observation records (S2): what the reticle rests on.
   const rangefinder = scoped && !dead && hasFlag(state, 'scope.rangefinder');
   const records = scoped && !dead && hasFlag(state, 'intel.zombies');

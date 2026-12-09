@@ -14,7 +14,8 @@ import { lootYield } from './loot.ts';
 import { RESEARCH } from '../../data/techs.ts';
 import { traitOf } from '../../data/traits.ts';
 import { getMod, hasFlag } from '../research/modifiers.ts';
-import { bedsTotal, jobFacility, plotInfo } from '../build/structures.ts';
+import { bedsTotal, isBuilt, jobFacility, plotInfo } from '../build/structures.ts';
+import { BUILDINGS } from '../../data/buildings.ts';
 import { moveStock, type ColonyCtx } from './stock.ts';
 import { isFit } from './survivors.ts';
 
@@ -204,23 +205,49 @@ export function workMinute(c: ColonyCtx): void {
     for (let i = 0; i < farmers.length; i++) food += farmers[i]!.out * (i < full ? 1 : F.crowdedFactor) * perPoint;
     colony.market.food += food;
   }
-  if (forage > 0) forageMinute(c, forage * COLONY.forageFactor);
+  if (forage > 0) forageMinute(c, forage * COLONY.forageFactor, getMod(state, 'forage.yield', 1));
 }
 
-/** The headquarters' kitchen garden: a little food into the stores every hour, no workers needed (07b+). */
+/**
+ * The headquarters' kitchen garden: a little food into the stores every hour, no workers needed (07b+;
+ * T1: research `garden.food`). T1: the buildings that make something by themselves (the hen house's
+ * eggs, the herb garden's remedies: `foodPerDay` / `medicinePerDay`) add theirs, each kind once.
+ */
 export function gardenHour(c: ColonyCtx): void {
-  if (c.state.world.homeCell === null || c.state.flags.range) return;
-  moveStock(c, 'food', COLONY.garden.foodPerDay / 24);
+  const state = c.state;
+  if (state.world.homeCell === null || state.flags.range) return;
+  let food = getMod(state, 'garden.food', COLONY.garden.foodPerDay);
+  let medicine = 0;
+  for (const [food1, medicine1] of producersOf(state)) {
+    food += food1;
+    medicine += medicine1;
+  }
+  moveStock(c, 'food', food / 24);
+  if (medicine > 0) moveStock(c, 'medicine', medicine / 24);
+}
+
+/** T1: [food, medicine] a day of every kind of building that makes them by itself (each kind once). */
+export function producersOf(state: GameState): [number, number][] {
+  const seen = new Set<string>();
+  const out: [number, number][] = [];
+  for (const st of state.build.structures) {
+    if (seen.has(st.def) || !isBuilt(st)) continue;
+    const def = BUILDINGS[st.def];
+    if (!def || (!def.foodPerDay && !def.medicinePerDay)) continue;
+    seen.add(st.def);
+    out.push([def.foodPerDay ?? 0, def.medicinePerDay ?? 0]);
+  }
+  return out;
 }
 
 /** Scavengers at home comb the home cell: its loot shrinks, the stores grow. */
-function forageMinute(c: ColonyCtx, points: number): void {
+function forageMinute(c: ColonyCtx, points: number, yieldMul: number): void {
   const home = c.state.world.homeCell;
   const land = home !== null ? c.grid?.cells[home]?.land : undefined;
   if (home === null || !land) return;
   const cells = c.state.world.cells;
   const loot = Math.max(0, cells.loot[home] ?? 0);
   if (loot <= 0) return;
-  for (const [res, expected] of lootYield(land, points)) moveStock(c, res, expected * loot);
+  for (const [res, expected] of lootYield(land, points)) moveStock(c, res, expected * loot * yieldMul);
   cells.loot[home] = Math.max(0, loot - points * COLONY.expedition.lootPerPoint);
 }

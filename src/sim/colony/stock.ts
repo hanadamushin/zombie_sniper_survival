@@ -3,7 +3,9 @@
 
 import type { GameEvent } from '../../core/events.ts';
 import type { GameState, LedgerDay, LogEntry, ResourceId, StaticGrid } from '../../core/types.ts';
+import { BALANCE } from '../../data/balance.ts';
 import { COLONY } from '../../data/colony.ts';
+import { getMod } from '../research/modifiers.ts';
 
 const E = COLONY.economy;
 
@@ -121,4 +123,9 @@ export function itemsParam(items: Partial<Record<ResourceId, number>>): string {
 /** Context for code that runs outside the minute loop (commands, per-step interactions). */
 export function ctxNow(state: GameState, grid: StaticGrid | null, emit: (e: GameEvent) => void): ColonyCtx {
   return { state, grid, emit, day: state.time.day, minute: state.time.minute };
+}
+
+/** T1: rounds the player can carry (BALANCE.player.maxAmmo and the research `player.ammoMax`). */
+export function playerAmmoMax(state: GameState): number {
+  return getMod(state, 'player.ammoMax', BALANCE.player.maxAmmo);
 }

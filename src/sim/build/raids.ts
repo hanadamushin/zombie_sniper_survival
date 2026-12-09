@@ -28,7 +28,7 @@ import { addZombie } from '../tactical/zombies.ts';
 import { activeParty, byPlayers, partySize } from '../tactical/party.ts';
 import { activeCap, kindMix, removeZombies } from '../world/derive.ts';
 import { baseCentre } from './blueprints.ts';
-import { activeTurrets, ammoPerShot, defenderSkill, defenderWeapon, killsPerShot, sniperIds, towers, TURRET_WEAPON } from './defense.ts';
+import { activeTurrets, ammoPerShot, defenderSkill, defenderWeapon, killsPerShot, sniperIds, towerHitBonus, towers, TURRET_WEAPON } from './defense.ts';
 import { FIELD_UNREACHED, raidField, tileOf } from './flowfield.ts';
 import { damageStructure, defOf, hqOf, isBuilt, moatFilled, moatNeed, overlayOf, TILE, TILES } from './structures.ts';
 
@@ -72,10 +72,11 @@ const raiders = (state: GameState): Zombie[] => (state.tactical?.zombies ?? []).
 // ---------------------------------------------------------------------------------------------
 
 /** Hours of warning the colony gets: a manned tower sees a horde coming, scouts hear of it a day ahead. */
-function warningHours(state: GameState): number {
+export function warningHours(state: GameState): number {
   if (hasFlag(state, 'horde.scout')) return R.warnScoutHours; // scout network (C6b)
   const manned = towers(state).length > 0 && defenders(state).length > 0;
-  return manned ? R.warnTowerHours : R.warnBlindHours;
+  // T1: the alarm bell (F12) gives hours more, whoever is watching.
+  return getMod(state, 'raid.warn', manned ? R.warnTowerHours : R.warnBlindHours);
 }
 
 export function raidMinute(state: GameState, ctx: Ctx): void {
@@ -450,7 +451,7 @@ export function resolveAway(state: GameState, ctx: Ctx, kind: 'night' | 'horde',
       const rounds = n * ammoPerShot(state, w);
       ammoLeft -= rounds;
       shots += rounds;
-      killCarry += n * killsPerShot(w, w.hit + hitBonus + (onTower && !turret ? R.towerHit : 0) + (sniper ? RESEARCH.snipers.hit : 0), softHp, mix.brute);
+      killCarry += n * killsPerShot(w, w.hit + hitBonus + (onTower && !turret ? towerHitBonus(state) : 0) + (sniper ? RESEARCH.snipers.hit : 0), softHp, mix.brute);
     }
     const shot = Math.min(alive, Math.floor(killCarry));
     killCarry -= shot;

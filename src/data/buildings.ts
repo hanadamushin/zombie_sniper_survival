@@ -60,6 +60,9 @@ export interface BuildingDef {
   fuelPerDay?: number;
   /** A water moat: bodies sink, it takes BUILD.waterMoatFill of them (not moatFill) to get across. */
   unfillable?: boolean;
+  /** T1: food / medicine that goes into the stores every day while at least one stands (each kind counts once; no one works it). */
+  foodPerDay?: number;
+  medicinePerDay?: number;
   // --- global effects while at least one stands (07; compiled by sim/research/modifiers.ts) ---
   mods?: readonly { key: ModKey; op: 'add' | 'mul'; value: number }[];
   flags?: readonly FlagId[];
@@ -99,6 +102,15 @@ const DEFS: BuildingDef[] = [
   { id: 'tower', kind: 'tower', category: 'defense', size: [1, 1], hp: 400, cost: { wood: 20, metal: 4 }, work: 60, era: 0, tech: 'F2', height: 5, look: 'wood' },
   { id: 'barbedWire', kind: 'wire', category: 'defense', size: [1, 1], hp: 80, cost: { metal: 2 }, work: 4, era: 1, tech: 'F4b', height: 1, look: 'wire' },
   building('turret', 'defense', [1, 1], 300, { metal: 12, parts: 6 }, 80, 2, 'F7a', 2.2, 'steel', { fuelPerDay: 0.5 }), // its own little generator
+  // T1: sharpened stakes (F10): a wooden "wire" — slows and hurts like barbed wire, wears out faster.
+  { id: 'stakes', kind: 'wire', category: 'defense', size: [1, 1], hp: 50, cost: { wood: 3 }, work: 6, era: 0, tech: 'F10', height: 1.2, look: 'wood' },
+  // T1: a steel tower (F13) and a concrete pillbox (F16): towers that take far more before they fall.
+  { id: 'steelTower', kind: 'tower', category: 'defense', size: [1, 1], hp: 1000, cost: { metal: 14, wood: 6 }, work: 80, era: 1, tech: 'F13', height: 6.5, look: 'steel' },
+  { id: 'bunker', kind: 'tower', category: 'defense', size: [1, 1], hp: 2400, cost: { cement: 30, metal: 8 }, work: 140, era: 2, tech: 'F16', height: 2.8, look: 'concrete' },
+  // T1: an alarm bell (F12): two more hours of warning before a horde.
+  building('bell', 'defense', [1, 1], 200, { wood: 12, metal: 6 }, 40, 1, 'F12', 6, 'wood', { mods: [{ key: 'raid.warn', op: 'add', value: 2 }] }),
+  // T1: floodlights (F17): the defenders see what they shoot at.
+  building('floodlight', 'defense', [1, 1], 200, { metal: 10, parts: 6 }, 50, 2, 'F17', 6, 'steel', { fuelPerDay: 0.2, mods: [{ key: 'defender.hit', op: 'add', value: 0.05 }] }),
 
   // --- §6.2 functional buildings ---
   building('hq', 'civic', [3, 3], 2000, {}, 0, 0, undefined, 4.2, 'wood', { unique: true, fixed: true, beds: 4, sleep: true }),
@@ -127,6 +139,20 @@ const DEFS: BuildingDef[] = [
     { fuelPerDay: 1, mods: [{ key: 'job.crafting', op: 'mul', value: 1.2 }, { key: 'job.research', op: 'mul', value: 1.2 }, { key: 'defender.hit', op: 'add', value: 0.08 }] }),
   building('tavern', 'civic', [2, 2], 300, { wood: 24 }, 60, 2, 'A6b', 3.0, 'wood', { morale: 6 }),
   building('school', 'civic', [3, 2], 600, { cement: 20, wood: 20 }, 160, 3, 'S8', 3.6, 'brick', { mods: [{ key: 'job.research', op: 'mul', value: 1.2 }] }),
+  // --- T1: the buildings of the doubled tree ---
+  building('magazine', 'work', [2, 2], 600, { wood: 20, metal: 12 }, 60, 1, 'W16', 2.8, 'brick', { capacity: { ammo: 900 } }),
+  building('shootingRange', 'work', [3, 2], 300, { wood: 24, metal: 6 }, 60, 2, 'W19', 2.2, 'wood',
+    { mods: [{ key: 'defender.hit', op: 'add', value: 0.04 }, { key: 'companion.aim', op: 'mul', value: 0.9 }] }),
+  building('well', 'food', [1, 1], 200, { wood: 8, metal: 2 }, 30, 0, 'A11', 1.4, 'brick', { morale: 1, mods: [{ key: 'farm.yield', op: 'mul', value: 1.1 }] }),
+  building('smokehouse', 'food', [2, 2], 300, { wood: 22 }, 50, 1, 'A12', 3.0, 'wood', { capacity: { food: 120 }, mods: [{ key: 'food.use', op: 'mul', value: 0.95 }] }),
+  building('coop', 'food', [2, 2], 150, { wood: 14 }, 30, 1, 'A15', 2.2, 'wood', { morale: 1, foodPerDay: 2 }),
+  { id: 'orchard', kind: 'field', category: 'food', size: [4, 4], hp: 0, cost: { wood: 12 }, work: 60, era: 2, tech: 'A16', height: 0.3, look: 'soil', plots: 1, yieldMul: 1.5, morale: 2 },
+  { id: 'herbGarden', kind: 'field', category: 'food', size: [2, 2], hp: 0, cost: { wood: 6 }, work: 20, era: 0, tech: 'S10', height: 0.3, look: 'soil', medicinePerDay: 0.3 },
+  building('library', 'civic', [2, 2], 350, { wood: 20, metal: 4 }, 70, 1, 'S12', 3.2, 'brick', { morale: 1, mods: [{ key: 'job.research', op: 'mul', value: 1.1 }] }),
+  building('quarantine', 'work', [2, 2], 300, { wood: 16, metal: 4 }, 50, 1, 'S13', 2.8, 'cloth', { mods: [{ key: 'infection.hours', op: 'mul', value: 1.5 }] }),
+  building('battery', 'work', [1, 1], 300, { metal: 16, parts: 10 }, 80, 2, 'S19', 2.0, 'steel', { mods: [{ key: 'fuel.use', op: 'mul', value: 0.8 }, { key: 'job.crafting', op: 'mul', value: 1.05 }] }),
+  building('bathhouse', 'civic', [2, 2], 300, { wood: 20, metal: 4 }, 60, 1, 'C12', 3.0, 'wood', { morale: 3, fuelPerDay: 0.1 }),
+  building('inn', 'housing', [3, 2], 400, { wood: 30, metal: 6 }, 80, 1, 'C15', 3.4, 'wood', { beds: 4, mods: [{ key: 'hire.fee', op: 'mul', value: 0.85 }] }),
   building('monument', 'civic', [1, 1], 500, { cement: 20, metal: 5 }, 100, 2, 'C5', 5, 'concrete', { morale: 3 }),
   building('capitol', 'civic', [4, 3], 3000, { cement: 120, metal: 60, parts: 30 }, 800, 3, undefined, 9, 'concrete', { unique: true, techAny: ['F9', 'S9', 'C9'] }),
 ];
@@ -152,7 +178,11 @@ export interface DefenderWeapon {
   tech?: string;
 }
 export const DEFENDER_WEAPONS: readonly DefenderWeapon[] = [
+  // T1 (W18): automatic rifles — the same round, faster and a little further.
+  { id: 'rifleAuto', range: 70, interval: 2.6, hit: 0.42, damage: 55, headshot: 0.2, ammo: 1, tech: 'W18' },
   { id: 'rifleArmor', range: 60, interval: 4, hit: 0.4, damage: 55, headshot: 0.2, ammo: 1, tech: 'W4' },
+  // T1 (W12): shotguns — short, but hard to miss with; the first firearm of a settlement without rifles.
+  { id: 'shotgun', range: 18, interval: 3, hit: 0.6, damage: 70, headshot: 0.15, ammo: 1, tech: 'W12' },
   { id: 'pistol', range: 22, interval: 2.5, hit: 0.35, damage: 40, headshot: 0.12, ammo: 1, tech: 'W4' },
   { id: 'bow', range: 30, interval: 6, hit: 0.4, damage: 60, headshot: 0.15, ammo: 0, tech: 'W3' },
   { id: 'melee', range: 2.6, interval: 1.6, hit: 0.55, damage: 34, headshot: 0.1, ammo: 0 },

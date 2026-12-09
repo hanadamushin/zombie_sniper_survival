@@ -22,7 +22,7 @@ import type { SimContext } from '../system.ts';
 import { BUILD } from '../../data/buildings.ts';
 import { NOISE } from '../../data/weapons.ts';
 import { chaseField, raidField, tileOf, type FlowField } from '../build/flowfield.ts';
-import { bodyDistance, damageStructure, defOf, GATE_THICK, moatFilled, overlayOf, structureAtTile, TILE, TILES, type Overlay } from '../build/structures.ts';
+import { bodyDistance, damageStructure, defOf, GATE_THICK, moatFilled, overlayOf, structureAtTile, TILE, TILES, wireDps, wireSlow, type Overlay } from '../build/structures.ts';
 import { cellTactical } from '../world/derive.ts';
 import type { TacticalArea } from './area.ts';
 import { heightAt, isWalkable, pushOut, segmentHitsStatic, sightBlocked, supportAt, type Vec3 } from './collision.ts';
@@ -433,7 +433,7 @@ function moveToward(state: GameState, area: TacticalArea, z: Zombie, tx: number,
     z.yaw += Math.abs(diff) <= turn ? diff : Math.sign(diff) * turn;
   }
   const here = overlay ? tileOf(pos[0], pos[2]) : 0;
-  let step = Math.min(dist, speed * dt * (overlay && overlay.wire[here] ? BUILD.wireSlow : overlay && overlay.slow[here] ? RESEARCH.moatSlow : 1));
+  let step = Math.min(dist, speed * dt * (overlay && overlay.wire[here] ? wireSlow(state) : overlay && overlay.slow[here] ? RESEARCH.moatSlow : 1));
   if (z.flinch > 0) step = 0;
   if (step > 0) {
     if (z.detourT > 0) {
@@ -757,7 +757,7 @@ function updateOne(state: GameState, area: TacticalArea, ctx: SimContext, z: Zom
     // Barbed wire tears at whatever wades through it, and wears out doing so.
     const wire = structureAtTile(state, overlay, tileOf(z.pos[0], z.pos[2]));
     if (wire) damageStructure(state, ctx.emit, wire, BUILD.wireWear * dt);
-    z.hp -= BUILD.wireDps * dt;
+    z.hp -= wireDps(state) * dt;
     if (z.hp <= 0) return killZombie(state, area, ctx, z, false, false, wire?.id ?? 0);
   }
   const sees = seen ?? (sense ? seesPlayer(state, map, z) : false);

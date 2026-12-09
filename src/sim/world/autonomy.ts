@@ -30,7 +30,7 @@ import { arrivalPos, askedWage, homeRoom, payFee, returnHidden, takeCandidate } 
 import { getMod, hasFlag } from '../research/modifiers.ts';
 import { dangerOf, isCleared, removeZombies } from './derive.ts';
 import {
-  ammoCap, facilityCount, facilitySum, farmPlotsAt, garrisonOf, guardValue, isPresent, outpostById, outpostDefense, outpostRoom,
+  ammoCap, facilityCount, facilityMorale, facilityMul, facilitySum, farmPlotsAt, garrisonOf, guardValue, isPresent, outpostById, outpostDefense, outpostRoom,
   playersThere, prep, stockOf, storeCap, moveOutpostStock, supplyDelay, tierOf, watchRange,
 } from './garrison.ts';
 import { cellDistance, cellsWithin } from './grid.ts';
@@ -52,11 +52,11 @@ export function dayOutput(state: GameState, s: Survivor, role: OutpostRole): num
   return outputPerHour(s, job) * workHours(s) * jobMul(state, job);
 }
 
-/** Food the residents eat per day. */
+/** Food the residents eat per day (a field kitchen saves some: T1). */
 export function outpostFoodNeed(state: GameState, o: Outpost): number {
   let need = 0;
   for (const s of garrisonOf(state, o)) need += mealPerDay(s);
-  return need * getMod(state, 'food.use', 1);
+  return need * getMod(state, 'food.use', 1) * facilityMul(o, 'eatMul');
 }
 
 /** Days the outpost's food lasts (Infinity when nobody lives there). */
@@ -65,15 +65,19 @@ export function outpostFoodDays(state: GameState, o: Outpost): number {
   return need > 0 ? stockOf(o, 'food') / need : Infinity;
 }
 
-/** Food these workers make in a day: the best on the fields (two a plot), the others hunting and gathering. */
+/**
+ * Food these workers make in a day: the best on the fields (two a plot), the others hunting and
+ * gathering. T1: `forage.yield` helps the gatherers, `outpost.farm` the whole of it.
+ */
 export function foodMade(state: GameState, o: Outpost, workers: readonly Survivor[], day: number): number {
   if (workers.length === 0) return 0;
   const F = COLONY.farm;
-  const perPoint = getMod(state, 'farm.yield', F.foodPerPlotDay / F.refPoints) * seasonOf(state, day);
+  const perPoint = getMod(state, 'farm.yield', F.foodPerPlotDay / F.refPoints) * seasonOf(state, day) * getMod(state, 'outpost.farm', 1);
   const outs = workers.map((s) => dayOutput(state, s, 'food')).sort((a, b) => b - a);
   const full = Math.round(farmPlotsAt(o) * F.workersPerPlot);
+  const forage = Math.min(1, OUTPOST.forageShare * getMod(state, 'forage.yield', 1));
   let food = 0;
-  outs.forEach((v, i) => (food += v * (i < full ? 1 : OUTPOST.forageShare)));
+  outs.forEach((v, i) => (food += v * (i < full ? 1 : forage)));
   return food * perPoint;
 }
 
@@ -95,7 +99,10 @@ function autoOrder(state: GameState, o: Outpost): FacilityId[] {
   if (threatened) order.push('wall', 'watchtower');
   if ((o.report?.food ?? 0) < outpostFoodNeed(state, o) || facilityCount(o, 'field') === 0) order.push('field');
   if (outpostRoom(state, o) <= 1) order.push('bunk');
-  order.push('field', 'bunk', 'wall', 'watchtower', 'store', 'workshop');
+  if (threatened) order.push('rampart');
+  if ((o.report?.food ?? 0) < outpostFoodNeed(state, o)) order.push('kitchen');
+  if (outpostRoom(state, o) <= 1) order.push('hall');
+  order.push('field', 'bunk', 'wall', 'watchtower', 'store', 'workshop', 'kitchen', 'infirmary', 'rampart', 'hall');
   return order;
 }
 
@@ -513,7 +520,7 @@ function scavenge(c: ColonyCtx, o: Outpost, workers: readonly Survivor[], rng: R
   let kills = 0;
   for (const s of workers) {
     kills += removeZombies(state, cell, OUTPOST.kills);
-    if (rand(rng) < OUTPOST.hurt * (0.5 + danger)) {
+    if (rand(rng) < OUTPOST.hurt * (0.5 + danger) * facilityMul(o, 'hurtMul')) {
       s.hp = Math.min(s.hp, randRange(rng, OUTPOST.hurtHp[0], OUTPOST.hurtHp[1]));
       if (s.hp < COLONY.health.fitHp) s.status = 'injured';
       logEntry(c, 'outpost', 'log.residentHurt', { name: s.name, cell: o.cell });
@@ -625,14 +632,14 @@ function meals(c: ColonyCtx, o: Outpost, report: OutpostReport): boolean {
       changeMorale(s, M.starving * hungerMul);
       if (!noStarve) s.hp -= H.starveHp;
     }
-    changeMorale(s, OUTPOST.housedMorale + (traitOf(s.trait).moralePerDay ?? 0));
+    changeMorale(s, OUTPOST.housedMorale + facilityMorale(o) + (traitOf(s.trait).moralePerDay ?? 0));
     if (s.morale > moraleMax) s.morale = moraleMax;
     if (s.hp <= 0) {
       killSurvivor(c, s, 'starvation');
       continue;
     }
     // Rest.
-    if (s.hp < 100) s.hp = Math.min(100, s.hp + OUTPOST.restPerDay);
+    if (s.hp < 100) s.hp = Math.min(100, s.hp + OUTPOST.restPerDay * facilityMul(o, 'healMul'));
     if (s.status === 'injured' && s.hp >= H.fitHp - 1e-6) s.status = 'ok';
   }
   o.garrison = o.garrison.filter((id) => state.colony.survivors.some((s) => s.id === id));

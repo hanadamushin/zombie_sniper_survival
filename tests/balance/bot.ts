@@ -35,7 +35,7 @@ import { foodNeedPerDay, supplyDailyEars, supplyLot, supplyOpen, supplyPrice } f
 import { canSweepWith, expeditionAmmo, expeditionPlan, expeditionTargets, weaponAvailable } from '../../src/sim/colony/expeditions.ts';
 import { aptitude } from '../../src/sim/colony/jobs.ts';
 import { lootYield } from '../../src/sim/colony/loot.ts';
-import { ctxNow } from '../../src/sim/colony/stock.ts';
+import { ctxNow, playerAmmoMax } from '../../src/sim/colony/stock.ts';
 import { addCandidates, hideoutGroup, homePopulation, isFit, populationCap, signingFee, statSum } from '../../src/sim/colony/survivors.ts';
 import { createSim, SYSTEMS, type Sim } from '../../src/sim/index.ts';
 import { startError } from '../../src/sim/research/index.ts';
@@ -147,9 +147,18 @@ const B = (p: Policy, id: BranchId): string => `${id}${p.branch[id]}`;
 function techOrder(p: Policy): string[] {
   return [
     'A1', 'F1', 'C1', 'W1', 'S1', 'F2', 'A2', 'W2', 'C2', 'S2',
-    'S3', 'C3', 'F3', 'A3', 'W4', 'S4', 'W3', B(p, 'C4'), B(p, 'A4'), 'S5a', 'S5b', B(p, 'F4'), B(p, 'W5'),
+    // T1: the cheap nodes added to the survival era (ten of the era open the next one now).
+    'A10', 'F10', 'C11', 'W11', 'S11', 'A11', 'F11', 'C10', 'W10', 'S10',
+    'S3', 'C3', B(p, 'C4'), 'F3', 'A3', 'W4', 'S4', 'W3',
+    // T1: the settlement era's new nodes come before its dear branches (twelve of the era open the next one);
+    // the society branch stays early: the goal's line (C7) needs it.
+    'A12', 'C13', 'F12', 'W12', 'S15', 'A13', 'C14', 'F15', 'W16', 'S12', 'A15', 'C20', 'F18', 'W13', 'S14',
+    'A14', 'C12', 'F14', 'W15', 'S13', 'A19', 'C15', 'F13', 'W14', 'S16',
+    B(p, 'A4'), 'S5a', 'S5b', B(p, 'F4'), B(p, 'W5'),
     'C5', 'F5', 'A5', 'C7', B(p, 'C6'), 'S6a', 'S6b', B(p, 'A6'), B(p, 'F7'), B(p, 'W6'),
     'C8', 'C9', 'W7', 'S7a', 'S7b', p.branch.F4 === 'a' ? 'F6a' : 'F6b', 'A7', 'S8', 'F8', 'W8', 'A8', 'F9', 'S9', 'W9',
+    // T1: the rebuilding era's new nodes, after the goal's line in each category.
+    'C17', 'C19', 'C18', 'C16', 'F19', 'F17', 'F16', 'F20', 'A17', 'A18', 'A16', 'A20', 'S20', 'S17', 'S18', 'S19', 'W17', 'W19', 'W18', 'W20',
   ];
 }
 
@@ -333,7 +342,7 @@ function takeCache(g: Game): number {
   for (let i = 0; i < all.length; i++) {
     while (taken.length <= i) taken.push(0);
     const left = all[i]! - taken[i]!;
-    const room = BALANCE.player.maxAmmo - carried(state);
+    const room = playerAmmoMax(state) - carried(state);
     if (left <= 0 || room <= 0) continue;
     const got = Math.min(left, room);
     taken[i] = taken[i]! + got;
@@ -970,7 +979,9 @@ function research(g: Game): void {
   const { state, policy } = g;
   if (!policy.research) return;
   const r = state.research;
-  const order = techOrder(policy);
+  // T1: the current era's nodes first (they open the next era), then what is left of the earlier ones.
+  const all = techOrder(policy);
+  const order = [...all.filter((id) => TECHS[id]?.era === r.era), ...all.filter((id) => TECHS[id]?.era !== r.era)];
   for (const id of order) {
     const t = TECHS[id];
     if (!t || r.active[t.cat] || startError(state, id) !== null) continue;
@@ -1061,7 +1072,7 @@ function residentsWanted(g: Game): number {
   const grow = g.policy.grow;
   if (!grow || dayOf(g.state) >= (grow.until ?? Infinity)) return 0;
   const per = grow.residents(dayOf(g.state));
-  return g.state.world.outposts.reduce((n, o) => n + Math.min(per, outpostCap(o)), 0);
+  return g.state.world.outposts.reduce((n, o) => n + Math.min(per, outpostCap(o, g.state)), 0);
 }
 
 /** Every morning: people from home to the outposts that hold fewer than wanted (a fed outpost first). */
@@ -1369,7 +1380,7 @@ function botHour(g: Game): void {
           const n = Math.floor(per) + (chance(stream(state, 'bot'), per - Math.floor(per)) ? 1 : 0);
           for (let i = 0; i < n; i++) searchSpot(g);
           // Away from home the caches are what the trip is for.
-          if (!atHome(state) && carried(state) < BALANCE.player.maxAmmo - 20) takeCache(g);
+          if (!atHome(state) && carried(state) < playerAmmoMax(state) - 20) takeCache(g);
         }
         // Rounds for the night watch.
         if (hour === 21 && atHome(state) && carried(state) < 60 && state.colony.stock.ammo >= 1) {
@@ -1422,7 +1433,7 @@ function dayRow(g: Game): void {
     techs: state.research.done.length,
     outposts: state.world.outposts.length,
     residents: state.world.outposts.reduce((n, o) => n + garrisonOf(state, o).length, 0),
-    outpostCap: state.world.outposts.reduce((n, o) => n + outpostCap(o), 0),
+    outpostCap: state.world.outposts.reduce((n, o) => n + outpostCap(o, g.state), 0),
     facilities: state.world.outposts.reduce((n, o) => n + FACILITY_IDS.reduce((k, f) => k + (o.facilities?.[f] ?? 0), 0), 0),
     outpostTiers: state.world.outposts.reduce((n, o) => n + o.tier, 0),
     homePop: homePopulation(state),

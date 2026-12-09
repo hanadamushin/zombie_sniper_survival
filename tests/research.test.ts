@@ -24,7 +24,7 @@ import { forecastInfection } from '../src/sim/research/forecast.ts';
 import { researchSystem } from '../src/sim/research/index.ts';
 import { colonySystem } from '../src/sim/colony/index.ts';
 import { worldSystem } from '../src/sim/world/index.ts';
-import { completeTech, daysLeft, eraCount, grantTech, researchHour, researchPerDay, startError, startResearch, techStatus } from '../src/sim/research/index.ts';
+import { completeTech, daysLeft, eraCount, grantTech, nodesForEra, researchHour, researchPerDay, startError, startResearch, techStatus } from '../src/sim/research/index.ts';
 import { getMod, hasFlag, invalidateMods, modBuilds, modTable } from '../src/sim/research/modifiers.ts';
 import { debugFulfilVictory, endingStats, victoryProgress } from '../src/sim/research/victory.ts';
 import { areaOf } from '../src/sim/tactical/area.ts';
@@ -92,7 +92,7 @@ const effectsOf = (kind: TechEffect['kind']): { tech: string; e: TechEffect }[] 
 describe('tech data', () => {
   it('has unique ids, known references, symmetric branches and no cycles', () => {
     expect(new Set(TECH_LIST.map((t) => t.id)).size).toBe(TECH_LIST.length);
-    expect(TECH_LIST.length).toBe(56);
+    expect(TECH_LIST.length).toBe(111); // T1: doubled (tests/research-t1.test.ts)
     for (const t of TECH_LIST) {
       expect(t.cost, t.id).toBeGreaterThan(0);
       expect(t.id[0], t.id).toBe(t.cat);
@@ -366,10 +366,13 @@ describe('unlocks', () => {
     expect(at('moat')).toBeNull();
     expect(at('steelWall')).toBe('locked');
 
-    // F3 belongs to the settled era: six nodes of the survival era open it.
+    // F3 belongs to the settled era: ten nodes of the survival era open it (T1: six before the tree doubled).
     expect(startError(state, 'F3')).toBe('techEra');
-    grantTech(state, ['W1', 'A1', 'S1', 'C1', 'F2']);
-    expect(eraCount(state, 0)).toBe(6);
+    grantTech(state, ['W1', 'A1', 'S1', 'C1', 'F2', 'F10', 'F11', 'W10']);
+    expect(eraCount(state, 0)).toBe(nodesForEra(0) - 1);
+    expect(state.research.era).toBe(0);
+    grantTech(state, ['W11']);
+    expect(eraCount(state, 0)).toBe(nodesForEra(0));
     expect(state.research.era).toBe(1);
     expect(startError(state, 'F3')).toBeNull();
     grantTech(state, ['F3']);
@@ -453,7 +456,7 @@ describe('research progress', () => {
     startResearch(state, 'F2');
     state.colony.work.research = 0;
     withPoints(state, 70);
-    grantTech(state, ['W1', 'A1', 'S1', 'C1', 'C2']);
+    grantTech(state, ['W1', 'A1', 'S1', 'C1', 'C2', 'F10', 'F11', 'W10', 'W11']);
     expect(state.research.era).toBe(1);
     startResearch(state, 'F3');
     expect(state.research.active.F!.id).toBe('F3');
@@ -758,8 +761,9 @@ describe('victory', () => {
 describe('pacing', () => {
   // 09: the costs are now set for a colony that grows (tests/balance: the solid bot reaches the eras around
   // days 15 / 45 / 90 with 2 -> 14 researchers, a laboratory and a school). Four researchers who never get
-  // help are quick through the first era and slow after it; this pins that curve down.
-  it('four researchers on an even allocation: the settled era in about ten days, the rebuilding era in about seventy', () => {
+  // help are quick through the first era and slow after it; this pins that curve down. T1: with the tree
+  // doubled (ten survival nodes, twelve settlement nodes to open the next era) day 8 / 82 (before 10 / 69).
+  it('four researchers on an even allocation: the settled era in about ten days, the rebuilding era in about eighty', () => {
     const r = rig(3, true);
     const { state } = r;
     for (let i = 0; i < 4; i++) r.add('research', { kno: 6, spd: 5, sta: 5 });

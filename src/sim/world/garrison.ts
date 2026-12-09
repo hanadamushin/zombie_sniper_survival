@@ -6,7 +6,7 @@ import type { CellId, GameState, Outpost, StaticGrid, Survivor } from '../../cor
 import { BUILD } from '../../data/buildings.ts';
 import { FACILITIES, FACILITY_IDS, OUTPOST, OUTPOST_RES, type FacilityId, type OutpostRes, type OutpostRole } from '../../data/outposts.ts';
 import { aptitude } from '../colony/jobs.ts';
-import { hasFlag } from '../research/modifiers.ts';
+import { getMod, hasFlag } from '../research/modifiers.ts';
 import { cellDistance } from './grid.ts';
 import { party } from '../tactical/party.ts';
 
@@ -45,9 +45,24 @@ export function facilitySum(o: Outpost, key: 'beds' | 'defense' | 'plots' | 'sto
   return n;
 }
 
-/** People an outpost holds: its tier and its bunks. */
-export function outpostCap(o: Outpost): number {
-  return OUTPOST.popCap[o.tier - 1]! + facilitySum(o, 'beds');
+/**
+ * T1: a factor a facility brings (eatMul, healMul, hurtMul), once per kind that stands; and the morale
+ * the facilities give every resident a day.
+ */
+export function facilityMul(o: Outpost, key: 'eatMul' | 'healMul' | 'hurtMul'): number {
+  let m = 1;
+  for (const id of FACILITY_IDS) if (facilityCount(o, id) > 0) m *= FACILITIES[id][key] ?? 1;
+  return m;
+}
+export function facilityMorale(o: Outpost): number {
+  let n = 0;
+  for (const id of FACILITY_IDS) if (facilityCount(o, id) > 0) n += FACILITIES[id].moraleDay ?? 0;
+  return n;
+}
+
+/** People an outpost holds: its tier, its bunks and the base's research (T1 `outpost.popCap`). */
+export function outpostCap(o: Outpost, state: GameState): number {
+  return OUTPOST.popCap[o.tier - 1]! + facilitySum(o, 'beds') + getMod(state, 'outpost.popCap', 0);
 }
 
 /** People on the road to this outpost (their place is kept). */
@@ -59,7 +74,7 @@ export function inbound(state: GameState, o: Outpost): number {
 
 /** Places left at an outpost, counting those on their way there. */
 export function outpostRoom(state: GameState, o: Outpost): number {
-  return outpostCap(o) - o.garrison.length - inbound(state, o);
+  return outpostCap(o, state) - o.garrison.length - inbound(state, o);
 }
 
 /** Cells around the outpost that its people watch and search: tier n sees n - 1, a watchtower one more. */
@@ -109,7 +124,7 @@ export function guardValue(s: Survivor, role: OutpostRole | undefined): number {
 export function outpostDefense(state: GameState, o: Outpost): number {
   let d: number = tierOf(o.tier).defense + facilitySum(o, 'defense');
   for (const s of garrisonOf(state, o)) d += guardValue(s, s.role);
-  return d;
+  return d * getMod(state, 'outpost.defense', 1);
 }
 
 /**

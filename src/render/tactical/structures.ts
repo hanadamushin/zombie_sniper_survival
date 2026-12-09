@@ -216,18 +216,31 @@ export function createStructureRenderer(): SubRenderer {
   };
 
   const drawTower = (st: Structure, def: BuildingDef, y: number, wear: number): void => {
-    const L = R.look.wood;
+    // T1: the steel tower is the wooden one in steel; the bunker a low concrete block with a parapet.
+    const L = def.look === 'steel' || def.look === 'concrete' ? R.look[def.look] : R.look.wood;
     const x0 = st.tx * TILE, z0 = st.ty * TILE;
     const cx = x0 + TILE / 2, cz = z0 + TILE / 2;
     const top = def.height;
     const shade = 1 - wear * 0.12;
     const lean = wear * 0.03;
+    const [dx, dz] = towerLadderDir(st.rot);
+    if (def.look === 'concrete') {
+      box(cx, y, cz, TILE, top, TILE, L.body, 0, 0, 0, shade);
+      box(cx, y + top * 0.62, cz, TILE + 0.04, 0.22, TILE + 0.04, L.dark, 0, 0, 0, shade); // the firing slits
+      for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        if (sx === dx && sz === dz) continue;
+        box(cx + sx * (TILE / 2 - 0.15), y + top, cz + sz * (TILE / 2 - 0.15), sx ? 0.3 : TILE, 0.9, sz ? 0.3 : TILE, L.light, 0, 0, 0, shade);
+      }
+      const bx = cx + dx * (TILE / 2 + 0.12), bz = cz + dz * (TILE / 2 + 0.12);
+      for (const u of [-0.3, 0.3]) box(bx + (dx ? 0 : u), y, bz + (dz ? 0 : u), 0.07, top + 0.9, 0.07, R.look.steel.dark);
+      for (let i = 1; i <= 4; i++) box(bx, y + (i * top) / 4.5, bz, dx ? 0.06 : 0.6, 0.05, dz ? 0.06 : 0.6, R.look.steel.dark);
+      return;
+    }
     for (const [lx, lz] of [[0.15, 0.15], [TILE - 0.15, 0.15], [0.15, TILE - 0.15], [TILE - 0.15, TILE - 0.15]] as const) box(x0 + lx, y, z0 + lz, 0.3, top - 0.3, 0.3, L.dark, 0, lean, lean, shade);
     box(cx, y + top - 0.3, cz, TILE, 0.3, TILE, L.body, 0, 0, 0, shade);
     // Cross braces and a waist-high rail on the three sides without the ladder.
     box(cx, y + top * 0.45, z0 + 0.15, TILE, 0.14, 0.14, L.light, 0, 0, 0.5, shade);
     box(x0 + 0.15, y + top * 0.45, cz, 0.14, 0.14, TILE, L.light, 0, 0.5, 0, shade);
-    const [dx, dz] = towerLadderDir(st.rot);
     for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       if (sx === dx && sz === dz) continue;
       box(cx + sx * (TILE / 2 - 0.06), y + top + 0.9, cz + sz * (TILE / 2 - 0.06), sx ? 0.1 : TILE, 0.1, sz ? 0.1 : TILE, L.light, 0, 0, 0, shade);
@@ -242,9 +255,22 @@ export function createStructureRenderer(): SubRenderer {
     for (let i = 1; i <= 9; i++) box(lx, y + (i * top) / 9.5, lz, dx ? 0.06 : 0.6, 0.05, dz ? 0.06 : 0.6, L.light);
   };
 
-  const drawWire = (st: Structure, y: number, wear: number): void => {
-    const L = R.look.wire;
+  const drawWire = (st: Structure, def: BuildingDef, y: number, wear: number): void => {
     const cx = (st.tx + 0.5) * TILE, cz = (st.ty + 0.5) * TILE;
+    if (def.look === 'wood') {
+      // T1: sharpened stakes (F10), leaning outwards in two rows; fewer as they wear.
+      const W = R.look.wood;
+      const n = wear >= 2 ? 3 : 5;
+      for (let r = 0; r < 2; r++) {
+        for (let i = 0; i < n; i++) {
+          const u = (i - (n - 1) / 2) * (3.2 / Math.max(1, n - 1));
+          box(cx + u, y, cz + (r ? 0.8 : -0.8), 0.14, def.height, 0.14, r ? W.light : W.body, 0, r ? 0.5 : -0.5, 0);
+        }
+      }
+      box(cx, y + 0.35, cz, 3.8, 0.1, 0.1, W.dark);
+      return;
+    }
+    const L = R.look.wire;
     for (const [dx, dz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5], [0, 0]] as const) box(cx + dx, y, cz + dz, 0.12, 1.1, 0.12, L.dark);
     const strands = wear >= 2 ? 1 : 2;
     for (let i = 0; i < strands; i++) {
@@ -429,7 +455,7 @@ export function createStructureRenderer(): SubRenderer {
             case 'gate': drawWall(ov, st, def, y, wear, true); break;
             case 'moat': drawMoat(ov, state, st, def, y); break;
             case 'tower': drawTower(st, def, y, wear); break;
-            case 'wire': drawWire(st, y, wear); break;
+            case 'wire': drawWire(st, def, y, wear); break;
             // 07d: enterable buildings are drawn from their blueprints (enterables.ts).
             default: if (!BASE_BLUEPRINT[def.id]) drawBuilding(st, def, y, wear, raised);
           }
