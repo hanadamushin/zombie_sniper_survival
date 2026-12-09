@@ -1507,6 +1507,11 @@ function trips(g: Game): void {
     } else if (lair && cell !== lair.cell) setFlag(state, `bossBad.${pref}`, 1); // could not get there
     setFlag(state, 'bossPref', 0);
     setFlag(state, 'lastBoss', state.time.day);
+    // Home by fast travel from the revival base the fall left (or a station on the way).
+    if (isStation(state, cell) && cell !== home) {
+      setFlag(state, 'trip', 0);
+      return travel(g, home, true);
+    }
     return back();
   }
   if (kind === TRIP_VISIT) {
