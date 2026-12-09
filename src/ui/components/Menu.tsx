@@ -4,6 +4,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { AUTO_SLOT, type SaveMeta } from '../../core/save.ts';
 import type { GameState, JobId, ZombieKind } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
+import { CONQUEST } from '../../data/bosses/index.ts';
+import { RESEARCH } from '../../data/techs.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPON_ORDER } from '../../data/weapons.ts';
 import { resetSettings, settings, SETTINGS_LIMITS, updateSettings, type Settings } from '../../settings.ts';
@@ -294,7 +296,7 @@ export function HelpPanel() {
       )}
       {tab === 'goal' && (
         <ul class="help">
-          {(['help.goal.1', 'help.goal.2', 'help.goal.3', 'tut.tip.tower', 'tut.tip.hq', 'tut.tip.moat', 'tut.tip.ammo'] as const).map((k) => <li key={k}>・{t(k)}</li>)}
+          {(['help.goal.1', 'help.goal.2', 'help.goal.3', 'tut.tip.tower', 'tut.tip.hq', 'tut.tip.moat', 'tut.tip.ammo'] as const).map((k) => <li key={k}>・{t(k, { need: RESEARCH.victory.prefectures, days: CONQUEST.days })}</li>)}
         </ul>
       )}
     </div>

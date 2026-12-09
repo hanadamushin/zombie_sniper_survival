@@ -819,9 +819,20 @@ window.__game = {
           const tz = Math.floor(z / TACTICAL.tile);
           if (!map.walk[tz * n + tx]) continue;
           const y = heightAt(map, x, z) + 1.6;
-          const to: [number, number, number] = [b.pos[0] - x, aimY - y, b.pos[2] - z];
-          const hit = raycastWorld(map, [x, y, z], to, Math.hypot(to[0], to[1], to[2]));
-          if ((hit && hit.dist < Math.hypot(to[0], to[1], to[2]) - 4) || sightBlocked(map, [x, y, z], [b.pos[0], aimY, b.pos[2]])) continue;
+          // Five rays (the middle, its sides, low and high): one alone can slip through the windows of a building.
+          const h = def.bodies[b.body]!.height;
+          const side = Math.min(2, h * 0.3);
+          const ux = Math.cos(a);
+          const uz = -Math.sin(a);
+          const marks: [number, number, number][] = [[0, 0.55, 0], [side, 0.5, 0], [-side, 0.5, 0], [0, 0.2, 0], [0, 0.85, 0]];
+          const clear = marks.every(([o, k]) => {
+            const tgt: [number, number, number] = [b.pos[0] + ux * o, b.pos[1] + h * k, b.pos[2] + uz * o];
+            const to: [number, number, number] = [tgt[0] - x, tgt[1] - y, tgt[2] - z];
+            const len = Math.hypot(to[0], to[1], to[2]);
+            const hit = raycastWorld(map, [x, y, z], to, len);
+            return !(hit && hit.dist < len - 4) && !sightBlocked(map, [x, y, z], tgt);
+          });
+          if (!clear) continue;
           window.__game!.debug.clearZombies(x, z, 25);
           window.__game!.debug.teleport(x, z, Math.atan2(-(b.pos[0] - x), -(b.pos[2] - z)), Math.atan2(aimY - y, r));
           return true;
