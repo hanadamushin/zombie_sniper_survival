@@ -449,6 +449,8 @@ V1 が追加: `travel` に `jeep?`。イベント `jeepUsed`・`rescued`・`resc
   - 確認: `node tools/real/area-map.ts <セル>`（ゲームが作る区域の PNG）、`node tools/real/check.ts <地方>`（自動点検）
   - 名所（L1）: 表 `src/data/landmarks/`（`LandmarkSpot`、`LANDMARK_GRID`）→ `gen/real/landmarks.ts`（`realToArea` / `landmarksIn` / `allLandmarks` / `applyLandmark`）→ `layoutReal` が `planLandmark`（`sites.ts`）で施設より先に敷地を取り、`buildSites` で建て、`applyLandmark` が地面（`BuildingBlueprint.ground`）と射点（`.vantages`）を当てはめる。設計図は `BuildingDef.exteriorOnly`（部屋なし・`lootable` なし・描画は `RENDER.enterables.landmarkFar` まで外観で遠景の箱なし）。追加した部品: `Part.yaw`（垂直軸の回転。当たり判定は小さな箱の列）、形 `cyl`（12 角柱、`Part.taper`。描画のプールが 1 つ増える）、材質 `paint`（`data/render.ts` の `PAINT`）。`MapPoi` の種類 `POI.landmark`（21、表だけの名所。ファイルには書かない）。試験用の地図 `state.flags.yard === 4`（`?landmarks=1`）。戦略地図は `MapCanvas` の `landmarks`
 
+- **町の車と信号（V2、`gen/vehicles.ts`、`02_systems_spec.md` §3.13）**: 区域の配置の最後（扉の踏み段の後・`finishMap` の前）に `placeVehicles(b, water?)` が置く。追加したもの（追加のみ）: `TacticalMap.vehicles?: Vehicle[]`（`{kind, x, z, y, yaw, pitch, roll, paint, grime, door}`、向きは鼻先が (cos yaw, sin yaw)、door 1 = 運転席 = 右）・`signals?: Signal[]`（柱の足元・腕の向きと長さ・灯の向き）・`crossings?: Crossing[]`（横断歩道。地面のテクスチャが描く）、`Road.cls?`（実在の線の種類: 高速 0・国道 1・県道 2・幅の広い道 3・それ以外 4）。当たりは `Solid.kind = 'scenery'`・`ref = -1` の箱（車体に沿った小片、信号は柱だけ）。歩ける格子（ナビ）は変えない。乱数は区域の種から `rngOf(b, 'vehicles')`（決定的）
+
 ## 8. 描画方針（性能予算）
 
 - 目標: 内蔵GPUのノートPCで 60fps（最低 30fps）。ドローコール < 150
@@ -477,6 +479,8 @@ V1 が追加: `travel` に `jeep?`。イベント `jeepUsed`・`rescued`・`resc
 - 中に入れる建物（07d、`render/tactical/enterables.ts`）: 区域ごとに、外形の箱 1 ＋外形の屋根 1（設計図なし、遠景）と、部品の形ごとの InstancedMesh（箱・切妻・寄棟・くさび・ガラス）の最大 7 ドローコール。建物ごとに距離で段階（遠景・外観・内部、`RENDER.enterables`）を決め、段階を上げるのは 1 フレームに 1 棟（近い順、設計図の生成と書き込み）、下げるのはその場（スロットを 0 にして返す）。07d-3: 外観と内部の三角形は描いている全区域で合わせて `triBudget` まで（今いる区域から、近い順。まだ設計図の無い建物は外形から見積もる）。予算を超える建物は遠景のまま（建物の多い町では外観の段が近くに縮む）。スロットは形ごとのプールから範囲で借り、足りなければ倍に作り直す。色は `RENDER.materials`。06 の構造物の描画（`structures.ts`）は中に入れる建物を描かない
 
 - **水面（R0、`render/tactical/water.ts`）**: 実在の区域の海・川・湖の水面を区域ごとに 1 メッシュ（1 ドローコール）。平らな海のタイルは長方形にまとめる
+
+- **町の車と信号（V2、`render/tactical/vehicles.ts`）**: 描いている全区域の車を 1 つの層に: 種類ごとに 1 つの InstancedMesh（`vehicleModel(kind)` = 箱と車輪をまとめた頂点色のモデル。属性 `aPaint` が 1 の頂点だけ個体の車体色 `instanceColor` を掛ける: `onBeforeCompile` で `color_vertex` を差し替え）＋箱 1 つの InstancedMesh（遠くの車の 2 箱・開いたドア・信号の柱・腕・頭・消えた灯）= 最大 7 ドローコール。`RENDER.vehicles` の近さ（170m・三角形 3.6 万まで近い順にモデル、560m・700 台まで箱、信号 520m）で、カメラが 6m 動くか区域の組が変わったときだけ並べ直す。デバッグ `debug.vehicles(show?)`（描いた数と三角形・表示の切り替え）
 
 ## 9. UI 方針
 

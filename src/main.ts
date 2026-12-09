@@ -18,7 +18,7 @@ import { createInput } from './input/index.ts';
 import { createRenderer } from './render/index.ts';
 import { setRenderGrid } from './render/tactical/neighbours.ts';
 import { loadRealIndex, pumpRealLoads, realLoadTimes } from './realData.ts';
-import { enterableStats, worldBuildMs, worldPending } from './render/tactical/index.ts';
+import { enterableStats, showVehicles, vehiclesDrawn, worldBuildMs, worldPending } from './render/tactical/index.ts';
 import { enterableStageOf, enterableUpgradeMaxMs } from './render/tactical/enterables.ts';
 import { indoorPath } from './sim/tactical/indoor.ts';
 import { TACTICAL } from './data/tactical.ts';
@@ -598,6 +598,8 @@ interface DebugApi {
   setClock(hour: number): void;
   /** Last frame's draw calls / triangles, cumulative main-thread ms and frame count, how long the last world build took, and neighbour parts still to build (07c). */
   renderInfo(): { calls: number; triangles: number; cpuMs: number; frames: number; buildMs: number; pending: number; inputMs: number };
+  /** V2: vehicles drawn as models / far boxes, signals, their triangles; `show` hides or shows them (perf comparisons). */
+  vehicles(show?: boolean): { near: number; far: number; signals: number; tris: number };
   /** Hold these controls from now on (one-shot fields apply once); null releases them. */
   setInput(input: Partial<InputFrame> | null): void;
   /** Open the firing range (flat map, targets at 100..600 m). `noSway` holds the rifle perfectly still. */
@@ -883,6 +885,10 @@ window.__game = {
     },
     give(res, amount) {
       if (state) state.colony.stock[res] += amount;
+    },
+    vehicles: (show?: boolean) => {
+      if (show !== undefined) showVehicles(show);
+      return vehiclesDrawn();
     },
     renderInfo: () => ({ calls: renderer.ctx.renderer.info.render.calls, triangles: renderer.ctx.renderer.info.render.triangles, cpuMs, frames, buildMs: worldBuildMs(), pending: worldPending(), inputMs }),
   },

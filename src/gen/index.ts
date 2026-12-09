@@ -26,6 +26,7 @@ import { smoothstep } from './noise.ts';
 import { detailOf } from './buildings/index.ts';
 import { stashHost, stashOfCell } from './stash.ts';
 import { memorialNear } from './real/landmarks.ts';
+import { placeVehicles } from './vehicles.ts';
 import { GROUND, type Brush, type GenParams, type LootSpot, type Solid, type StaticHash, type TacticalMap } from './types.ts';
 
 export * from './types.ts';
@@ -372,6 +373,8 @@ export function finishMap(b: Builder, terrain?: (x: number, z: number) => number
     hash: buildStaticHash(b.solids, trees.x, trees.z, tn, b.brush),
     apron,
     apronN,
+    ...(b.vehicles && b.vehicles.length > 0 ? { vehicles: b.vehicles } : {}),
+    ...(b.signals && b.signals.length > 0 ? { signals: b.signals, crossings: b.crossings ?? [] } : {}),
   };
 }
 
@@ -398,6 +401,7 @@ export function generateTacticalMap(params: GenParams): TacticalMap {
     }
   }
   addDoorSteps(b);
+  placeVehicles(b);
   return finishMap(b, terrain);
 }
 
@@ -428,6 +432,7 @@ function generateRealMap(params: GenParams, real: RealArea): TacticalMap {
     }
   }
   addDoorSteps(b, water);
+  placeVehicles(b, water);
   const map = finishMap(b, terrain);
   map.water = water;
   map.pois = pois;

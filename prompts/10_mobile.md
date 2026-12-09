@@ -154,3 +154,7 @@
 - 戦略地図の行き先の枠にボタンが 2 つ並ぶ（`travel-jeep`「ジープで行く（所要・燃料）」と `travel-go`「歩いて行く（所要）」）。その下に燃料・座席・注意の行（`jeep-info`・`jeep-nofuel`・`jeep-over`・`jeep-short`・`jeep-return`・`jeep-stays`・`jeep-away`・`rescued-note`）。幅 360px で収まることは確かめた（e2e `jeep.spec.ts`）。縦に長くなるので、タッチでは枠をスクロールできるようにしておく
 - 戦術層の仲間の枠に「保護」の行が最大 8 行足される（`hud-rescued`）。幅 480px 以下では保護した人は 3 行まで＋「ほか ◯ 人」（`hud-rescued-more`、`styles.css` の `.mate.rescued.extra / .more`）。それでも仲間 4 ＋ 保護 3 で縦に長く、ヒントの帯の左下に重なる。タッチの配置と一緒に置き直してよい
 - 方位の帯のジープの印（`hud-compass-jeep`）と、30m より遠いときの「ジープ：方角 距離」（`hud-jeep`）は表示だけ
+
+## V2 からの注意（町に置かれた車と信号、2026-12-09）
+- 車と信号は全区域で 1 つの層（`render/tactical/vehicles.ts`、最大 7 ドローコール）。三角形は近い車のモデルで最大 3.6 万（`RENDER.vehicles.nearTris`）。スマホで重いときは `RENDER.vehicles` の `near`（170m）・`nearTris`・`far`（560m）・`farMax`（700）を下げれば、近い順に箱へ落ちる
+- 車は弾・人・ゾンビを止める置物（拾えない）。タッチの操作で新しく押すものは無い

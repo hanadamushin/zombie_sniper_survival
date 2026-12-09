@@ -228,7 +228,7 @@ function realRoads(b: Builder, real: RealArea, water: Float32Array, sites: reado
       for (const piece of cutByBridges(cut, bridges)) {
         // Over water a road is carried on an embankment (R0: no bridge decks yet).
         causeway(b, piece, line.width, water);
-        addRoad(b, kind, line.width, piece, true);
+        addRoad(b, kind, line.width, piece, true).cls = line.kind;
       }
     }
   }

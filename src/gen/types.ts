@@ -8,6 +8,7 @@
 import type { CellFacts, Land } from '../core/types.ts';
 import type { BuildingPlacement } from './buildings/types.ts';
 import type { RealArea } from './real/format.ts';
+import type { VehicleKind } from '../data/vehicles.ts';
 
 export type BuildingKind = 'house' | 'barn' | 'shed' | 'shop' | 'apartment' | 'office' | 'warehouse' | 'tower';
 
@@ -70,6 +71,8 @@ export interface Road {
   kind: RoadKind;
   width: number;
   pts: [number, number][];
+  /** V2: the real line kind (gen/real/format.ts LINE) of a road from the real data; absent: a town street or a random area's road. */
+  cls?: number;
 }
 
 export type AreaKind = 'field' | 'paddy' | 'park' | 'parking' | 'plaza' | 'yard';
@@ -145,6 +148,54 @@ export interface Prop {
   alongX: boolean;
   /** 0..1, picks the colour. */
   tint: number;
+}
+
+/**
+ * V2: a car, truck or bus left standing (scenery, gen/vehicles.ts). Its collision is a few 'scenery'
+ * solids along its body (axis-aligned pieces of the turned box). Heading: the nose points to
+ * (cos yaw, sin yaw) in (x, z); pitch raises the nose, roll the left side (seen from the driver).
+ */
+export interface Vehicle {
+  kind: VehicleKind;
+  x: number;
+  z: number;
+  /** Ground height under the middle of the body (the wheels stand on it). */
+  y: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** Body colour (hex) and how dirty it is (0..1). */
+  paint: number;
+  grime: number;
+  /** A door left open: 0 none, 1 the driver's (right), 2 the passenger's (left). */
+  door: number;
+}
+
+/** V2: a traffic signal pole at a crossing (never lit). Its collision is the pole only. */
+export interface Signal {
+  /** Foot of the pole and the ground there. */
+  x: number;
+  z: number;
+  y: number;
+  /** Unit direction of the arm (over the road) and its length (m). */
+  ax: number;
+  az: number;
+  arm: number;
+  /** Unit direction the lamps face (towards the traffic coming to the crossing). */
+  fx: number;
+  fz: number;
+}
+
+/** V2: a zebra crossing painted on a road arm of a signalled crossing (render: the ground texture). */
+export interface Crossing {
+  /** Centre of the crossing roads, the arm's unit direction, the road's half width, the band [from, to] along the arm (m). */
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+  hw: number;
+  from: number;
+  to: number;
 }
 
 export interface LootSpot {
@@ -278,6 +329,10 @@ export interface TacticalMap {
   decks?: Uint8Array;
   /** R0: facilities of the real map (07d-3 chooses their buildings). */
   pois?: MapPoi[];
+  /** V2: cars, trucks and buses standing in the area, traffic signals and the zebra crossings at them (absent: none). */
+  vehicles?: Vehicle[];
+  signals?: Signal[];
+  crossings?: Crossing[];
 }
 
 /** Trunk radius of a tree of total height h (collision and render agree on this). */

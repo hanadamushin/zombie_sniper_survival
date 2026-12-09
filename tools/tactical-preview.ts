@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { Land } from '../src/core/types.ts';
 import { generateTacticalMap, GROUND, sampleHeight, type TacticalMap } from '../src/gen/index.ts';
 import { encodePng } from './lib/png.ts';
+import { VEHICLES } from '../src/data/vehicles.ts';
 
 type Rgb = [number, number, number];
 const GROUND_RGB: Record<number, Rgb> = {
@@ -98,6 +99,19 @@ export function renderTacticalMap(map: TacticalMap): Buffer {
   }
   for (const l of map.ladders) rect(l.x0 - 1, l.z0 - 1, l.x1 + 1, l.z1 + 1, [255, 0, 255]);
   for (const l of map.lootSpots) rect(l.pos[0] - 1.5, l.pos[1] - 1.5, l.pos[0] + 1.5, l.pos[1] + 1.5, [255, 230, 0]);
+  // V2: vehicles (turned bodies: orange, buses yellow, light trucks white) and signal poles (red, the arm black).
+  for (const v of map.vehicles ?? []) {
+    const { l, w } = VEHICLES.size[v.kind];
+    const c: Rgb = v.kind === 'bus' ? [250, 210, 40] : v.kind === 'keiTruck' ? [250, 250, 250] : v.kind === 'truck' ? [60, 120, 250] : [255, 120, 30];
+    const ux = Math.cos(v.yaw);
+    const uz = Math.sin(v.yaw);
+    for (let a = -l / 2; a <= l / 2; a += 0.4) for (let s = -w / 2; s <= w / 2; s += 0.4) put(v.x + ux * a - uz * s, v.z + uz * a + ux * s, c);
+    put(v.x + ux * l * 0.45, v.z + uz * l * 0.45, [0, 0, 0]);
+  }
+  for (const sg of map.signals ?? []) {
+    for (let a = 0; a <= sg.arm; a += 0.5) put(sg.x + sg.ax * a, sg.z + sg.az * a, [0, 0, 0]);
+    rect(sg.x - 1, sg.z - 1, sg.x + 1, sg.z + 1, [255, 0, 0]);
+  }
   for (const v of map.vantages) ring(v.pos[0], v.pos[2], v.kind === 'hill' ? 12 : 8, [255, 40, 40]);
   ring(map.spawn.edge[0], map.spawn.edge[1], 5, [0, 255, 255]);
   if (map.params.isHome) ring(map.spawn.home[0], map.spawn.home[1], 120, [0, 255, 255]);
@@ -124,6 +138,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       hi = Math.max(hi, v);
     }
     console.log(`${name}: ${ms.toFixed(0)} ms, relief ${(hi - lo).toFixed(0)} m, ${map.buildings.length} buildings, ${map.solids.length} solids, ${map.trees.n} trees, ${map.grass.n} grass, ` +
-      `${map.rocks.length} rocks, ${map.lootSpots.length} loot, vantages ${map.vantages.map((v) => `${v.kind}@${v.pos[1].toFixed(0)}`).join(' ')}, walkable ${((map.walk.reduce((s, v) => s + v, 0) / map.walk.length) * 100).toFixed(0)}%`);
+      `${map.rocks.length} rocks, ${map.lootSpots.length} loot, ${map.vehicles?.length ?? 0} vehicles, ${map.signals?.length ?? 0} signals, vantages ${map.vantages.map((v) => `${v.kind}@${v.pos[1].toFixed(0)}`).join(' ')}, walkable ${((map.walk.reduce((s, v) => s + v, 0) / map.walk.length) * 100).toFixed(0)}%`);
   }
 }

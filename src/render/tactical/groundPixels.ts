@@ -5,6 +5,7 @@
 
 import type { Land } from '../../core/types.ts';
 import { RENDER } from '../../data/render.ts';
+import { SIGNALS } from '../../data/vehicles.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { groundPixels } from './assets.ts';
 
@@ -33,5 +34,6 @@ export function buildGroundPixels(map: TacticalMap): Uint8Array {
     height: map.height,
     areas: map.areas,
     roads: map.roads,
+    ...(map.crossings ? { crossings: map.crossings, zebraStripe: SIGNALS.zebra.stripe } : {}),
   });
 }

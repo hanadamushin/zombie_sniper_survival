@@ -10,7 +10,7 @@ import { editFade } from './world.ts';
 import { ARCH } from '../data/architecture.ts';
 import { buildingDef, makePlacement, worldSize, type BuildingPlacement, type Rot } from './buildings/index.ts';
 import type { TypeTally } from './placement.ts';
-import { GROUND, type Area, type Brush, type Building, type BuildingKind, type GenParams, type Ladder, type Prop, type Road, type RoadKind, type Rock, type Solid, type Vantage } from './types.ts';
+import { GROUND, type Area, type Brush, type Building, type BuildingKind, type GenParams, type Ladder, type Prop, type Road, type RoadKind, type Rock, type Solid, type Vantage, type Vehicle, type Signal, type Crossing } from './types.ts';
 
 const T = TACTICAL;
 export const SIZE = T.size;
@@ -50,6 +50,10 @@ export interface Builder {
   decks?: Uint8Array;
   /** L9: tiles along a bridge's deck that are walked whatever the ground's slope under them (the deck is level). */
   deckWalk?: Uint8Array;
+  /** V2: vehicles, traffic signals and zebra crossings (gen/vehicles.ts). */
+  vehicles?: Vehicle[];
+  signals?: Signal[];
+  crossings?: Crossing[];
 }
 
 export function createBuilder(params: GenParams): Builder {

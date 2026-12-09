@@ -470,6 +470,17 @@ export interface GroundRoad {
   pts: [number, number][];
 }
 
+/** V2: 信号のある交差点の横断歩道（道の腕 1 本ぶん）。中心 (x, z)、腕の向き (ux, uz)、道の半幅、腕に沿った [from, to]（m）。 */
+export interface GroundCrossing {
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+  hw: number;
+  from: number;
+  to: number;
+}
+
 export interface GroundInput {
   /** 画素数（1 辺）。1 画素 = 1m。既定の使い方は 1024。 */
   size: number;
@@ -486,6 +497,10 @@ export interface GroundInput {
   height: Float32Array;
   areas: GroundArea[];
   roads: GroundRoad[];
+  /** V2: 横断歩道（無ければ描かない）。 */
+  crossings?: GroundCrossing[];
+  /** V2: 横断歩道の白線の幅（m、間隔も同じ）。 */
+  zebraStripe?: number;
   /** areas / roads の座標が世界座標なら true（既定 false = このマップ内の m、0〜size）。 */
   worldCoords?: boolean;
 }
@@ -822,6 +837,7 @@ export function groundPixels(inp: GroundInput): Uint8Array {
   for (let z = 0; z < size; z++) shadeRow(c, z);
   areaPass(c);
   roadPass(c);
+  crossingPass(c);
   return buf;
 }
 
@@ -1308,6 +1324,39 @@ function segRow(c: GroundCtx, j: SegJob, z: number): void {
       mixBuf(Q, P, surf);
     }
     writePx(out, i, Q);
+  }
+}
+
+/** V2: 横断歩道。道の向きに平行な白い帯を、道幅いっぱいに横へ並べる（かすれた塗装）。 */
+function crossingPass(c: GroundCtx): void {
+  const { inp, size, ox, oz, out } = c;
+  const offX = inp.worldCoords ? ox : 0, offZ = inp.worldCoords ? oz : 0;
+  const bar = inp.zebraStripe ?? 0.75;
+  const period = bar * 2;
+  for (const k of inp.crossings ?? []) {
+    const px = k.x - offX, pz = k.z - offZ;
+    const nx = -k.uz, nz = k.ux;
+    const w = k.hw - 0.5;
+    const pts = [[k.from, -w], [k.from, w], [k.to, -w], [k.to, w]].map(([a, l]) => [px + k.ux * a! + nx * l!, pz + k.uz * a! + nz * l!]);
+    const x0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0]!)))), x1 = Math.min(size - 1, Math.ceil(Math.max(...pts.map((p) => p[0]!))));
+    const z0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1]!)))), z1 = Math.min(size - 1, Math.ceil(Math.max(...pts.map((p) => p[1]!))));
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - px, dz = z + 0.5 - pz;
+        const a = dx * k.ux + dz * k.uz;
+        const l = dx * nx + dz * nz;
+        const ends = clamp01(Math.min(a - k.from, k.to - a) + 0.5) * clamp01(w - Math.abs(l) + 0.5);
+        if (ends <= 0) continue;
+        const m = l + w - bar / 2;
+        const d = m - Math.round(m / period) * period;
+        const cov = lineCov(d, bar / 2) * ends;
+        if (cov <= 0) continue;
+        const i = z * size + x;
+        readPx(out, i, Q);
+        mixTo(Q, G.lineWhite, cov * (0.55 + 0.3 * hash2(x + ox, z + oz, 977)));
+        writePx(out, i, Q);
+      }
+    }
   }
 }
 

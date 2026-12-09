@@ -22,6 +22,7 @@ import { around, cellOffset, groundPixelsOf, neighbourMap } from './neighbours.t
 import { buildTerrain, type Built, type TerrainPart } from './terrain.ts';
 import { buildVegetation, type Vegetation } from './vegetation.ts';
 import { buildWater } from './water.ts';
+import { createVehicleLayer, type VehicleLayer, type VehicleStats } from './vehicles.ts';
 import * as THREE from 'three';
 
 let lastBuildMs = 0;
@@ -47,11 +48,20 @@ let stageCount = { far: 0, mid: 0, near: 0, pending: 0 };
 export const enterableStats = (): { far: number; mid: number; near: number; pending: number } => ({ ...stageCount });
 /** Neighbour maps still being built or awaited (perf checks wait for 0: steady frames only). */
 export const worldPending = (): number => pendingWork;
+let vehicleStats: VehicleStats = { near: 0, far: 0, signals: 0, tris: 0 };
+/** V2: vehicles drawn as models / as far boxes, signals, and their triangles (perf checks). */
+export const vehiclesDrawn = (): VehicleStats => ({ ...vehicleStats });
+let vehiclesShown = true;
+/** V2: show / hide the vehicles and signals (perf checks: the same view without them). */
+export const showVehicles = (on: boolean): void => {
+  vehiclesShown = on;
+};
 
 export function createTacticalRenderer(): SubRenderer {
   let ctx: RenderContext;
   const entries = new Map<TacticalMap, Entry>();
   const local = new THREE.Vector3();
+  let vehicles: VehicleLayer | null = null;
 
   const start = (map: TacticalMap): Entry => {
     const group = new THREE.Group();
@@ -81,12 +91,15 @@ export function createTacticalRenderer(): SubRenderer {
   };
   const clear = (): void => {
     for (const e of [...entries.values()]) drop(e);
+    vehicles?.update([], 0, 0);
   };
 
   return {
     id: 'tactical-world',
     init(c) {
       ctx = c;
+      vehicles = createVehicleLayer();
+      ctx.scene.add(vehicles.object);
     },
     reset() {
       clear();
@@ -161,7 +174,19 @@ export function createTacticalRenderer(): SubRenderer {
         }
       }
       stageCount = sc;
+      // V2: the vehicles and signals of every map whose ground is drawn, in one set of meshes.
+      const drawn: { map: TacticalMap; off: [number, number] }[] = [];
+      for (const [map, off] of wanted) if (entries.get(map)?.terrain) drawn.push({ map, off });
+      vehicles?.update(drawn, cam.x, cam.z);
+      if (vehicles) {
+        vehicles.object.visible = vehiclesShown;
+        vehicleStats = vehicles.stats();
+      }
     },
-    dispose: clear,
+    dispose() {
+      clear();
+      vehicles?.dispose();
+      vehicles = null;
+    },
   };
 }

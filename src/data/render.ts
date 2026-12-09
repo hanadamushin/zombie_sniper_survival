@@ -512,6 +512,36 @@ export const RENDER = {
     can: 0x3f4a2a,
     wheelR: 0.38,
   },
+  /**
+   * V2: the cars, trucks and buses standing in the areas and the traffic signals (render/tactical/vehicles.ts).
+   * Within `near` m of the camera, nearest first and `nearTris` triangles at most, a vehicle is its
+   * model (one InstancedMesh per kind); further out to `far` (and past the triangle budget) two boxes
+   * of its colours, at most `farMax`. Signals within `signalRange`. Repacked when the camera has moved
+   * `repack` m or the maps drawn change.
+   */
+  vehicles: {
+    near: 170,
+    far: 560,
+    nearTris: 36_000,
+    farMax: 700,
+    signalRange: 520,
+    repack: 6,
+    /** Dirt the paint goes towards (`grime` of the vehicle), and how much darker it gets. */
+    dirt: 0x6b604e,
+    dirtDarken: 0.28,
+    glass: 0x262d33,
+    glassFar: 0x3a4248,
+    tyre: 0x141414,
+    hub: 0x5a5c5e,
+    dark: 0x26272a,
+    grille: 0x34363a,
+    lamp: 0xd8d6c8,
+    rear: 0x6e1a16,
+    seat: 0x2a2826,
+    van: 0xc4c8cc,
+    busStripe: 0x2f5f78,
+    signal: { pole: 0x8c8e8a, head: 0x3a3d3a, lamps: [0x1d3b2b, 0x4a3d10, 0x3d1414] },
+  },
   /** MP2: pins on the ground (render/tactical/pins.ts): a column of light, the label above it. */
   pins: {
     colors: { here: 0x7fd4ff, enemy: 0xff5a4a, rally: 0x8fd48a, supply: 0xffd54a },
