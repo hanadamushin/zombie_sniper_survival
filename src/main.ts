@@ -32,7 +32,7 @@ import { addZombie, clearZombiesNear } from './sim/tactical/zombies.ts';
 import { landmarkYardOf } from './sim/tactical/yard.ts';
 import type { InputFrame, JobId, ResourceId, ZombieKind } from './core/types.ts';
 import { arrivalPos, generateSurvivor } from './sim/colony/survivors.ts';
-import { raycastWorld, segmentHitsStatic, supportAt } from './sim/tactical/collision.ts';
+import { heightAt, raycastWorld, segmentHitsStatic, sightBlocked, supportAt } from './sim/tactical/collision.ts';
 import { aimDir } from './sim/tactical/weapon.ts';
 import { pinCellOnMap } from './ui/world/WorldMap.tsx';
 import type { PinKind } from './net/protocol.ts';
@@ -664,6 +664,8 @@ interface DebugApi {
   hurtBoss(share: number): boolean;
   /** B1 e2e: the world-space middle of a body's hit part (where to aim), or null. */
   bossPart(body: number, part: string): [number, number, number] | null;
+  /** B1 e2e: stand `dist` m from the first standing body, on open ground inside its territory with a clear line of sight, looking at it. False if no such spot. */
+  bossView(dist: number): boolean;
   /** B1 e2e: n days pass at once (the time skip of a death: minute / hour / day hooks, no tactical steps) on the next tick. */
   passDays(n: number): void;
   /** B1 e2e: a prefecture's land cells (nearest its capital first) with their zombies and intel, how its clearing goes, and the cell its map label sits on. */
@@ -797,6 +799,33 @@ window.__game = {
     bossPart(body, part) {
       const b = state?.tactical?.bosses?.find((x) => x.body === body);
       return b ? partWorld(b, part) : null;
+    },
+    bossView(dist) {
+      const t = state?.tactical;
+      const map = state ? mapOf(state) : null;
+      if (!state || !t?.bosses?.length || !map) return false;
+      const def = BOSSES[t.bosses[0]!.boss]!;
+      const den = denOf(map, def);
+      const b = t.bosses.find((x) => x.state !== 'down') ?? t.bosses[0]!;
+      const aimY = b.pos[1] + def.bodies[b.body]!.height * 0.55;
+      const n = Math.floor(map.size / TACTICAL.tile);
+      for (const r of [dist, dist * 0.8, dist * 1.25, dist * 0.6]) {
+        for (let k = 0; k < 48; k++) {
+          const a = (k / 48) * Math.PI * 2;
+          const x = b.pos[0] + Math.sin(a) * r;
+          const z = b.pos[2] + Math.cos(a) * r;
+          if (Math.hypot(x - den[0], z - den[1]) > def.radius - 12 || x < 8 || z < 8 || x > map.size - 8 || z > map.size - 8) continue;
+          const tx = Math.floor(x / TACTICAL.tile);
+          const tz = Math.floor(z / TACTICAL.tile);
+          if (!map.walk[tz * n + tx]) continue;
+          const y = heightAt(map, x, z) + 1.6;
+          if (sightBlocked(map, [x, y, z], [b.pos[0], aimY, b.pos[2]])) continue;
+          window.__game!.debug.clearZombies(x, z, 25);
+          window.__game!.debug.teleport(x, z, Math.atan2(-(b.pos[0] - x), -(b.pos[2] - z)), Math.atan2(aimY - y, r));
+          return true;
+        }
+      }
+      return false;
     },
     passDays(n) {
       if (state) state.flags.skipMinutes = Math.round(n * 1440);

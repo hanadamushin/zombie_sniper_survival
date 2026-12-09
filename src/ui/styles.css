@@ -538,9 +538,10 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .prompt-stack > .hint-line { position: static; transform: none; width: 100%; pointer-events: auto; }
 .prompt-stack > .guide { position: static; transform: none; max-width: 100%; }
 /* B1: a prefecture boss — its name and health across the bottom middle (two bars side by side for a
-   pair), under the prompts and clear of the party list on the left and the weapon box on the right. */
+   pair), under the prompts, clear of the party list on the left and above the weapon box on the right
+   (up to four rows with the wind and the resupply line: about 92 px). */
 .boss-bars {
-  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 116px; transform: translateX(-50%);
   display: flex; gap: 14px; align-items: flex-end;
   width: min(600px, calc(100% - 500px)); min-width: 300px; pointer-events: none;
 }
@@ -556,7 +557,7 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .boss-bar[data-state='enraged'] .boss-gauge > span { background: linear-gradient(180deg, #ff5a3a, #a01208); }
 .boss-bar[data-state='down'] .boss-name { color: var(--paper-dim); text-decoration: line-through; }
 .boss-beaten {
-  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
   font-size: clamp(20px, 4vw, 30px); font-weight: 800; letter-spacing: 0.3em; color: #e8d6a0; text-shadow: var(--shadow-text);
   animation: fade-in 0.8s ease-out;
 }
@@ -565,7 +566,7 @@ input[type='checkbox'] { accent-color: var(--khaki); }
   font-size: var(--fs-m); font-weight: 800; letter-spacing: 0.2em; color: #ffd24a; text-shadow: var(--shadow-text);
   pointer-events: none;
 }
-.mode-layer.tactical.boss-fight .prompt-stack { bottom: 124px; }
+.mode-layer.tactical.boss-fight .prompt-stack { bottom: 162px; }
 /* B1: the distance to a boss's territory, in the same box as the supply guidance (P1). */
 .boss-hint .arrow { color: #ff7a5a; }
 .boss-hint b { color: #ff9a7a; }
@@ -1050,10 +1051,10 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .toasts { top: calc(var(--hud-h) + 70px); }
   .prompt { bottom: 168px; font-size: var(--fs-s); }
   .prompt-stack { bottom: 144px; } /* above the weapon box, which spans the width here */
-  .boss-bars { bottom: 150px; width: calc(100% - 24px); min-width: 0; gap: 8px; }
+  .boss-bars { bottom: 152px; width: calc(100% - 24px); min-width: 0; gap: 8px; }
   .boss-name { font-size: var(--fs-s); letter-spacing: 0.08em; }
   .boss-gauge { height: 7px; }
-  .mode-layer.tactical.boss-fight .prompt-stack { bottom: 196px; }
+  .mode-layer.tactical.boss-fight .prompt-stack { bottom: 192px; }
   .mode-layer.tactical.boss-fight .party-list { max-height: 70px; overflow: hidden; }
   .map-info dl { grid-template-columns: auto 1fr; }
 }

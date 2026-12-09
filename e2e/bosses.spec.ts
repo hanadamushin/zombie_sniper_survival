@@ -88,24 +88,9 @@ export async function walkInto(page: Page, share = 0.6): Promise<void> {
   await sync(page);
 }
 
-/** Stand `dist` m from the first standing body, looking at it (its minions near the player cleared). */
+/** Stand about `dist` m from the first standing body, in the open with a clear view of it (inside its territory). */
 async function lookAtBoss(page: Page, dist = 70): Promise<void> {
-  await page.evaluate((r) => {
-    const g = window.__game!;
-    const b = g.debug.bossInfo()!;
-    const body = b.bodies.find((x) => x.state !== 'down') ?? b.bodies[0]!;
-    const [bx, , bz] = body.pos;
-    // From the den's side towards the body, so the player stays inside the territory.
-    const dx = b.den[0] - bx;
-    const dz = b.den[1] - bz;
-    const d = Math.hypot(dx, dz);
-    const ux = d > 1 ? dx / d : 0;
-    const uz = d > 1 ? dz / d : 1;
-    const x = bx + ux * r;
-    const z = bz + uz * r;
-    g.debug.clearZombies(x, z, 25);
-    g.debug.teleport(x, z, Math.atan2(-(bx - x), -(bz - z)), -0.04);
-  }, dist);
+  expect(await page.evaluate((r) => window.__game!.debug.bossView(r), dist), 'a spot with a view of the boss').toBe(true);
   await steps(page, 2);
 }
 
@@ -149,17 +134,17 @@ function withinBudget(p: Sample): void {
 type Box = { x: number; y: number; width: number; height: number };
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-/** The bars lie inside the screen, clear of the party list and the column of prompts. */
+/** The bars lie inside the screen, clear of the party list, the column of prompts, the weapon box and the stance box. */
 async function barsClear(page: Page, width: number): Promise<void> {
   const bars = await page.getByTestId('hud-boss').boundingBox();
   expect(bars).not.toBeNull();
   expect(bars!.x).toBeGreaterThanOrEqual(0);
   expect(bars!.x + bars!.width).toBeLessThanOrEqual(width + 0.5);
-  for (const id of ['hud-party', 'prompt-stack']) {
-    const el = page.getByTestId(id);
+  for (const id of ['[data-testid=hud-party]', '[data-testid=prompt-stack]', '[data-testid=hud-weapon]', '.hud-box.vitals']) {
+    const el = page.locator(id).first();
     if ((await el.count()) === 0 || !(await el.isVisible())) continue;
     // The prompt column is as wide as the screen; what counts is its contents.
-    const boxes = id === 'prompt-stack'
+    const boxes = id === '[data-testid=prompt-stack]'
       ? await el.locator(':scope > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })))
       : [(await el.boundingBox())!];
     for (const b of boxes) expect(overlaps(bars!, b), `the boss bars overlap ${id}`).toBe(false);
@@ -214,6 +199,7 @@ test('kumamoto: the guide, the fight, the revival base, ten days of clearing and
   await steps(page, 2);
   await sync(page);
   await expect(page.getByTestId('hud-boss-beaten')).toBeVisible();
+  await barsClear(page, page.viewportSize()!.width);
   await page.screenshot({ path: 'test-results/b1-kuma-down.png' });
   const base = await page.evaluate(() => {
     const s = window.__game!.state!;
@@ -271,7 +257,9 @@ test('kumamoto: the guide, the fight, the revival base, ten days of clearing and
   const canvas = page.getByTestId('map-canvas');
   await expect(canvas).toHaveAttribute('data-scale', /\d/);
   await sync(page);
-  // Cells of the prefecture away from its markers and label: how many are painted yellow-green.
+  await page.screenshot({ path: 'test-results/b1-kuma-map.png' });
+  // Cells of the prefecture: how many are painted yellow-green (any pixel of the cell's own box: the
+  // place names, the thick border of the conquest and the markers lie over parts of them).
   const painted = await page.evaluate((cells) => {
     const s = window.__game!.state!;
     const el = document.querySelector<HTMLCanvasElement>('[data-testid=map-canvas]')!;
@@ -281,19 +269,25 @@ test('kumamoto: the guide, the fight, the revival base, ten days of clearing and
     const w = s.world.gridW;
     let green = 0;
     let seen = 0;
-    for (const id of cells.slice(2)) {
-      const x = Math.round((Number(el.dataset.ox) + ((id % w) + 0.5) * scale) * k);
-      const y = Math.round((Number(el.dataset.oy) + (Math.floor(id / w) + 0.5) * scale) * k);
-      if (x < 0 || y < 0 || x >= el.width || y >= el.height) continue;
-      const [r, gg, b] = ctx.getImageData(x, y, 1, 1).data;
+    for (const id of cells) {
+      const x0 = Math.ceil((Number(el.dataset.ox) + (id % w) * scale) * k);
+      const y0 = Math.ceil((Number(el.dataset.oy) + Math.floor(id / w) * scale) * k);
+      const n = Math.max(1, Math.floor(scale * k) - 1);
+      if (x0 < 0 || y0 < 0 || x0 + n > el.width || y0 + n > el.height) continue;
+      const px = ctx.getImageData(x0, y0, n, n).data;
       seen++;
-      if (Math.abs(r! - 0xa6) < 24 && Math.abs(gg! - 0xd8) < 24 && Math.abs(b! - 0x4a) < 30) green++;
+      for (let i = 0; i < px.length; i += 4) {
+        if (Math.abs(px[i]! - 0xa6) < 12 && Math.abs(px[i + 1]! - 0xd8) < 12 && Math.abs(px[i + 2]! - 0x4a) < 12) {
+          green++;
+          break;
+        }
+      }
     }
-    return { green, seen };
+    return { green, seen, scale };
   }, first.cells);
-  console.log(`[b1] strategic map: ${painted.green} of ${painted.seen} Kumamoto cells painted yellow-green`);
+  console.log(`[b1] strategic map (${painted.scale} px a cell): ${painted.green} of ${painted.seen} Kumamoto cells painted yellow-green`);
   expect(painted.seen).toBeGreaterThan(5);
-  expect(painted.green / painted.seen).toBeGreaterThan(0.6);
+  expect(painted.green / painted.seen).toBeGreaterThan(0.9);
   // The cell's own box: the conquered prefecture.
   const at = await page.evaluate((id) => {
     const s = window.__game!.state!;
@@ -305,7 +299,7 @@ test('kumamoto: the guide, the fight, the revival base, ten days of clearing and
   await canvas.click({ position: at });
   await expect(page.getByTestId('info-boss')).toHaveAttribute('data-conquered', '1');
   await expect(page.getByTestId('info-boss')).toContainText('制覇');
-  await page.screenshot({ path: 'test-results/b1-kuma-map.png' });
+  await page.screenshot({ path: 'test-results/b1-kuma-map-info.png' });
 
   expect(errors).toEqual([]);
 });
@@ -337,6 +331,8 @@ for (const id of OTHERS) {
     await steps(page, 2);
     await sync(page);
     await expect(page.getByTestId('hud-boss-beaten')).toBeVisible();
+    await barsClear(page, page.viewportSize()!.width);
+    await page.screenshot({ path: `test-results/b1-${id}-down.png` });
     const after = await page.evaluate(() => {
       const s = window.__game!.state!;
       return { bases: (s.bosses?.bases ?? []).map((b) => b.cell), beaten: Object.keys(s.bosses?.beaten ?? {}).map(Number) };
