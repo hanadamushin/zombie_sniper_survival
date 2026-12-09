@@ -48,7 +48,7 @@ let stageCount = { far: 0, mid: 0, near: 0, pending: 0 };
 export const enterableStats = (): { far: number; mid: number; near: number; pending: number } => ({ ...stageCount });
 /** Neighbour maps still being built or awaited (perf checks wait for 0: steady frames only). */
 export const worldPending = (): number => pendingWork;
-let vehicleStats: VehicleStats = { near: 0, far: 0, signals: 0, tris: 0 };
+let vehicleStats: VehicleStats = { near: 0, far: 0, signals: 0, tris: 0, meshes: 0 };
 /** V2: vehicles drawn as models / as far boxes, signals, and their triangles (perf checks). */
 export const vehiclesDrawn = (): VehicleStats => ({ ...vehicleStats });
 let vehiclesShown = true;

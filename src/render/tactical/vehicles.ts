@@ -210,6 +210,8 @@ export interface VehicleStats {
   far: number;
   signals: number;
   tris: number;
+  /** Instanced meshes with something in them (draw calls when in view; at most a kind each and the boxes). */
+  meshes: number;
 }
 
 export interface VehicleLayer {
@@ -259,7 +261,7 @@ export function createVehicleLayer(): VehicleLayer {
   const dirt = new THREE.Color(R.dirt);
   let key = '';
   let at: [number, number] = [Infinity, Infinity];
-  let st: VehicleStats = { near: 0, far: 0, signals: 0, tris: 0 };
+  let st: VehicleStats = { near: 0, far: 0, signals: 0, tris: 0, meshes: 0 };
 
   const paintOf = (veh: Vehicle): THREE.Color => colour.setHex(veh.paint).lerp(dirt, veh.grime * 0.45).multiplyScalar(1 - veh.grime * R.dirtDarken);
   let nb = 0;
@@ -372,7 +374,7 @@ export function createVehicleLayer(): VehicleLayer {
     boxes.visible = nb > 0;
     boxes.instanceMatrix.needsUpdate = true;
     if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true;
-    st = { near, far, signals, tris: tris + nb * 12 };
+    st = { near, far, signals, tris: tris + nb * 12, meshes: group.children.filter((o) => o.visible).length };
   };
 
   return {

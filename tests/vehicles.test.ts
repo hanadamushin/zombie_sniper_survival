@@ -56,12 +56,12 @@ function bodyDist(v: Vehicle, x: number, z: number): number {
   return Math.hypot(Math.max(Math.abs(a) - l / 2, 0), Math.max(Math.abs(s) - w / 2, 0));
 }
 
-/** Width of carriageway the body leaves open, on every road (not farm tracks) whose carriageway it reaches into. */
+/** Width of carriageway the body leaves open, on every road (not a random area's farm tracks) whose carriageway it reaches into. */
 function openWidths(map: TacticalMap, v: Vehicle): number[] {
   const pts = bodyPts(v);
   const out: number[] = [];
   for (const r of map.roads) {
-    if (r.kind === 'track') continue;
+    if (r.kind === 'track' && r.cls === undefined) continue;
     const hw = r.width / 2;
     for (let k = 0; k + 1 < r.pts.length; k++) {
       const [ax, az] = r.pts[k]!;
@@ -104,6 +104,8 @@ function problems(map: TacticalMap): string[] {
     if (v.x < l || v.z < l || v.x > SIZE - l || v.z > SIZE - l) bad.push(`${at(v)} at the edge`);
     if (onWater(map, v)) bad.push(`${at(v)} on the water`);
     for (const open of openWidths(map, v)) if (open < VEHICLES.roadLeft - 0.05) bad.push(`${at(v)} leaves ${open.toFixed(2)} m of a road open`);
+    const rails = map.roads.filter((r) => r.cls !== undefined && r.cls >= 10 && r.cls < 20);
+    if (openWidths({ ...map, roads: rails }, v).length) bad.push(`${at(v)} on a railway`);
     for (const d of doors) if (bodyDist(v, d.x, d.z) < 1.5) bad.push(`${at(v)} in front of the door of ${d.def}`);
     for (const s of envelopes) {
       for (const [x, z] of bodyPts(v)) {

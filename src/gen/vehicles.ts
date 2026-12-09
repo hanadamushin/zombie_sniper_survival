@@ -248,9 +248,10 @@ function fits(c: Ctx, cx: number, cz: number, yaw: number, l: number, w: number,
           if (openWidth(g, pts) < V.roadLeft) return null;
           continue;
         }
-        if (b.roads[g.road]!.kind === 'track' && o.own === undefined && o.intrude === undefined) continue; // a farm track through a yard
+        // A random area's farm track through a yard (a real area's tracks are its railways: kept clear).
+        if (b.roads[g.road]!.kind === 'track' && b.roads[g.road]!.cls === undefined && o.own === undefined && o.intrude === undefined) continue;
         // Reaching into a road's edge is allowed only where roadLeft of it stays open.
-        const intrude = o.intrude !== undefined && g.hw * 2 - o.intrude >= V.roadLeft ? o.intrude : 0;
+        const intrude = o.intrude !== undefined && b.roads[g.road]!.kind !== 'track' && g.hw * 2 - o.intrude >= V.roadLeft ? o.intrude : 0;
         const keep = g.hw - intrude + 0.2;
         if (keep <= 0) continue;
         for (const [x, z] of pts) if (segDist(x, z, g.ax, g.az, g.bx, g.bz) < keep) return null;

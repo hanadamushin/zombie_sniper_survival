@@ -599,7 +599,7 @@ interface DebugApi {
   /** Last frame's draw calls / triangles, cumulative main-thread ms and frame count, how long the last world build took, and neighbour parts still to build (07c). */
   renderInfo(): { calls: number; triangles: number; cpuMs: number; frames: number; buildMs: number; pending: number; inputMs: number };
   /** V2: vehicles drawn as models / far boxes, signals, their triangles; `show` hides or shows them (perf comparisons). */
-  vehicles(show?: boolean): { near: number; far: number; signals: number; tris: number };
+  vehicles(show?: boolean): { near: number; far: number; signals: number; tris: number; meshes: number };
   /** Hold these controls from now on (one-shot fields apply once); null releases them. */
   setInput(input: Partial<InputFrame> | null): void;
   /** Open the firing range (flat map, targets at 100..600 m). `noSway` holds the rifle perfectly still. */
