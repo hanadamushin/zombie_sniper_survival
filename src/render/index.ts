@@ -27,6 +27,7 @@ import { createZombieRenderer } from './tactical/zombies.ts';
 import { createViewmodelRenderer } from './tactical/viewmodel.ts';
 import { createPickupRenderer } from './tactical/pickups.ts';
 import { createJeepRenderer } from './tactical/jeep.ts';
+import { createBossRenderer } from './tactical/bosses/index.ts';
 
 export interface RenderContext {
   readonly renderer: THREE.WebGLRenderer;
@@ -198,6 +199,7 @@ export function createRenderer(canvas: HTMLCanvasElement, events: EventBus): Ren
   api.register(createStructureRenderer()); // 06: walls, moats, towers, buildings, blueprints
   api.register(createZombieRenderer());
   api.register(createSurvivorRenderer());
+  api.register(createBossRenderer()); // B1: the prefecture boss of this cell, its fireballs, a revival base's camp
   api.register(createSignalRenderer()); // 07b: smoke / light over hideouts
   api.register(createBeaconRenderer()); // 07c: where to get ammunition
   api.register(createStashRenderer()); // O1: clue boards, Hashima's boats, the stash's heap

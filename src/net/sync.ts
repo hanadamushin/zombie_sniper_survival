@@ -20,7 +20,8 @@ export interface StatePayload {
 /** The host's state as a key (complete) or meta (no cell arrays unless asked, no player) payload. */
 export function statePayload(state: GameState, kind: 'key' | 'meta', cells: boolean): StatePayload {
   const t = state.tactical;
-  const tactical = t ? { ...t, zombies: [], corpses: [], bullets: [] } : null;
+  // B1: the boss goes in its own messages (BIN.boss), which a late slow state must not overwrite.
+  const tactical = t ? { ...t, zombies: [], corpses: [], bullets: [], bosses: undefined, bossShots: undefined } : null;
   const withCells = kind === 'key' || cells;
   const world = withCells ? state.world : { ...state.world, cells: undefined as unknown as GameState['world']['cells'] };
   const out: Partial<GameState> = { ...state, tactical, world };

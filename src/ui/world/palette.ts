@@ -5,6 +5,8 @@ import { quantizeZ } from '../../sim/world/scenario.ts';
 
 export const SEA = '#0b121c';
 export const UNKNOWN = '#2b3038';
+/** B1: a cell known to hold no zombies at all (a conquered prefecture's swept cells): yellow-green. */
+export const Z_CLEAR = '#a6d84a';
 
 type Stop = [number, number, number, number]; // position 0..1, r, g, b
 
@@ -42,9 +44,10 @@ export function popColor(pop: number): string {
 export function lootColor(loot: number): string {
   return LOOT_LUT[Math.round(Math.min(1, Math.max(0, loot)) * (LOOT_LUT.length - 1))]!;
 }
-/** CSS gradient for legends. */
+/** CSS gradient for legends (B1: the zombie view starts with the yellow-green of none at all). */
 export function legendGradient(kind: 'z' | 'pop' | 'loot'): string {
   const lut = kind === 'z' ? Z_LUT : kind === 'pop' ? POP_LUT : LOOT_LUT;
   const picks = [0, 0.25, 0.5, 0.75, 1].map((t) => lut[Math.round(t * (lut.length - 1))]!);
+  if (kind === 'z') return `linear-gradient(90deg, ${Z_CLEAR} 0 10%, ${Z_NONE} 10% 18%, ${picks.slice(1).map((c, i) => `${c} ${18 + (i + 1) * 20.5}%`).join(', ')})`;
   return `linear-gradient(90deg, ${picks.join(', ')})`;
 }

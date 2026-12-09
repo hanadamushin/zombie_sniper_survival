@@ -11,7 +11,7 @@ import { BALANCE } from '../../data/balance.ts';
 import { COLONY } from '../../data/colony.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import type { SimContext } from '../system.ts';
-import { areaOf } from '../tactical/area.ts';
+import { areaOf, arrivalSpot } from '../tactical/area.ts';
 import { DEATH_HOLD } from '../tactical/combat.ts';
 import { asPlayer, party, pidOf } from '../tactical/party.ts';
 import { placePlayer } from '../tactical/player.ts';
@@ -75,8 +75,8 @@ function revive(state: GameState, ctx: SimContext, p: PlayerState, wipe: boolean
     state.tactical = null; // the home area is made and the host placed at its centre
   } else if (area) {
     const map = area.map;
-    if (map.params.isHome) placePlayer(p, map, map.spawn.home[0], map.spawn.home[1], 0);
-    else placePlayer(p, map, map.spawn.edge[0], map.spawn.edge[1], map.spawn.edgeYaw);
+    const at = arrivalSpot(state, map, p.cell);
+    placePlayer(p, map, at.x, at.z, at.yaw);
     clearZombiesNear(state, area, p.pos[0], p.pos[2], wipe ? P.reviveClear : TACTICAL.player.radius + 8);
   }
   p.warp = (p.warp ?? 0) + 1;

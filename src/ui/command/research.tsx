@@ -6,7 +6,7 @@ import { useState } from 'preact/hooks';
 import { TECH_CATEGORIES, type GameState, type StaticGrid, type TechCategory } from '../../core/types.ts';
 import { locksOf, RESEARCH, TECH_LIST, TECHS, type TechDef } from '../../data/techs.ts';
 import { categoryShare, daysLeft, eraCount, nodesForEra, researchPerDay, startError, techProgress, techStatus } from '../../sim/research/index.ts';
-import { victoryProgress } from '../../sim/research/victory.ts';
+import { PREFECTURES, victoryProgress } from '../../sim/research/victory.ts';
 import { isFit } from '../../sim/colony/survivors.ts';
 import { t } from '../i18n/ja.ts';
 import type { UiActions } from '../store.ts';
@@ -223,9 +223,7 @@ function Victory({ state, grid }: { state: GameState; grid: StaticGrid | null })
       ) : (
         <ul>
           {item(p.met.era, t('research.victory.era'), 'era')}
-          {item(p.met.population, t('research.victory.population', { n: p.population, need: V.population }), 'population')}
-          {item(p.met.outposts, t('research.victory.outposts', { n: p.outposts, need: V.outposts }), 'outposts')}
-          {item(p.met.regions, t('research.victory.regions', { n: p.regions, need: V.regions }), 'regions')}
+          {item(p.met.conquered, t('research.victory.conquered', { n: p.conquered, need: V.prefectures, all: PREFECTURES }), 'conquered')}
           {item(p.met.goal, t('research.victory.goal', { name: p.goal ? `: ${name(p.goal)}` : '' }), 'goal')}
           {item(p.met.capitol, t('research.victory.capitol'), 'capitol')}
         </ul>

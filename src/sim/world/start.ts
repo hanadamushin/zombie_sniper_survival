@@ -1,5 +1,6 @@
 // Start location candidates (docs/02_systems_spec.md §2.4) and placing the player on the map.
 
+import { bossLairCells } from './outposts.ts';
 import { JEEP } from '../../data/jeep.ts';
 import { foundBase } from '../build/blueprints.ts';
 import type { RngState } from '../../core/rng.ts';
@@ -65,6 +66,8 @@ export function landmassSizes(grid: StaticGrid): Int32Array {
 export function evaluateStart(cells: InfectionCells, grid: StaticGrid, cell: CellId): StartCandidate | null {
   const info = grid.cells[cell];
   if (!info || !(R.lands as readonly Land[]).includes(info.land)) return null;
+  // B1: never in a prefecture boss's lair (the government office of a prefecture).
+  if (bossLairCells().has(cell)) return null;
   const z = cells.Z[cell]!;
   const danger = dangerOf(z);
   const tier = z / BALANCE.world.cellAreaKm2 < R.maxZPerKm2 ? 'quiet' : danger >= R.busy.minDanger && danger < R.busy.maxDanger ? 'busy' : null;

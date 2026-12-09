@@ -1,0 +1,91 @@
+// B1: prefecture bosses (docs/02_systems_spec.md §12, docs/bosses_guide.md).
+// BOSS_BY_PREF: JIS prefecture code → boss id. A prefecture without an entry has no boss yet (B2–B7
+// add them: one data file here + one shape in render/tactical/bosses/). Its lair is the prefecture's
+// government office (./lairs.ts, written by tools/boss-lairs.ts).
+
+import { DINO } from './dino.ts';
+import { KUMA } from './kuma.ts';
+import { BOSS_LAIRS } from './lairs.ts';
+import { SHISA } from './shisa.ts';
+import type { BossDef } from './types.ts';
+import { UDON } from './udon.ts';
+
+export type { BossAttackDef, BossBodyDef, BossDef, BossPartDef } from './types.ts';
+export { BOSS_LAIRS } from './lairs.ts';
+export type { BossLair } from './lairs.ts';
+
+export const BOSSES: Readonly<Record<string, BossDef>> = {
+  kuma: KUMA,
+  shisa: SHISA,
+  udon: UDON,
+  dino: DINO,
+};
+
+export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
+  18: 'dino',
+  37: 'udon',
+  43: 'kuma',
+  47: 'shisa',
+};
+
+/** The boss of a prefecture, if it has one. */
+export function bossOfPref(pref: number): BossDef | undefined {
+  const id = BOSS_BY_PREF[pref];
+  return id ? BOSSES[id] : undefined;
+}
+
+/** The boss whose lair is in this cell, if any. */
+export function bossAtCell(cell: number): BossDef | undefined {
+  for (const id of Object.keys(BOSSES)) {
+    const def = BOSSES[id]!;
+    if (BOSS_LAIRS[def.pref]?.cell === cell) return def;
+  }
+  return undefined;
+}
+
+/** Tuning shared by every boss. */
+export const BOSS = {
+  /** Damage of a hit before the part's multiplier and the weapon's (`damageMul`: sniper 1.1, anti-materiel 2.3). */
+  hitBase: 50,
+  /** A hit on a weak point staggers the body this long (s); no more often than `weakEvery` s. */
+  weakFlinch: 0.7,
+  weakEvery: 3,
+  /** The roar on waking (s): it does nothing else meanwhile. */
+  wakeSeconds: 2.2,
+  /** No living player inside the territory this long (s), or all of them dead: it heals and goes back to sleep. */
+  resetSeconds: 45,
+  /** It stops this far inside the edge of its territory (m) and turns back; the den is kept this far from the edge of the area. */
+  edgeMargin: 6,
+  denFromEdge: 0.5,
+  /** How it hears: a round landing within this many m of its den (a miss from outside the territory) wakes it. */
+  hearShot: 120,
+  /** The bodies push through cars and fences up to this height (m); buildings stop them. */
+  stepUp: 2.2,
+  /** Seconds the corpse lies before the camp goes up. */
+  downSeconds: 6,
+  /** A boss's projectiles: gravity (m/s²), how long one flies at most (s). */
+  shotGravity: 9.8,
+  shotLife: 6,
+  /** The guide on the HUD: shown in the boss's cell and the 8 around it, for a boss not yet beaten. */
+  guideCells: 1,
+  /** Summoned zombies appear this far from the boss (m), in a ring. */
+  summonRing: 14,
+} as const;
+
+/**
+ * After a boss falls the prefecture is cleared: its cells, in order of distance from the capital,
+ * lose their zombies day by day; the last is empty `days` days after the fall (then the prefecture
+ * is 制覇). Each cell takes `ramp` days to empty once its turn starts. No zombies migrate into a
+ * cleared cell, nor into any cell of a conquered prefecture.
+ */
+export const CONQUEST = {
+  days: 10,
+  ramp: 3,
+} as const;
+
+/** The revival base (復興拠点) in the boss's cell: no people, a store of rounds that fills up again. */
+export const REVIVAL = {
+  /** Rounds it can hold, and what comes in a day (the supply line of the cleared prefecture). */
+  ammoCap: 300,
+  ammoPerDay: 60,
+} as const;

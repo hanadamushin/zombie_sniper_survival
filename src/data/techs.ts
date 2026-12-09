@@ -397,8 +397,11 @@ export const RESEARCH = {
   outpostReach: 1,
   outpostFood: 3,
   outpostEars: 0.8,
-  /** Victory (spec §13). */
-  victory: { era: 3, population: 60, outposts: 6, regions: 3 },
+  /**
+   * Victory (spec §13): the era, a goal technology, and B1: this many prefectures conquered (their
+   * bosses beaten and every cell cleared). Set from the bot's founding days (docs/balance_log.md §18).
+   */
+  victory: { era: 3, prefectures: 6 },
 } as const;
 
 /** Modifiers by difficulty (low / normal / high), merged into getMod. */

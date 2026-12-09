@@ -22,7 +22,7 @@ import { updatePlayer } from '../sim/tactical/player.ts';
 import { setCompanionMirror, type CompanionPose } from '../sim/tactical/companions.ts';
 import { presentIds, setMateMirror, type MateView } from '../sim/tactical/party.ts';
 import { lookScale, updateWeapon } from '../sim/tactical/weapon.ts';
-import { BIN, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
+import { BIN, type BossMsg, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
 import { jsonFrame, poseOf } from './host.ts';
 import { decodeSnapshot, encodeInput, WALK_PERIOD, Writer, type BulletRec, type CompanionRec, type PeerPose, type Snapshot, type ZombieRec } from './snapshot.ts';
 import { decodeState, StateAssembler, type StatePayload } from './sync.ts';
@@ -169,10 +169,21 @@ export class GuestSession {
     } else if (kind === BIN.pin) {
       const m = parseJson<PinMsg>(bytes);
       if (m && m.from !== this.deps.selfId()) this.deps.pin?.(m);
+    } else if (kind === BIN.boss) {
+      const m = parseJson<BossMsg>(bytes);
+      if (m) this.chain = this.chain.then(() => this.applyBoss(m));
     } else if (kind === BIN.pong) {
       const t = new DataView(bytes.buffer, bytes.byteOffset + 2, 8).getFloat64(0);
       this.stats.rtt = performance.now() - t;
     }
+  }
+
+  /** B1: the host's boss in the area both are in. */
+  private applyBoss(m: BossMsg): void {
+    const t = this.mirror?.tactical;
+    if (this.stopped || !t || t.cell !== m.cell || t.mapSeed !== m.seed) return;
+    t.bosses = m.bosses;
+    t.bossShots = m.shots;
   }
 
   /** A command from the UI or the input layer of the guest. */

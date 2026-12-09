@@ -11,7 +11,8 @@ export interface MapMarker {
   /** MP2: `mate` another player of the party, `pin` a player's pin. */
   /** E1: `scavenge` / `sweep` a party out there (the sweep's ring is dashed). */
   /** V1: `jeep` where the jeep stands (a badge at the upper right of the cell, no ring), `rescued` people left waiting to be fetched (their label under the cell's). */
-  kind: 'player' | 'home' | 'target' | 'candidate' | 'source' | 'outpost' | 'cache' | 'rumour' | 'stash' | 'mate' | 'pin' | 'scavenge' | 'sweep' | 'jeep' | 'rescued';
+  /** B1: `revival` a revival base (復興拠点) on a beaten boss's lair, `boss` a prefecture boss's lair (a red ring with a cross). */
+  kind: 'player' | 'home' | 'target' | 'candidate' | 'source' | 'outpost' | 'cache' | 'rumour' | 'stash' | 'mate' | 'pin' | 'scavenge' | 'sweep' | 'jeep' | 'rescued' | 'revival' | 'boss';
   /** 07c: ammunition can be taken here — drawn as a badge beside the ring. */
   supply?: boolean;
   label?: string;
@@ -40,6 +41,8 @@ interface Props {
   labels?: boolean;
   /** L1: landmarks (名所): a gold diamond in the cell, the name beside it when zoomed in. */
   landmarks?: { cell: CellId; name: string }[];
+  /** B1: conquered prefectures: a thick border round them and a label (「熊本県 制覇」) at `at`. */
+  regions?: { pref: number; label: string; at: CellId }[];
   onHover?(cell: CellId | null): void;
   onPick?(cell: CellId | null): void;
   testId?: string;
@@ -61,7 +64,9 @@ export function setSupplyGlyph(glyph: string): void {
 }
 /** L1: the landmark diamond. */
 export const LANDMARK_COLOR = '#e8c25a';
-export const MARKER_COLOR: Record<MapMarker['kind'], string> = { player: '#ffffff', home: '#c9a24a', target: '#7fd4ff', candidate: '#ffffff', source: '#ff5a4a', outpost: '#8fd48a', cache: '#8fb4ff', rumour: '#e0a0ff', stash: '#ff9f3a', mate: '#9fe8ff', pin: '#ffd54a', scavenge: '#d9c27a', sweep: '#ff6a3d', jeep: '#b7c95a', rescued: '#ffd9a0' };
+export const MARKER_COLOR: Record<MapMarker['kind'], string> = { player: '#ffffff', home: '#c9a24a', target: '#7fd4ff', candidate: '#ffffff', source: '#ff5a4a', outpost: '#8fd48a', cache: '#8fb4ff', rumour: '#e0a0ff', stash: '#ff9f3a', mate: '#9fe8ff', pin: '#ffd54a', scavenge: '#d9c27a', sweep: '#ff6a3d', jeep: '#b7c95a', rescued: '#ffd9a0', revival: '#a6d84a', boss: '#ff3b3b' };
+/** B1: a conquered prefecture's border and name. */
+export const CONQUERED_COLOR = '#c8f064';
 /** V1: the glyph in the jeep's badge (set from the i18n table by the map screen). */
 let JEEP_GLYPH = '';
 export function setJeepGlyph(text: string): void {
@@ -115,7 +120,7 @@ export function MapCanvas(props: Props) {
       canvas.height = Math.round(h * dpr);
       if (appliedFocus.current !== null && latest.current.focus.cell === undefined) applyFocus(w, h); // keep "fit" fitted on resize
     }
-    const { grid, paint, markers, path, focus, labels, landmarks } = latest.current;
+    const { grid, paint, markers, path, focus, labels, landmarks, regions } = latest.current;
     if (appliedFocus.current !== focus.key) {
       appliedFocus.current = focus.key;
       applyFocus(w, h);
@@ -165,6 +170,33 @@ export function MapCanvas(props: Props) {
       ctx.setLineDash([]);
     }
 
+    // B1: conquered prefectures — a thick border along every edge where the prefecture ends.
+    if (regions && regions.length > 0) {
+      const prefs = new Set(regions.map((r) => r.pref));
+      const W = grid.gridW;
+      const prefAt = (gx: number, gy: number): number => (gx < 0 || gy < 0 || gx >= W || gy >= grid.gridH ? -1 : grid.cells[gy * W + gx]?.pref ?? -1);
+      const X = (gx: number): number => ox + gx * scale;
+      const Y = (gy: number): number => oy + gy * scale;
+      ctx.lineCap = 'round';
+      for (const [color, width] of [['rgba(0,0,0,0.8)', Math.max(4, scale * 0.42)], [CONQUERED_COLOR, Math.max(2, scale * 0.22)]] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        for (let gy = gy0 - 1; gy <= gy1 + 1; gy++) {
+          for (let gx = gx0 - 1; gx <= gx1 + 1; gx++) {
+            const p = prefAt(gx, gy);
+            if (p < 0 || !prefs.has(p)) continue;
+            if (prefAt(gx, gy - 1) !== p) { ctx.moveTo(X(gx), Y(gy)); ctx.lineTo(X(gx + 1), Y(gy)); }
+            if (prefAt(gx, gy + 1) !== p) { ctx.moveTo(X(gx), Y(gy + 1)); ctx.lineTo(X(gx + 1), Y(gy + 1)); }
+            if (prefAt(gx - 1, gy) !== p) { ctx.moveTo(X(gx), Y(gy)); ctx.lineTo(X(gx), Y(gy + 1)); }
+            if (prefAt(gx + 1, gy) !== p) { ctx.moveTo(X(gx + 1), Y(gy)); ctx.lineTo(X(gx + 1), Y(gy + 1)); }
+          }
+        }
+        ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+    }
+
     if (path && path.length > 1) {
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -195,6 +227,24 @@ export function MapCanvas(props: Props) {
         ctx.strokeText(p.name, x + scale / 2 + 3, y);
         ctx.fillText(p.name, x + scale / 2 + 3, y);
       }
+    }
+
+    // B1: 「◯◯県 制覇」 over a conquered prefecture, at every zoom.
+    if (regions && regions.length > 0) {
+      ctx.font = `bold ${scale >= 10 ? 15 : 12}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      for (const r of regions) {
+        const x = cx(r.at);
+        const y = cy(r.at) - Math.max(10, scale * 1.2);
+        if (x < -80 || y < -20 || x > w + 80 || y > h + 20) continue;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(r.label, x, y);
+        ctx.fillStyle = CONQUERED_COLOR;
+        ctx.fillText(r.label, x, y);
+      }
+      ctx.textAlign = 'left';
     }
 
     // L1: landmarks — a diamond at the cell's upper right, the name when zoomed in (and room for it).
@@ -266,6 +316,21 @@ export function MapCanvas(props: Props) {
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+      if (m.kind === 'boss' || m.kind === 'revival') {
+        // B1: a boss's lair is crossed out in red; a revival base has a filled yellow-green centre.
+        const k = r * 0.55;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        if (m.kind === 'boss') {
+          ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k);
+          ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = MARKER_COLOR.revival;
+          ctx.arc(x, y, Math.max(2.5, r * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
       if (m.supply) {
         // Ammunition badge: a blue square with 弾 at the upper left of the ring.
         const bx = x - r - 12;

@@ -21,6 +21,7 @@ import { asPlayer, others, party } from './party.ts';
 import { crossedTogether, partyCross, peerCommands, syncPeers } from './peers.ts';
 import { lookScale, updateWeapon } from './weapon.ts';
 import { expireCorpses, updateZombies } from './zombies.ts';
+import { updateBosses } from './boss.ts';
 import { keepJeep } from '../world/jeep.ts';
 
 const NO_CONTROLS = Object.freeze(emptyInputFrame());
@@ -68,6 +69,7 @@ export const tacticalSystem: System = {
     // 3. bullets  4. zombies  5. knife, ears, falls, death
     updateBullets(state, area, ctx);
     updateZombies(state, area, ctx);
+    updateBosses(state, area, ctx); // B1: the prefecture boss of this cell, if any
     companionsAfterZombies(state, ctx);
     updateCombat(state, area, ctx);
     if (state.players) {

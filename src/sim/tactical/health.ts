@@ -10,7 +10,7 @@ import type { SimContext } from '../system.ts';
 
 const P = BALANCE.player;
 
-export type HurtCause = 'bite' | 'fall' | 'infection';
+export type HurtCause = 'bite' | 'fall' | 'infection' | 'boss';
 
 export function isDead(state: GameState): boolean {
   return state.player.aim.deadT > 0;

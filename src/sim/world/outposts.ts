@@ -2,6 +2,8 @@
 // daily supply run from the base, resupplying the player, attacks decided in numbers, and the
 // little prefab compound that stands in the middle of an outpost cell's operation area.
 
+import { revivalAt } from './conquest.ts';
+import { BOSS_LAIRS } from '../../data/bosses/index.ts';
 import type { CellId, GameState, Outpost, ResourceId, StaticGrid, Survivor } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { BUILD, type Cost } from '../../data/buildings.ts';
@@ -25,9 +27,15 @@ export { assignGarrison, outpostsDay } from './autonomy.ts';
 const O = BUILD.outpost;
 type Res = Exclude<ResourceId, 'ears'>;
 
-/** The base or an outpost: where convoys start and fast travel works. */
+let lairCells: Set<CellId> | null = null;
+/** B1: the cells of the 47 prefectural government offices (the bosses' lairs). */
+export function bossLairCells(): Set<CellId> {
+  return (lairCells ??= new Set(Object.values(BOSS_LAIRS).map((l) => l.cell)));
+}
+
+/** The base, an outpost or (B1) a revival base: where fast travel works, the jeep fills up and the rescued get off. */
 export function isStation(state: GameState, cell: CellId): boolean {
-  return cell === state.world.homeCell || outpostAt(state, cell) !== undefined;
+  return cell === state.world.homeCell || outpostAt(state, cell) !== undefined || revivalAt(state, cell) !== undefined;
 }
 
 function canPay(state: GameState, ears: number, cost: Cost): string | null {
@@ -51,6 +59,8 @@ export function foundError(state: GameState, grid: StaticGrid, cell: CellId): st
   const home = state.world.homeCell;
   if (home === null || !grid.cells[cell]) return 'noMap';
   if (cell === home || outpostAt(state, cell)) return 'occupied';
+  // B1: a prefecture boss's lair (and, once it falls, its revival base) is no place for an outpost.
+  if (bossLairCells().has(cell)) return 'bossLair';
   if ((state.world.cells.intel[cell] ?? 0) < 2 || !isCleared(state.world.cells.Z[cell] ?? 0)) return 'notCleared';
   const near = [home, ...state.world.outposts.map((o) => o.cell)].some((c) => cellDistance(grid, c, cell) <= O.reach);
   if (!near) return 'tooFar';
@@ -283,7 +293,7 @@ export function outpostPrefab(map: TacticalMap, tier: number, facilities: Partia
 export interface SupplyPoint {
   cell: CellId;
   /** O1: `stash` a hidden stash's supply point (data/balance okinawa), once its cell is known. */
-  kind: 'home' | 'outpost' | 'cache' | 'stash';
+  kind: 'home' | 'outpost' | 'cache' | 'stash' | 'revival';
   /** For a cache: its index in TacticalMap.caches / cacheAmmo(). */
   index?: number;
   /** Rounds there now. */
@@ -351,6 +361,8 @@ export function supplyPoints(state: GameState, mapOfCell?: (cell: CellId) => Tac
     const map = mapOfCell?.(o.cell) ?? null;
     out.push({ cell: o.cell, kind: 'outpost', ammo: Math.floor(o.ammo), pos: (map && outpostSite(map)) ?? [512, 512] });
   }
+  // B1: the revival bases (their camp stands in the boss's den).
+  for (const b of state.bosses?.bases ?? []) out.push({ cell: b.cell, kind: 'revival', ammo: Math.floor(b.ammo), pos: [b.pos[0], b.pos[1]] });
   if (grid) {
     for (const cell of cacheCells) {
       const left = cachesLeft(state, grid, cell);

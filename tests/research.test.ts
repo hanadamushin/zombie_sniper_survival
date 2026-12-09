@@ -713,12 +713,12 @@ describe('victory', () => {
     let p = victoryProgress(state, grid);
     expect(p.ready).toBe(false);
     expect(p.canBuild).toBe(false);
-    expect(p.regions).toBe(1);
+    expect(p.conquered).toBe(0);
 
     debugFulfilVictory(state, grid, 'S9', false);
     p = victoryProgress(state, grid);
-    expect(p).toMatchObject({ ready: true, capitol: false, canBuild: true, goal: 'S9', population: 60, outposts: 6 });
-    expect(p.regions).toBeGreaterThanOrEqual(3);
+    // B1: the founding asks for prefectures conquered (no longer people, outposts and regions).
+    expect(p).toMatchObject({ ready: true, capitol: false, canBuild: true, goal: 'S9', conquered: RESEARCH.victory.prefectures, need: RESEARCH.victory.prefectures });
     r.run(61);
     expect(state.research.victory).toBeUndefined(); // no capitol yet
 
@@ -727,7 +727,7 @@ describe('victory', () => {
     expect(state.research.victory).toMatchObject({ tech: 'S9' });
     expect(r.events.filter((e) => e.type === 'victory').length).toBe(1);
     const stats = endingStats(state);
-    expect(stats.survivors).toBe(60);
+    expect(stats.conquered).toBe(RESEARCH.victory.prefectures);
     expect(stats.headshotRate).toBe(0);
     // The game goes on; the ending is acknowledged once and not declared twice.
     r.sim.dispatch({ type: 'dismissEnding' });
@@ -738,23 +738,23 @@ describe('victory', () => {
     expect(back.research.victory).toEqual(state.research.victory);
   });
 
-  it('does not count too few people, outposts or regions', () => {
+  it('does not count too few prefectures conquered (a beaten boss whose prefecture is still being cleared does not count)', () => {
     const r = rig();
     const { state } = r;
     debugFulfilVictory(state, grid, 'F9');
-    state.colony.survivors.pop();
-    expect(victoryProgress(state, grid).met.population).toBe(false);
+    const b = state.bosses!;
+    const last = Object.keys(b.conquered).pop()!;
+    delete b.conquered[last]; // beaten, the clearing not over
+    const p = victoryProgress(state, grid);
+    expect(p.met.conquered).toBe(false);
+    expect(p.conquered).toBe(RESEARCH.victory.prefectures - 1);
+    expect(p.ready).toBe(false);
     r.run(61);
     expect(state.research.victory).toBeUndefined();
-    r.add('idle');
-    // All outposts in the home region: enough of them, too few regions.
-    const home = grid.cells[state.world.homeCell!]!.region;
-    const same = grid.landIds.filter((c) => grid.cells[c]!.region === home && c !== state.world.homeCell);
-    state.world.outposts.forEach((o, i) => (o.cell = same[i]!));
-    const p = victoryProgress(state, grid);
-    expect(p.met.outposts).toBe(true);
-    expect(p.met.regions).toBe(false);
-    expect(p.ready).toBe(false);
+    // People, outposts and regions no longer matter.
+    expect(state.world.outposts.length).toBe(0);
+    b.conquered[last] = state.time.day;
+    expect(victoryProgress(state, grid).ready).toBe(true);
   });
 });
 

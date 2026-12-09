@@ -8,6 +8,7 @@
 //       guest -> room: byte 0 is overwritten by the room with the sender's id and sent to the host
 //     Byte 1 is the kind (BIN below); the rest is the kind's payload (src/net/snapshot.ts, sync.ts).
 
+import type { BossBody, BossShot } from '../core/types.ts';
 /** Everyone in a room (host included). */
 export const MAX_MEMBERS = 4;
 /** Room codes: six digits, the first never 0. */
@@ -47,6 +48,8 @@ export const BIN = {
   self: 9,
   /** either way: a pin (JSON PinMsg; the host passes a guest's on to everyone; MP2). */
   pin: 10,
+  /** host -> guests: the prefecture boss of the area, when it moved or changed (JSON BossMsg; B1). */
+  boss: 11,
 } as const;
 
 export interface MemberInfo {
@@ -141,6 +144,14 @@ export interface SelfMsg {
 
 /** Kinds of pins (no chat in the game: a pin is how a player points at something). */
 export type PinKind = 'here' | 'enemy' | 'rally' | 'supply';
+
+/** B1: the boss of the host's area (its bodies and what they spat), at the snapshot rate while it moves. */
+export interface BossMsg {
+  cell: number;
+  seed: number;
+  bosses: BossBody[];
+  shots: BossShot[];
+}
 
 /** A pin: on the ground of an area (`pos`) or on a cell of the strategic map (`pos` null). One per player; `clear` removes it. */
 export interface PinMsg {

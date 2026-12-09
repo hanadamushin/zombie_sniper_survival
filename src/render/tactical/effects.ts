@@ -165,6 +165,27 @@ export function createEffectsRenderer(): SubRenderer {
           emit(x, y + 0.05, z, -d[0] * sp * 0.6 + rnd(0.7), up * (0.8 + Math.random() * 2.4) + rnd(0.3), -d[2] * sp * 0.6 + rnd(0.7), hex, 0.22 * far, 0.9 * far, 0.9 + Math.random() * 0.9, 1.2);
         }
       }));
+      // B1: a round into a boss: a burst of blood (a weak point: brighter, and more of it).
+      offs.push(ctx.events.on('bossHit', (e) => {
+        const [x, y, z] = e.pos;
+        const d = e.dir;
+        const n = e.weak ? 22 : 10;
+        for (let i = 0; i < n; i++) {
+          const sp = 1.5 + Math.random() * (e.weak ? 6 : 3);
+          emit(x, y, z, -d[0] * sp * 0.4 + rnd(1.5), rnd(1.5) + 1, -d[2] * sp * 0.4 + rnd(1.5), e.weak ? E.flash : E.blood, e.weak ? 0.3 : 0.25, 0.9, 0.5 + Math.random() * 0.5, 5);
+        }
+      }));
+      // B1: a slam, a fireball bursting: a ring of dust (and fire for a burst in the air).
+      offs.push(ctx.events.on('bossImpact', (e) => {
+        const [x, y, z] = e.pos;
+        const n = Math.min(60, 12 + Math.round(e.radius * 4));
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const sp = e.radius * (0.9 + Math.random() * 0.6);
+          emit(x + Math.cos(a) * 0.5, y + 0.2, z + Math.sin(a) * 0.5, Math.cos(a) * sp, 0.6 + Math.random() * 1.5, Math.sin(a) * sp, E.dust, 0.6, 2.4, 1.1 + Math.random() * 0.8, 0.6);
+        }
+        for (let i = 0; i < 8; i++) emit(x, y + 0.6, z, rnd(2), 1 + Math.random() * 2, rnd(2), E.flash, 0.5, 1.2, 0.35 + Math.random() * 0.3, -0.5);
+      }));
     },
     update(_state: GameState, frame: FrameInfo) {
       const dt = Math.min(0.05, frame.realDt);

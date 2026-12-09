@@ -54,6 +54,8 @@ import { findRoute } from '../../src/sim/world/travel.ts';
 import { isStation } from '../../src/sim/world/outposts.ts';
 import { cannotDrive, fuelAfter, fuelToPump, jeepHere, pourFuel, useJeep } from '../../src/sim/world/jeep.ts';
 import { addRescued, followers, waitingCells, waitingIn } from '../../src/sim/colony/rescue.ts';
+import { BOSS, BOSS_BY_PREF, BOSS_LAIRS, BOSSES, type BossDef } from '../../src/data/bosses/index.ts';
+import { bossDefeated, isBeaten } from '../../src/sim/world/conquest.ts';
 
 /** How well the modelled player shoots. One game hour is one real minute at x1. */
 export interface Skill {
@@ -135,6 +137,8 @@ export interface Policy {
    * it walks to an outpost stay under its protection until it is home again.
    */
   jeep?: boolean;
+  /** B1: never goes after a prefecture boss (the founding cannot be reached then). */
+  noBosses?: boolean;
 }
 
 export const BRANCH_A: Record<BranchId, Branch> = { F4: 'a', F7: 'a', W5: 'a', W6: 'a', A4: 'a', A6: 'a', C4: 'a', C6: 'a' };
@@ -201,6 +205,12 @@ export interface Milestones {
   delivered?: number;
   leftBehind?: number;
   rescuedLost?: number;
+  /** B1: boss trips set out, fights won, fights given up (rounds ran out: it healed), the player killed by a boss; the day of each conquest. */
+  bossTrips?: number;
+  bossWins?: number;
+  bossFled?: number;
+  bossDeaths?: number;
+  conquests?: number[];
 }
 
 export interface Game {
@@ -250,7 +260,7 @@ export function attach(state: GameState, grid: StaticGrid, policy: Policy): Game
   const sim = createSim({ grid, systems: HEADLESS, warn: () => {} });
   const g: Game = {
     state, sim, grid, policy, rows: [],
-    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0, drives: 0, walks: 0, jeepFuel: 0, rescued: 0, delivered: 0, leftBehind: 0, rescuedLost: 0 },
+    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0, drives: 0, walks: 0, jeepFuel: 0, rescued: 0, delivered: 0, leftBehind: 0, rescuedLost: 0, bossTrips: 0, bossWins: 0, bossFled: 0, bossDeaths: 0, conquests: [] },
     today: { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 },
   };
   sim.events.onAny((e: GameEvent) => onEvent(g, e));
@@ -296,6 +306,7 @@ function onEvent(g: Game, e: GameEvent): void {
     case 'rescued': m.rescued = (m.rescued ?? 0) + 1; break;
     case 'rescuedLeft': m.leftBehind = (m.leftBehind ?? 0) + e.n; break;
     case 'rescuedLost': m.rescuedLost = (m.rescuedLost ?? 0) + 1; break;
+    case 'prefConquered': (m.conquests ??= []).push(d); break;
   }
 }
 
@@ -1160,6 +1171,129 @@ const TRIP_HUNT = 2;
 const TRIP_VISIT = 3;
 /** V1: out for the people under protection who were left waiting. */
 const TRIP_FETCH = 4;
+/** B1: out to a prefecture boss's capital. */
+const TRIP_BOSS = 5;
+
+// --- B1: prefecture bosses, fought by the numbers ------------------------------------------------
+
+/**
+ * The bot's model of a boss fight (not the game's numbers: those are in src/data/bosses/). The
+ * player sets out once the colony stands (`fromDay`, `minEra`), with rounds for the whole fight
+ * (`margin`), to the nearest capital whose boss still stands (`maxRoute` game minutes of road at
+ * most), and rests `restDays` at home between two trips. A share of the hits finds a weak point
+ * (skill.head x `weakAim`); the guard it summons costs skill.maxShots x `minionShots` rounds each.
+ * The chance of being killed is `risk` for the average skill (risk 0.02), scaled by the skill's risk
+ * and the cover of the armed companions; a fight without the rounds to finish it is given up (the
+ * boss heals). The prefectures whose boss B2–B7 have not made yet are fought with the numbers of
+ * the average of those made (the founding is measured as it will be once all 47 stand).
+ */
+export const BOT_BOSS = { fromDay: 25, minEra: 1, restDays: 4, weakAim: 0.45, minionShots: 0.6, risk: 0.1, margin: 1.2, maxRoute: 2 * 1440 };
+
+interface BossNumbers {
+  def: BossDef;
+  hp: number;
+  weakMul: number;
+  minions: number;
+}
+let standIn: BossNumbers | null = null;
+function numbersOf(def: BossDef): BossNumbers {
+  const hp = def.bodies.reduce((n, b) => n + b.hp, 0);
+  const weak = def.bodies.flatMap((b) => b.parts.filter((p) => p.weak).map((p) => p.mul));
+  return { def, hp, weakMul: weak.length > 0 ? weak.reduce((a, b) => a + b, 0) / weak.length : 1, minions: def.minions.max };
+}
+/** The boss of a prefecture as the bot fights it (a stand-in for those not made yet). */
+function bossNumbers(pref: number): BossNumbers {
+  const id = BOSS_BY_PREF[pref];
+  if (id) return numbersOf(BOSSES[id]!);
+  if (!standIn) {
+    const all = Object.values(BOSSES).map(numbersOf);
+    const avg = (f: (n: BossNumbers) => number): number => all.reduce((a, n) => a + f(n), 0) / all.length;
+    standIn = { def: BOSSES.kuma!, hp: Math.round(avg((n) => n.hp)), weakMul: avg((n) => n.weakMul), minions: Math.round(avg((n) => n.minions)) };
+  }
+  return { ...standIn, def: { ...standIn.def, pref } };
+}
+
+/** Rounds the player spends on a boss (its guard included), alone or with the party. */
+function bossRounds(g: Game, pref: number): number {
+  const { state, policy } = g;
+  const b = bossNumbers(pref);
+  const w = weaponOf(state);
+  const k = policy.skill;
+  const weak = k.head * BOT_BOSS.weakAim;
+  const perRound = k.hit * BOSS.hitBase * w.damageMul * (weak * b.weakMul + (1 - weak));
+  // The others in the party do their share of the damage (the companions at MATE.share of a player's pace).
+  const armed = companionsOf(state).filter((s) => s.status === 'ok' && (s.party?.gun ?? s.party?.issued)).length;
+  const share = 1 + fieldMates(state).length + armed * MATE.share;
+  const hp = b.hp * byPlayers(state, 'bossHp');
+  return Math.ceil((hp / (perRound * share) + (b.minions * k.maxShots * BOT_BOSS.minionShots) / share) * Math.max(1, Math.round(w.ammoPerShot)));
+}
+
+/**
+ * The capital of the nearest prefecture whose boss still stands, reached on foot from home or from
+ * a station fast travel goes to (an outpost, a revival base), and the station to set out from. The
+ * home's own prefecture comes last: its zombies are the rifle's living (a conquered one has none).
+ */
+function bossTarget(g: Game): { pref: number; via: CellId } | null {
+  const { state, grid } = g;
+  const home = state.world.homeCell!;
+  const homePref = grid.cells[home]?.pref ?? 0;
+  const stations = [home, ...state.world.outposts.map((o) => o.cell), ...(state.bosses?.bases ?? []).map((b) => b.cell)];
+  const hop = new Map<CellId, number>(stations.map((c) => [c, c === home ? 0 : (findRoute(grid, home, c, true)?.minutes ?? Infinity)]));
+  let best: { pref: number; via: CellId } | null = null;
+  let bestMin = Infinity;
+  for (let pref = 1; pref <= 47; pref++) {
+    const lair = BOSS_LAIRS[pref];
+    if (!lair || isBeaten(state, pref) || flag(state, `bossBad.${pref}`) > 0) continue;
+    for (const via of stations) {
+      const walk = findRoute(grid, via, lair.cell);
+      if (!walk || walk.minutes > BOT_BOSS.maxRoute) continue;
+      const minutes = hop.get(via)! + walk.minutes + (pref === homePref ? 100_000 : 0);
+      if (minutes < bestMin) {
+        bestMin = minutes;
+        best = { pref, via };
+      }
+    }
+  }
+  return best;
+}
+
+function bossReady(g: Game): { pref: number; via: CellId } | null {
+  const { state, policy } = g;
+  if (policy.idle || policy.noBosses || dayOf(state) < BOT_BOSS.fromDay || state.research.era < BOT_BOSS.minEra) return null;
+  if (state.time.day - flag(state, 'lastBoss') < BOT_BOSS.restDays) return null;
+  const target = bossTarget(g);
+  if (target === null) return null;
+  const need = bossRounds(g, target.pref) * BOT_BOSS.margin;
+  // Rounds from the stores fill the pouch before setting out (`go` resupplies): what fits is what goes.
+  return Math.min(playerAmmoMax(state), carried(state) + state.colony.stock.ammo) >= need ? target : null;
+}
+
+/** The fight at the capital: won (the game's own fall of a boss), given up, or the player killed. */
+function bossFight(g: Game, pref: number): void {
+  const { state, grid, policy, m } = g;
+  const rng = stream(state, 'bot');
+  const need = bossRounds(g, pref);
+  const have = carried(state);
+  const spent = Math.min(have, need);
+  state.player.inv.ammo = have - spent;
+  state.player.stats.shots += spent;
+  g.today.shots += spent;
+  const armed = companionsOf(state).filter((s) => s.status === 'ok' && (s.party?.gun ?? s.party?.issued)).length;
+  const cover = Math.max(0, 1 - MATE.cover * armed);
+  if (chance(rng, BOT_BOSS.risk * (policy.skill.risk / SKILLS.average.risk) * cover * (spent / need))) {
+    m.bossDeaths = (m.bossDeaths ?? 0) + 1;
+    state.player.aim.deadT = 0.001; // colony/morale.ts takes it from here
+    return;
+  }
+  if (spent < need) {
+    m.bossFled = (m.bossFled ?? 0) + 1;
+    return;
+  }
+  const b = bossNumbers(pref);
+  const lair = BOSS_LAIRS[pref]!;
+  bossDefeated(state, { dt: 0, input: idle, emit: (e) => g.sim.events.emit(e), prevEvents: [], grid, warn: () => {} }, b.def, lair.cell, [lair.x, lair.z]);
+  m.bossWins = (m.bossWins ?? 0) + 1;
+}
 
 function regionsHeld(g: Game): Set<number> {
   const out = new Set<number>();
@@ -1216,7 +1350,10 @@ function huntTarget(g: Game, why: 'cache' | 'ears' | 'loot'): CellId | null {
   const home = state.world.homeCell!;
   let best: CellId | null = null;
   let bestScore = 0;
-  for (const cell of cellsWithin(grid, home, 2)) {
+  // B1: a conquered prefecture has no zombies left: when the near cells are empty, further afield.
+  const near = cellsWithin(grid, home, 2);
+  const empty = why === 'ears' && near.every((c) => (state.world.cells.Z[c] ?? 0) < 60);
+  for (const cell of empty ? cellsWithin(grid, home, 4) : near) {
     if (cell === home) continue;
     const z = state.world.cells.Z[cell] ?? -1;
     const land = grid.cells[cell]?.land;
@@ -1235,17 +1372,17 @@ function huntTarget(g: Game, why: 'cache' | 'ears' | 'loot'): CellId | null {
 }
 
 /** Set out for `to`; MP4: the host proposes, everyone else agrees (sim/world/proposals.ts). */
-function travel(g: Game, to: CellId): void {
+function travel(g: Game, to: CellId, fast = false): void {
   const { state, grid, policy } = g;
   // V1: by jeep when the policy drives, it stands here, the fuel reaches and everyone has a seat.
   // Only where the fuel also reaches home again (a jeep left dry out there has to be walked a can).
-  const route = policy.jeep && jeepHere(state) ? findRoute(grid, state.player.cell, to, 'jeep') : null;
+  const route = !fast && policy.jeep && jeepHere(state) ? findRoute(grid, state.player.cell, to, 'jeep') : null;
   const jeep = route !== null && cannotDrive(state, grid, route.path) === null && fuelAfter(state, grid, route.path) >= fuelToPump(state, grid, to);
   const fuel = state.world.jeep?.fuel ?? 0;
   const stock = state.colony.stock.fuel;
   const packs = (): number => [state.player, ...others(state)].reduce((n, p) => n + (p.inv.fuel ?? 0), 0);
   const carried0 = packs();
-  g.sim.dispatch(jeep ? { type: 'travel', to, jeep: true } : { type: 'travel', to });
+  g.sim.dispatch(fast ? { type: 'travel', to, fast: true } : jeep ? { type: 'travel', to, jeep: true } : { type: 'travel', to });
   g.sim.applyCommands(state);
   const count = (): void => {
     if (!state.world.travel) return;
@@ -1269,14 +1406,14 @@ function trips(g: Game): void {
   const home = state.world.homeCell!;
   const kind = flag(state, 'trip');
   const d = dayOf(state);
-  const go = (to: CellId, tripKind: number): void => {
+  const go = (to: CellId, tripKind: number, fast = false): void => {
     g.sim.dispatch({ type: 'resupply' });
     g.sim.applyCommands(state);
     for (const p of others(state)) withPlayer(state, p, () => {
       g.sim.dispatch({ type: 'resupply' });
       g.sim.applyCommands(state);
     });
-    travel(g, to);
+    travel(g, to, fast);
     if (state.world.travel) {
       setFlag(state, 'trip', tripKind);
       setFlag(state, 'tripDay', state.time.day);
@@ -1309,6 +1446,14 @@ function trips(g: Game): void {
       setFlag(state, 'visitId', visit.id);
       return go(visit.cell, TRIP_VISIT);
     }
+    // B1: the nearest prefecture boss, once the colony stands and the rounds are there.
+    const boss = bossReady(g);
+    if (boss !== null) {
+      setFlag(state, 'bossPref', boss.pref);
+      g.m.bossTrips = (g.m.bossTrips ?? 0) + 1;
+      // From a station further on: fast travel there first (the walk follows on arrival).
+      return boss.via === home ? go(BOSS_LAIRS[boss.pref]!.cell, TRIP_BOSS) : go(boss.via, TRIP_BOSS, true);
+    }
     // A few days in a neighbouring cell: for ears when the home cell has run dry, for the caches
     // when the rounds have, for its buildings when the ones at home are searched out.
     const ct = cellTactical(state, grid, home);
@@ -1328,6 +1473,22 @@ function trips(g: Game): void {
   const days = state.time.day - flag(state, 'tripDay');
   setFlag(state, 'lastTrip', state.time.day);
   if (kind === TRIP_FETCH) return back(); // they joined on arrival (tendRescued)
+  if (kind === TRIP_BOSS) {
+    const pref = flag(state, 'bossPref');
+    const lair = BOSS_LAIRS[pref];
+    const hour = state.time.minute / 60;
+    if (lair && cell === lair.cell && !isBeaten(state, pref)) {
+      if (hour < 7 || hour > 17) return; // by daylight
+      bossFight(g, pref);
+    } else if (lair && cell !== lair.cell && days < 6) {
+      // Fast-travelled to a station on the way: the rest on foot.
+      if (isStation(state, cell) && cell !== home) travel(g, lair.cell);
+      return;
+    } else if (lair && cell !== lair.cell) setFlag(state, `bossBad.${pref}`, 1); // could not get there
+    setFlag(state, 'bossPref', 0);
+    setFlag(state, 'lastBoss', state.time.day);
+    return back();
+  }
   if (kind === TRIP_VISIT) {
     const o = state.world.outposts.find((x) => x.id === flag(state, 'visitId'));
     if (o && o.cell === cell) visitOutpost(g, o);

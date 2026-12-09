@@ -29,6 +29,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from '../../src/core/save.ts';
 import { BALANCE } from '../../src/data/balance.ts';
+import { RESEARCH } from '../../src/data/techs.ts';
 import { cellDistance, cellsWithin } from '../../src/sim/world/grid.ts';
 import { attach, BRANCH_A, play, SKILLS, type BranchId, type Game, type Milestones, type Policy, type Skill } from './bot.ts';
 import { checkInvariants, newGame, POLICIES, startCandidates } from './harness.ts';
@@ -86,6 +87,10 @@ export interface Result {
   /** MP4: people on days 10 / 20 / 30 / 60 (`pop10`...) and the first day with 10 / 20 / 30 of them (`to10`...). */
   hires?: Record<string, number | null>;
 }
+
+// B1: BALANCE_N=5 plays with that many conquered prefectures for the founding (RESEARCH.victory.prefectures).
+const N_ENV = Number(process.env.BALANCE_N ?? '');
+if (N_ENV > 0) (RESEARCH.victory as { prefectures: number }).prefectures = N_ENV;
 
 type Knob = keyof typeof BALANCE.multiplayer.byPlayers;
 const KNOBS = BALANCE.multiplayer.byPlayers as unknown as Record<Knob, number[]>;
@@ -304,6 +309,17 @@ function summarise(results: Result[], days: number): string {
       const [bot, d] = key.split('|');
       const med = (f: (r: Result) => number | null): string => fmt(median(nn(rs.map(f))));
       out.push(`| ${bot} | ${DIFF[Number(d)]} | ${med((r) => r.m.firstHire)} | ${med((r) => r.m.firstHqHit)} | ${med((r) => r.m.firstLoss)} | ${med((r) => r.m.era[1]!)} | ${med((r) => r.m.era[2]!)} | ${med((r) => r.m.era[3]!)} | ${med((r) => r.m.victory)} | ${rs.filter((r) => r.m.victory !== null).length}/${rs.length} | ${rs.filter((r) => r.m.defeat !== null).length}/${rs.length} | ${med((r) => r.m.defeat)} | ${med((r) => r.peakPop)} | ${med((r) => r.m.dead)} | ${med((r) => r.m.deserted)} | ${med((r) => r.m.wallsLost)} | ${med((r) => r.m.dryDays)} | ${med((r) => r.m.playerDeaths)} |`);
+    }
+    // B1: the prefecture bosses (the k-th conquest's day; the founding asks for RESEARCH.victory.prefectures).
+    out.push('', `#### 県のボスと制覇（建国に要る県 ${RESEARCH.victory.prefectures}。k 県目の制覇の日の中央値、括弧はその県数に届いた回数）`, '', '| ボット | 難易度 | ボスへ向かった回 | 倒した | 弾が尽きて退いた | ボスに倒された | 1 県目 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 150 日目の制覇 |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const [key, rs] of by(bots, (r) => `${r.job.bot}|${r.job.difficulty}`)) {
+      const [bot, d] = key.split('|');
+      const med = (f: (r: Result) => number | null): string => fmt(median(nn(rs.map(f))));
+      const kth = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+        const got = rs.filter((r) => (r.m.conquests ?? []).length > k);
+        return got.length > 0 ? `${fmt(median(got.map((r) => r.m.conquests![k]!)))}（${got.length}/${rs.length}）` : '—';
+      });
+      out.push(`| ${bot} | ${DIFF[Number(d)]} | ${med((r) => r.m.bossTrips ?? 0)} | ${med((r) => r.m.bossWins ?? 0)} | ${med((r) => r.m.bossFled ?? 0)} | ${med((r) => r.m.bossDeaths ?? 0)} | ${kth.join(' | ')} | ${med((r) => (r.m.conquests ?? []).length)} |`);
     }
     out.push('', '#### 耳の収支（標準難易度、10 日ごとの収入の中央値。括弧は期間末の備蓄）', '', '| ボット | 1〜10 日 | 11〜20 日 | 21〜30 日 | 31〜40 日 | 150 日目の備蓄（耳 / 弾 / 食料） |', '|---|---|---|---|---|---|');
     for (const [bot, rs] of by(bots.filter((r) => r.job.difficulty === 1), (r) => r.job.bot)) {

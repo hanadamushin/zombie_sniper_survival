@@ -20,6 +20,7 @@ import { partyArrived } from './jeep.ts';
 import { rescueDay } from '../colony/rescue.ts';
 import { partySize } from '../tactical/party.ts';
 import { proposeTravel, settleProposal, startTravel, voteProposal, worldReady } from './proposals.ts';
+import { closedCells, conquestDay } from './conquest.ts';
 
 /** Prey weight added by the player's settlements (spec §2.2: population x 2 counts as H). */
 export function settlementAttraction(state: GameState): InfectionExtras {
@@ -111,7 +112,10 @@ export const worldSystem: System = {
 
   day(state, ctx) {
     if (!worldReady(state, ctx.grid)) return;
-    const stats = stepInfection(state.world.cells, ctx.grid, state.time.day, settlementAttraction(state), stream(state, 'world.infection'));
+    // B1: nothing flows into a prefecture being cleared or conquered.
+    const extras = settlementAttraction(state);
+    extras.closed = closedCells(state, ctx.grid);
+    const stats = stepInfection(state.world.cells, ctx.grid, state.time.day, extras, stream(state, 'world.infection'));
     const inflow = stats.inflow[0] ?? 0;
     // 09: a new settlement is found slowly — the meter takes a growing share of the inflow over the first days.
     const ramp = Math.min(1, Math.max(0, state.time.day - BALANCE.time.startDay) / BUILD.raid.hordeRampDays) ** BUILD.raid.hordeRampPower;
@@ -119,5 +123,6 @@ export const worldSystem: System = {
     ctx.emit({ type: 'infectionStepped', day: state.time.day, homeInflow: inflow });
     outpostsDay(ctxNow(state, ctx.grid, ctx.emit), stats.inflow.slice(1));
     rescueDay(ctxNow(state, ctx.grid, ctx.emit)); // V1: the rescued who waited too long
+    conquestDay(state, ctx.grid, ctx.emit); // B1: revival bases restock, prefectures clear
   },
 };

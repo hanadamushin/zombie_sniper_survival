@@ -26,7 +26,9 @@ import type { UiActions } from '../store.ts';
 import { cellName, fmt, formatDuration, intelOf, knownCount, roughly, zBand, zBandValue } from './info.ts';
 import { LANDMARK_COLOR, MapCanvas, MARKER_COLOR, SUPPLY_COLOR, setJeepGlyph, setSupplyGlyph, type MapFocus, type MapMarker } from './MapCanvas.tsx';
 import { allLandmarks } from '../../gen/real/landmarks.ts';
-import { legendGradient, lootColor, popColor, UNKNOWN, zColor } from './palette.ts';
+import { legendGradient, lootColor, popColor, UNKNOWN, Z_CLEAR, zColor } from './palette.ts';
+import { BOSS_BY_PREF, BOSS_LAIRS } from '../../data/bosses/index.ts';
+import { isBeaten, prefCells, revivalAt, sweepInfo } from '../../sim/world/conquest.ts';
 import type { Pin } from '../../net/index.ts';
 
 /** MP4: the players' colours as CSS (the figures' and the lobby's, RENDER.peers.colors). */
@@ -69,6 +71,33 @@ function landmarkMarks(): { list: { cell: CellId; name: string }[]; byCell: Map<
 }
 const VIEWS: readonly ViewMode[] = ['z', 'loot', 'pop'];
 
+/** B1: where a conquered prefecture's name goes: its cell nearest the middle of its cells. */
+const prefMiddle = new Map<number, CellId>();
+function prefLabelCell(grid: StaticGrid, pref: number): CellId {
+  const hit = prefMiddle.get(pref);
+  if (hit !== undefined) return hit;
+  const ids = prefCells(grid, pref);
+  const W = grid.gridW;
+  let sx = 0, sy = 0;
+  for (const id of ids) {
+    sx += id % W;
+    sy += Math.floor(id / W);
+  }
+  const mx = sx / Math.max(1, ids.length);
+  const my = sy / Math.max(1, ids.length);
+  let best = ids[0] ?? BOSS_LAIRS[pref]?.cell ?? 0;
+  let bd = Infinity;
+  for (const id of ids) {
+    const d = (id % W - mx) ** 2 + (Math.floor(id / W) - my) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = id;
+    }
+  }
+  prefMiddle.set(pref, best);
+  return best;
+}
+
 interface Props {
   state: GameState;
   grid: StaticGrid | null;
@@ -91,7 +120,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
     [grid, selected, here, travel],
   );
   // Fast travel (06): only between the base and outposts.
-  const stations = state.world.outposts.length;
+  const stations = state.world.outposts.length + (state.bosses?.bases.length ?? 0);
   const fastRoute = useMemo(
     () => (grid && selected !== null && selected !== here && !travel && isStation(state, here) && isStation(state, selected) ? findRoute(grid, here, selected, true) : null),
     // (`state` is mutated in place; the station count stands in for it)
@@ -123,6 +152,8 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
     if (mode === 'pop') return popColor(grid.cells[id]!.pop0);
     if (mode === 'loot') return intel === 0 ? UNKNOWN : lootColor(intel === 1 ? Math.round(cells.loot[id]! * 4) / 4 : cells.loot[id]!);
     const z = forecast ? forecast.Z[id]! : cells.Z[id]!;
+    // B1: a cell known to have none left at all (what a conquered prefecture becomes) is yellow-green.
+    if (z === 0 && intel >= 1) return Z_CLEAR;
     return zColor(intel >= 2 ? z : intel === 1 ? roughly(z) : zBandValue(z));
   };
 
@@ -154,6 +185,13 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
   }
   for (const sp of supplyPoints(state)) {
     const o = sp.kind === 'outpost' ? outpostAt(state, sp.cell) : undefined;
+    if (sp.kind === 'revival') {
+      // B1: a revival base: its own marker (ammunition and fast travel, nobody lives there).
+      const label = t('world.supplyLabel', { name: t('world.revival'), n: sp.ammo });
+      if (sp.cell === here) hereLabel = t('world.hereAt', { place: label });
+      markers.push({ cell: sp.cell, kind: 'revival', label: sp.cell === here ? undefined : label, supply: true });
+      continue;
+    }
     const name = sp.kind === 'home' ? t('world.home') : t(`world.outpost.tier.${o?.tier ?? 1}` as TextKey);
     // G1: an outpost's marker also says how many live there (of how many it holds) and how long its food lasts.
     const label = o ? `${t('world.supplyLabel', { name, n: sp.ammo })}・${outpostLabel(state, o)}` : t('world.supplyLabel', { name, n: sp.ammo });
@@ -172,6 +210,13 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
   for (const g of parties.values()) markers.push({ cell: g.cell, kind: g.kind, label: t(`world.exp.${g.kind}`, { n: g.n }) });
   // V1: the people left waiting for the jeep, and the jeep itself.
   for (const w of waitingCells(state)) markers.push({ cell: w.cell, kind: 'rescued', label: t('world.rescuedLabel', { n: w.n, days: w.days }) });
+  // B1: the bosses still standing in their prefectural capitals.
+  for (const [pref, id] of Object.entries(BOSS_BY_PREF)) {
+    const lair = BOSS_LAIRS[Number(pref)];
+    if (!lair || isBeaten(state, Number(pref)) || lair.cell === here) continue;
+    markers.push({ cell: lair.cell, kind: 'boss', label: t(`boss.title.${id}` as TextKey) });
+  }
+  const regions = Object.keys(state.bosses?.conquered ?? {}).map((k) => ({ pref: Number(k), label: t('world.conquered', { pref: grid.prefNames[Number(k)] ?? '' }), at: prefLabelCell(grid, Number(k)) }));
   const jeep = state.world.jeep;
   if (jeep) markers.push({ cell: jeep.cell, kind: 'jeep', label: jeep.cell === here && !travel ? undefined : t('world.jeepLabel', { fuel: jeep.fuel }) });
   if (selected !== null && selected !== here) markers.push({ cell: selected, kind: 'target' });
@@ -226,6 +271,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
         focus={focus}
         labels
         landmarks={landmarkMarks().list}
+        regions={regions}
         onHover={setHover}
         onPick={(cell) => !travel && setSelected(cell === here ? null : cell)}
       />
@@ -247,9 +293,10 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
           <span>{t('world.legend.high')}</span>
         </div>
         <p class="legend marker-legend" data-testid="map-marker-legend">
-          {(['player', 'home', 'outpost', 'target', 'cache', ...(jeep ? ['jeep'] as const : []), ...(waitingCells(state).length > 0 ? ['rescued'] as const : []), ...STASH_IDS.some((id) => stashKnown(state, id) !== 'none') ? ['rumour', 'stash'] as const : [], ...state.world.expeditions.length > 0 ? ['scavenge', 'sweep'] as const : []] as const).map((k) => (
+          {(['player', 'home', 'outpost', ...((state.bosses?.bases.length ?? 0) > 0 ? ['revival'] as const : []), 'boss', 'target', 'cache', ...(jeep ? ['jeep'] as const : []), ...(waitingCells(state).length > 0 ? ['rescued'] as const : []), ...STASH_IDS.some((id) => stashKnown(state, id) !== 'none') ? ['rumour', 'stash'] as const : [], ...state.world.expeditions.length > 0 ? ['scavenge', 'sweep'] as const : []] as const).map((k) => (
             <span key={k}><i class="dot" style={{ background: MARKER_COLOR[k] }} />{t(`world.legend.${k}` as TextKey)}</span>
           ))}
+          {mode === 'z' && <span data-testid="map-clear-legend"><i class="dot" style={{ background: Z_CLEAR }} />{t('world.legend.clear')}</span>}
           <span><i class="dash" />{t('world.legend.sea')}</span>
           <span data-testid="map-landmark-legend"><i class="diamond" style={{ background: LANDMARK_COLOR }} />{t('world.legend.landmark')}</span>
         </p>
@@ -297,6 +344,7 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
         {landmarkMarks().byCell.has(shown) && <p class="help" data-testid="info-landmarks">{t('world.landmarks', { names: landmarkMarks().byCell.get(shown)!.join('・') })}</p>}
         {hub && <p class="help">{t('world.hub', { name: hub.name })}</p>}
         {sea && <p class="help">{t('world.sea', { name: sea.name })}</p>}
+        <BossInfo state={state} grid={grid} cell={shown} />
 
         {outpost && (
           <div class="outpost" data-testid="outpost-info" data-tier={outpost.tier} data-ammo={outpost.ammo}>
@@ -398,6 +446,24 @@ export function WorldMap({ state, grid, actions, pins }: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+/** B1: the prefecture's boss (in its capital's cell) and how the clearing of a beaten one is going. */
+function BossInfo({ state, grid, cell }: { state: GameState; grid: StaticGrid; cell: CellId }) {
+  const pref = grid.cells[cell]?.pref ?? 0;
+  const id = BOSS_BY_PREF[pref];
+  const sweep = sweepInfo(state, grid, pref);
+  const lair = BOSS_LAIRS[pref];
+  const lines: string[] = [];
+  if (id && lair && lair.cell === cell) lines.push(t(isBeaten(state, pref) ? 'info.bossBeaten' : 'info.boss', { name: t(`boss.title.${id}` as TextKey) }));
+  if (revivalAt(state, cell)) lines.push(t('world.revival'));
+  if (sweep) lines.push(sweep.conquered ? t('info.conquered', { pref: grid.prefNames[pref] ?? '' }) : t('info.sweep', { cleared: sweep.cleared, total: sweep.total, days: sweep.daysLeft }));
+  if (lines.length === 0) return null;
+  return (
+    <p class="help boss-info" data-testid="info-boss" data-pref={pref} data-cleared={sweep?.cleared ?? ''} data-total={sweep?.total ?? ''} data-conquered={sweep?.conquered ? 1 : 0}>
+      {lines.join('・')}
+    </p>
   );
 }
 

@@ -13,6 +13,7 @@ import { liveFrame } from './live.ts';
 import { createNotifier, type Notifier } from './notify.ts';
 import { watchGuide } from './guide.ts';
 import { resetRest, watchRest } from './components/Rest.tsx';
+import { watchBoss } from './components/Boss.tsx';
 import type { UiServices } from './components/common.tsx';
 import { onPadView } from '../input/device.ts';
 import './styles.css';
@@ -47,6 +48,9 @@ export function createUi(root: HTMLElement, actions: UiActions, deps: UiDeps): U
   });
   const services: UiServices = { notifier };
   watchRest(deps.events, () => {
+    if (!painting) queueMicrotask(paint);
+  });
+  watchBoss(deps.events, () => {
     if (!painting) queueMicrotask(paint);
   });
   function paint(): void {

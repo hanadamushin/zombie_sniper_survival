@@ -26,8 +26,8 @@ export type GameEvent = { pid?: number } & (
   /** `by`: the player, a defender's id, or a structure's id (barbed wire, moat). */
   | { type: 'zombieKilled'; id: EntityId; kind: ZombieKind; by: EntityId | 'player'; headshot: boolean; pos: Vec3; knife?: boolean }
   | { type: 'earsCollected'; amount: number }
-  | { type: 'playerHurt'; amount: number; hp: number; cause?: 'bite' | 'fall' | 'infection' }
-  | { type: 'playerDied'; cause?: 'bite' | 'fall' | 'infection' }
+  | { type: 'playerHurt'; amount: number; hp: number; cause?: 'bite' | 'fall' | 'infection' | 'boss' }
+  | { type: 'playerDied'; cause?: 'bite' | 'fall' | 'infection' | 'boss' }
   // --- tactical, added by 04 ---
   | { type: 'dryFire' }
   | { type: 'reloadStarted'; seconds: number }
@@ -146,11 +146,30 @@ export type GameEvent = { pid?: number } & (
   /** Everyone is asleep: the night runs fast until `until` (absolute game minute). */
   | { type: 'sleepStarted'; until: number; at: 'home' | EntityId }
   /** Awake again: in the morning, or woken by an attack (`raid` / `horde` at the base, `outpost` at an outpost) or by leaving. */
-  | { type: 'sleepEnded'; reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved'; day: number; minute: number; hours: number }
+  | { type: 'sleepEnded'; reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved' | 'boss'; day: number; minute: number; hours: number }
   /** MP: a player lay down (`on`) or got up again; `n` of `of` present are in bed. */
   | { type: 'sleepVote'; by: number; on: boolean; n: number; of: number }
   /** The player spoke to the partner (E): the UI asks for her name (`naming`) or shows what she says. */
   | { type: 'partnerTalk'; id: EntityId; naming: boolean }
+  // --- B1: prefecture bosses (sim/tactical/boss.ts, sim/world/conquest.ts) ---
+  /** A boss woke (a player came into its territory, or shot it). */
+  | { type: 'bossWoke'; boss: string }
+  /** A body of a boss was hit: `part` (its data id), on a weak point, the damage and the health left. */
+  | { type: 'bossHit'; boss: string; body: number; part: string; weak: boolean; damage: number; hp: number; pos: Vec3; dir: Vec3 }
+  /** A body starts an attack (its id in the data: the sound and the warning of the blow). */
+  | { type: 'bossAttack'; boss: string; body: number; attack: string; kind: string }
+  /** Something of a boss's struck the ground here (a slam, a fireball bursting). */
+  | { type: 'bossImpact'; pos: Vec3; radius: number }
+  /** A body entered its second phase, or rages because its pair fell. */
+  | { type: 'bossPhase'; boss: string; body: number; phase: number; enraged: boolean }
+  /** Nobody stayed to fight: the boss healed and went back to sleep. */
+  | { type: 'bossReset'; boss: string }
+  /** One body of a boss fell (a pair: the first of the two). */
+  | { type: 'bossBodyDown'; boss: string; body: number }
+  /** The boss is beaten: the revival base goes up in its cell, the prefecture starts to clear. */
+  | { type: 'bossDefeated'; boss: string; pref: number; cell: CellId; ears: number }
+  /** Every cell of the prefecture is clear (its boss fell CONQUEST.days before). */
+  | { type: 'prefConquered'; pref: number; n: number }
 );
 
 /**

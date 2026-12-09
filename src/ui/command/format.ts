@@ -33,13 +33,14 @@ export function itemsText(items: string): string {
     .join('、');
 }
 
-const PREFIX: Record<string, string> = { land: 'land.', job: 'job.', trait: 'trait.', weapon: 'xweapon.', cause: 'cause.', reason: 'reason.', def: 'bld.', dir: 'dir.', tech: 'tech.', gun: 'weapon.', facility: 'outpost.fac.', role: 'outpost.role.', why: 'reject.' };
+const PREFIX: Record<string, string> = { land: 'land.', job: 'job.', trait: 'trait.', weapon: 'xweapon.', cause: 'cause.', reason: 'reason.', def: 'bld.', dir: 'dir.', tech: 'tech.', gun: 'weapon.', facility: 'outpost.fac.', role: 'outpost.role.', why: 'reject.', boss: 'boss.title.' };
 
 export function logText(entry: LogEntry, grid: StaticGrid | null): string {
   const params: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(entry.params ?? {})) {
     if (k === 'items') params[k] = itemsText(String(v));
     else if (k === 'cell') params[k] = grid ? cellName(grid, Number(v)) : String(v);
+    else if (k === 'pref') params[k] = grid?.prefNames[Number(v)] ?? String(v); // B1: a prefecture by its JIS code
     else if (k in PREFIX) params[k] = tk(PREFIX[k] + String(v));
     else params[k] = typeof v === 'number' ? num(v) : v;
   }

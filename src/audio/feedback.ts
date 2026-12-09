@@ -100,4 +100,14 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   rescuedWalked: { sound: '低い音', notice: 'ログのトースト「ジープで連れて帰らないと雇えない」' },
   rescuedJoined: { sound: '短い 1 音', notice: 'ログのトースト「○○がまた付いて来る」' },
   rescuedLost: { sound: '低い音', notice: 'ログのトースト（やられた／待ちくたびれて身を隠した）' },
+  // B1: prefecture bosses
+  bossWoke: { sound: '低い咆哮（位置つき、遠くまで届く）', notice: '画面下の中央に大きな名前と体力のバー' },
+  bossHit: { sound: '重い肉の着弾音（弱点は高い手応え音）', notice: '体力のバーが減る・血煙。弱点は照準の下に「弱点」' },
+  bossAttack: { sound: '攻撃ごとの予備動作の音（唸り・踏み込み・息を吸う音、位置つき）', notice: '姿勢そのもの（立ち上がる・口を開く・腕を引く）' },
+  bossImpact: { sound: '地響き／炸裂音（位置つき）', notice: '土煙の輪・画面の揺れ（近いほど強い）' },
+  bossPhase: { sound: '咆哮', notice: 'バーの縁が赤くなる（片割れが倒れて怒ったときは名前の横に「怒り」）' },
+  bossReset: { notice: 'トースト「◯◯は傷を癒やし、眠りについた」' },
+  bossBodyDown: { sound: '倒れる地響き', notice: 'その体のバーが空になって暗くなる' },
+  bossDefeated: { sound: '長い和音（勝利）', notice: '画面中央に「◯◯ 撃破」・ログのトースト（復興拠点・報酬）' },
+  prefConquered: { sound: '短い和音', notice: 'ログのトースト「◯◯ 制覇（n 県目）」・戦略マップの県境が太くなり「制覇」' },
 };

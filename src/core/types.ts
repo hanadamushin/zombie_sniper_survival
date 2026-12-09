@@ -14,7 +14,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 14;
+export const STATE_VERSION = 15;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -71,6 +71,85 @@ export interface GameState {
    * skipped (sim/colony/rest.ts). Absent while awake.
    */
   sleep?: SleepState;
+  /**
+   * B1: the prefecture bosses beaten, the prefectures conquered and the revival bases. Absent in
+   * a save from before B1 (= every boss alive, nothing conquered; the load fills it in).
+   */
+  bosses?: BossesState;
+}
+
+/** B1: what has become of the prefecture bosses (docs/02_systems_spec.md §12). Keys: JIS prefecture code. */
+export interface BossesState {
+  /** Prefecture → the day its boss fell. */
+  beaten: Record<string, number>;
+  /** Prefecture → the day all its cells were clear (制覇). */
+  conquered: Record<string, number>;
+  /** The revival bases, one in each beaten boss's cell. */
+  bases: RevivalBase[];
+}
+
+/** B1: 復興拠点 — a camp where a boss fell: rounds, a bed, fuel; nobody lives there. */
+export interface RevivalBase {
+  id: EntityId;
+  pref: number;
+  cell: CellId;
+  day: number;
+  /** Rounds in its store (REVIVAL.ammoCap; refilled every day). */
+  ammo: number;
+  /** Where it stands in the cell's area (the boss's den). */
+  pos: [number, number];
+}
+
+/**
+ * B1: a body of a prefecture boss in the operation area (runtime only, like the zombies: never
+ * saved, so a loaded game finds the boss asleep in its den at full health).
+ */
+export interface BossBody {
+  /** BossDef id and which of its bodies (data/bosses). */
+  boss: string;
+  body: number;
+  pos: [number, number, number];
+  yaw: number;
+  hp: number;
+  /** Health at the start (× the players present in a multiplayer room). */
+  maxHp: number;
+  state: 'sleep' | 'wake' | 'move' | 'windup' | 'active' | 'recover' | 'down';
+  /** Time in this state (s). */
+  t: number;
+  /** The attack under way (index into the body's attacks), -1 none. */
+  attack: number;
+  /** Cooldown left of each attack (s). */
+  cds: number[];
+  phase: number;
+  /** A pair whose other half fell. */
+  enraged?: boolean;
+  /** Pose 0..1 (reared / mouth open), eased; stagger left (s); time since a weak hit last staggered it. */
+  pose: number;
+  flinch: number;
+  weakT: number;
+  /** Distance walked (the gait of the shape), ground speed now (m/s). */
+  gait: number;
+  speed: number;
+  /** A charge's locked direction (unit x, z); where a blow is aimed. */
+  aim: [number, number];
+  /** Whom it is after: a player's room id (0 the local / host player), a companion's body (< 0); null nobody. */
+  target: number | null;
+  /** Seconds with no living player in the territory. */
+  away: number;
+  /** Who this blow has hit already (a charge hurts each once). */
+  struck: number[];
+  /** Zombies it has called up that are still about. */
+  minions: number[];
+}
+
+/** B1: a boss's projectile in flight (a shisa's fireball). */
+export interface BossShot {
+  id: EntityId;
+  pos: [number, number, number];
+  vel: [number, number, number];
+  t: number;
+  damage: number;
+  radius: number;
 }
 
 /** N1: a night in bed. */
@@ -424,6 +503,9 @@ export interface TacticalState {
   hideouts?: { spot: number; pos: [number, number]; met: boolean; sure?: boolean; elite?: number; y?: number }[];
   /** MP2: where players fell in a multiplayer game, with what they carried (their team-mates can take it with E). */
   remains?: Remains[];
+  /** B1: the boss of this cell (runtime only; packState drops it) and its projectiles. */
+  bosses?: BossBody[];
+  bossShots?: BossShot[];
 }
 /** MP2: a fallen player's body and pack. `pid` the player's room id. */
 export interface Remains {
@@ -939,5 +1021,6 @@ export function createInitialState(seed: number, difficulty: Difficulty): GameSt
       allocation: { ...BALANCE.research.defaultAllocation },
     },
     flags: {},
+    bosses: { beaten: {}, conquered: {}, bases: [] },
   };
 }

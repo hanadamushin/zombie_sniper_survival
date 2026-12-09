@@ -24,6 +24,12 @@ export interface InfectionExtras {
   attraction?: { cell: CellId; weight: number }[];
   /** Cells whose zombie inflow should be reported (home base). */
   watch?: CellId[];
+  /**
+   * B1: cells closed to the dead (indexed by cell id, 1 = closed): a prefecture being cleared after
+   * its boss fell, or conquered (sim/world/conquest.ts). No zombie migrates or is carried into
+   * them, and nobody there is infected or turns.
+   */
+  closed?: Uint8Array | null;
 }
 
 export interface InfectionStats {
@@ -167,13 +173,14 @@ export function stepInfection(cells: InfectionCells, grid: StaticGrid, day: numb
   const { n, ids, land, nb, dS, dZ, attract, isMountain, popById } = t;
   const stats: InfectionStats = { attacked: 0, turned: 0, hidden: 0, died: 0, killed: 0, moved: 0, inflow: [] };
   const resist = day < P.resistCollapseDay ? RESIST_EARLY : RESIST_LATE;
+  const closed = extras?.closed ?? null;
 
   // 1 + 2: infection and resistance
   for (let k = 0; k < n; k++) {
     const id = ids[k]!;
     let s = S[id]!;
     let z = Z[id]!;
-    if (z <= 0 || s <= 0) continue;
+    if (z <= 0 || s <= 0 || (closed && closed[id])) continue;
     const l = land[k]!;
     const attacked = Math.min(s, sround((P.beta * LAND_BETA[l]! * s * z) / (s + z + 1), rng));
     if (attacked > 0) {
@@ -238,6 +245,7 @@ export function stepInfection(cells: InfectionCells, grid: StaticGrid, day: numb
       const a = t.hubFrom[i]!;
       const z = Z[a]!;
       if (z <= 0) continue;
+      if (closed && closed[t.hubTo[i]!]) continue;
       const sent = Math.min(z + dZ[a]!, sround(z * P.hubRate, rng));
       if (sent <= 0) continue;
       dZ[a]! -= sent;
@@ -269,7 +277,7 @@ export function stepInfection(cells: InfectionCells, grid: StaticGrid, day: numb
     let open = 0;
     for (let j = 0; j < 8; j++) {
       const o = nb[k * 8 + j]!;
-      if (o < 0 || isMountain[o]) {
+      if (o < 0 || isMountain[o] || (closed && closed[o])) {
         w8[j] = -1;
         continue;
       }
@@ -313,7 +321,7 @@ export function stepInfection(cells: InfectionCells, grid: StaticGrid, day: numb
   for (let k = 0; k < n; k++) {
     const id = ids[k]!;
     const s = S[id]!;
-    if (collapsing && s > 0) {
+    if (collapsing && s > 0 && !(closed && closed[id])) {
       const l = land[k]!;
       const gone = s <= 10 ? s : Math.min(s, sround(s * P.collapseRate, rng));
       const hidden = sround(gone * HIDE_COLLAPSE[l]!, rng);

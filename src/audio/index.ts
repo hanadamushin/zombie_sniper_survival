@@ -308,6 +308,40 @@ export function createAudio(deps: Deps): Audio {
     synth.tone(out, { freq: 180, to: 90, decay: 0.25, gain: 0.3, filter: { type: 'lowpass', freq: 600 } });
   };
 
+  /** B1: a boss's roar: a huge, low voice that carries far. */
+  const roar = (x: number, z: number, level: number): void => {
+    if (!synth) return;
+    const place = placeOf(x, z);
+    const out = synth.out('sfx', level, place, { near: 20, far: 900 });
+    if (!out) return;
+    const t = synth.now + place.dist / S.soundSpeed;
+    const base = rand(42, 55);
+    synth.tone(out, { at: t, type: 'sawtooth', freq: base * 1.3, to: base * 0.75, attack: 0.35, decay: 1.6, gain: 0.7, filter: { type: 'bandpass', freq: 380, q: 2 } });
+    synth.tone(out, { at: t, type: 'sawtooth', freq: base * 2.02, to: base * 1.4, attack: 0.35, decay: 1.4, gain: 0.35, filter: { type: 'bandpass', freq: 900, q: 3 } });
+    synth.noise(out, { at: t, attack: 0.3, decay: 1.5, gain: 0.35, filter: 'lowpass', freq: 900, to: 200 });
+  };
+  /** B1: the ground shakes (a slam, a charge's end, a body falling). */
+  const quake = (x: number, z: number, level: number): void => {
+    if (!synth) return;
+    const place = placeOf(x, z);
+    const out = synth.out('sfx', level, place, { near: 10, far: 600 });
+    if (!out) return;
+    const t = synth.now + place.dist / S.soundSpeed;
+    synth.noise(out, { at: t, decay: 0.9, gain: 0.9, filter: 'lowpass', freq: 500, to: 60 });
+    synth.tone(out, { at: t, freq: 52, to: 30, decay: 0.9, gain: 0.8 });
+  };
+  /** B1: a round in a boss's body: heavier than in a zombie. */
+  const flesh = (x: number, z: number): void => {
+    if (!synth) return;
+    const place = placeOf(x, z);
+    const out = synth.out('sfx', S.impact.level * 1.3, place, S.falloff);
+    if (!out) return;
+    const t = synth.now + place.dist / S.soundSpeed;
+    synth.noise(out, { at: t, decay: 0.18, gain: 0.9, filter: 'lowpass', freq: 700, to: 120 });
+    synth.tone(out, { at: t, freq: 95, to: 50, decay: 0.16, gain: 0.6 });
+  };
+  let lastBossHit = 0;
+
   // Walls are hit many times a second during a raid: keep it to a pulse.
   let lastWall = 0;
 
@@ -381,6 +415,23 @@ export function createAudio(deps: Deps): Audio {
       case 'rescuedLost': low(0.2); break;
       case 'expeditionReturned': knock(3, 0.3); break;
       case 'resupplied': click(0.4, 1800); click(0.3, 2600); break;
+      // B1: prefecture bosses
+      case 'bossWoke': if (tactical) { const b = st?.tactical?.bosses?.[0]; roar(b?.pos[0] ?? 0, b?.pos[2] ?? 0, 0.9); } break;
+      case 'bossPhase': if (tactical) { const b = st?.tactical?.bosses?.[e.body]; roar(b?.pos[0] ?? 0, b?.pos[2] ?? 0, 0.8); } break;
+      case 'bossAttack': if (tactical && e.kind === 'summon') { const b = st?.tactical?.bosses?.[e.body]; roar(b?.pos[0] ?? 0, b?.pos[2] ?? 0, 0.7); } break;
+      case 'bossImpact': if (tactical) quake(e.pos[0], e.pos[2], 0.7); break;
+      case 'bossBodyDown': if (tactical) { const b = st?.tactical?.bosses?.[e.body]; quake(b?.pos[0] ?? 0, b?.pos[2] ?? 0, 0.9); } break;
+      case 'bossHit': {
+        const now = performance.now();
+        if (!tactical || now - lastBossHit < 60) break;
+        lastBossHit = now;
+        flesh(e.pos[0], e.pos[2]);
+        if (e.weak) headshot(0);
+        break;
+      }
+      case 'bossDefeated': chime([261.6, 329.6, 392, 523.3, 659.3, 784], 0.42, 0.22, 'triangle'); break;
+      case 'prefConquered': chime([392, 523.3, 784], 0.3, 0.16, 'triangle'); break;
+      case 'bossReset': low(0.3); break;
       case 'outpostFounded': chime([392, 523.3, 659.3], 0.3, 0.16, 'triangle'); break;
       case 'outpostLost': bell(1, 0.35); low(0.3); break;
       case 'wagesPaid': if (e.unpaid > 0) ui('warn'); break;

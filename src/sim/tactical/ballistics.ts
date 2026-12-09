@@ -18,6 +18,7 @@ import { damageZombie, hitZombie, zombieById } from './zombies.ts';
 import { dropArrow } from './loadout.ts';
 import { WEAPONS } from '../../data/weapons.ts';
 import { ctxFor, playerById } from './party.ts';
+import { damageBoss, hitBosses } from './boss.ts';
 import { rewindSlack, rewound } from './rewind.ts';
 
 export const SUBSTEPS = 4;
@@ -173,7 +174,9 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
       d[1] /= len;
       d[2] /= len;
       const wall = raycastWorld(map, p0, d, len);
-      const limit = wall ? wall.dist : len;
+      // B1: a boss's body in front of the wall stops the round (after any zombie before it).
+      const boss = t.bosses && t.bosses.length > 0 ? hitBosses(t, p0, d, wall ? wall.dist : len) : null;
+      const limit = boss ? boss.t : wall ? wall.dist : len;
       candidates.length = 0;
       dynamic.querySegment(p0[0], p0[2], b.pos[0], b.pos[2], 2.5 + (back > 0 ? rewindSlack(back) : 0), candidates);
       // Bodies along this chord, nearest first (a bullet may pass through several).
@@ -205,7 +208,12 @@ export function updateBullets(state: GameState, area: TacticalArea, ctx: SimCont
           rest = [z.pos[0], z.pos[1] + 0.05, z.pos[2]];
         }
       }
-      if (!done && wall) {
+      if (!done && boss) {
+        const pos: Vec3 = [p0[0] + d[0] * boss.t, p0[1] + d[1] * boss.t, p0[2] + d[2] * boss.t];
+        damageBoss(state, area, c, boss, b.dmgMul, pos, d);
+        done = true;
+        rest = null;
+      } else if (!done && wall) {
         c.emit({ type: 'bulletHit', zombie: null, part: null, pos: wall.pos, surface: wall.kind as HitSurface, dir: [d[0], d[1], d[2]], range: b.dist + wall.dist });
         done = true;
         rest = [wall.pos[0] - d[0] * 0.3, wall.pos[1], wall.pos[2] - d[2] * 0.3];

@@ -7,6 +7,9 @@
 
 import { ALL_TECH_IDS, grantTech, researchHour } from './sim/research/index.ts';
 import { debugFulfilVictory } from './sim/research/victory.ts';
+import { BOSS_BY_PREF, BOSS_LAIRS, BOSSES } from './data/bosses/index.ts';
+import { debugHurtBoss, denOf, partWorld } from './sim/tactical/boss.ts';
+import { isBeaten, prefCells, sweepInfo } from './sim/world/conquest.ts';
 import { createStepper } from './core/loop.ts';
 import { AUTO_SLOT, createDefaultSaveStore, createMpSaveStore, listSaves, loadGame, MP_SLOT, saveGame, type SaveMeta, type SlotId } from './core/save.ts';
 import { restForResume } from './sim/tactical/peers.ts';
@@ -653,6 +656,18 @@ interface DebugApi {
   jeep(): { cell: number; fuel: number; at: { x: number; y: number; z: number; rot: number } | null } | null;
   /** V1 e2e: n people hide a step from the player (E brings them out). */
   hideout(n?: number): void;
+  /** B1 e2e: go to the cell of a prefecture boss (by boss id or JIS prefecture code); returns the cell. */
+  gotoBoss(boss: string | number): number | null;
+  /** B1 e2e: the boss of the area the player is in (its den, territory, bodies) or null. */
+  bossInfo(): { boss: string; pref: number; den: [number, number]; radius: number; bodies: { body: number; state: string; hp: number; maxHp: number; phase: number; enraged: boolean; pos: [number, number, number]; yaw: number }[]; shots: number } | null;
+  /** B1 e2e: take this share of every standing body's full health (as hits on its body; 1 kills). */
+  hurtBoss(share: number): boolean;
+  /** B1 e2e: the world-space middle of a body's hit part (where to aim), or null. */
+  bossPart(body: number, part: string): [number, number, number] | null;
+  /** B1 e2e: n days pass at once (the time skip of a death: minute / hour / day hooks, no tactical steps) on the next tick. */
+  passDays(n: number): void;
+  /** B1 e2e: a prefecture's land cells (nearest its capital first) with their zombies and intel, how its clearing goes, and the cell its map label sits on. */
+  prefSweep(pref: number): { cells: number[]; z: number[]; intel: number[]; beaten: boolean; cleared: number; total: number; conquered: boolean } | null;
 }
 declare global {
   interface Window {
@@ -753,6 +768,52 @@ window.__game = {
       const j = state?.world.jeep;
       if (!state || !j) return null;
       return { cell: j.cell, fuel: j.fuel, at: jeepInArea(state, mapOf(state)) };
+    },
+    gotoBoss(boss) {
+      const pref = typeof boss === 'number' ? boss : Number(Object.entries(BOSS_BY_PREF).find(([, id]) => id === boss)?.[0] ?? 0);
+      const lair = BOSS_LAIRS[pref];
+      return lair ? window.__game!.debug.gotoCell(lair.cell) : null;
+    },
+    bossInfo() {
+      const t = state?.tactical;
+      const map = state ? mapOf(state) : null;
+      const area = state ? areaOf(state) : null;
+      if (!state || !t || !map || !area || !t.bosses || t.bosses.length === 0) return null;
+      const def = BOSSES[t.bosses[0]!.boss]!;
+      return {
+        boss: def.id,
+        pref: def.pref,
+        den: [...denOf(map, def)] as [number, number],
+        radius: def.radius,
+        bodies: t.bosses.map((b) => ({ body: b.body, state: b.state, hp: b.hp, maxHp: b.maxHp, phase: b.phase, enraged: b.enraged === true, pos: [...b.pos] as [number, number, number], yaw: b.yaw })),
+        shots: t.bossShots?.length ?? 0,
+      };
+    },
+    hurtBoss(share) {
+      const area = state ? areaOf(state) : null;
+      if (!state || !area) return false;
+      return debugHurtBoss(state, area, { dt: 0, input: emptyInputFrame(), emit: (e) => sim.events.emit(e), prevEvents: [], grid, warn: (m) => console.warn(m) }, share);
+    },
+    bossPart(body, part) {
+      const b = state?.tactical?.bosses?.find((x) => x.body === body);
+      return b ? partWorld(b, part) : null;
+    },
+    passDays(n) {
+      if (state) state.flags.skipMinutes = Math.round(n * 1440);
+    },
+    prefSweep(pref) {
+      if (!state || !grid) return null;
+      const cells = prefCells(grid, pref);
+      const info = sweepInfo(state, grid, pref);
+      return {
+        cells: [...cells],
+        z: cells.map((id) => state!.world.cells.Z[id] ?? 0),
+        intel: cells.map((id) => state!.world.cells.intel[id] ?? 0),
+        beaten: isBeaten(state, pref),
+        cleared: info?.cleared ?? 0,
+        total: cells.length,
+        conquered: info?.conquered ?? false,
+      };
     },
     hideout(n = 1) {
       const t = state?.tactical;

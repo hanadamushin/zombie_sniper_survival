@@ -40,6 +40,8 @@ import { MAX_MEMBERS } from '../../net/protocol.ts';
 import { settings } from '../../settings.ts';
 import { tk } from '../command/format.ts';
 import { t, type TextKey } from '../i18n/ja.ts';
+import { BossBars, bossFighting, BossGuide, bossGuide } from './Boss.tsx';
+import { revivalAt } from '../../sim/world/conquest.ts';
 import { setStyle, useLive } from '../live.ts';
 import type { UiActions } from '../store.ts';
 import { Banner, Delta, HintLine, Objectives, Toasts, useServices } from './common.tsx';
@@ -454,7 +456,12 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const car = carAt && carAt.dist > JEEP.hintDist ? carAt : null;
   const cache = dead || playerAtHome(state) ? null : cacheInReach(state, grid, mapOf(state));
   const post = playerAtHome(state) || state.world.travel ? undefined : outpostAt(state, p.cell);
-  const supply = playerAtHome(state) ? state.colony.stock.ammo : post ? post.ammo : stashHere ? (stashHere.open ? stashHere.left : 0) : (cache?.left ?? 0);
+  // B1: a revival base keeps rounds too (anywhere in its cell, like an outpost).
+  const camp = playerAtHome(state) || post || state.world.travel ? undefined : revivalAt(state, p.cell);
+  const supply = playerAtHome(state) ? state.colony.stock.ammo : post ? post.ammo : camp ? camp.ammo : stashHere ? (stashHere.open ? stashHere.left : 0) : (cache?.left ?? 0);
+  // B1: the prefecture boss nearby (its territory), and its bars once it fights.
+  const boss = dead ? null : bossGuide(state, grid);
+  const fight = bossFighting(state);
   const carried = p.inv.ammo ?? 0;
   const canResupply = !dead && supply >= 1 && carried < playerAmmoMax(state);
   // Rangefinder (W6a) and observation records (S2): what the reticle rests on.
@@ -476,7 +483,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
     return p.loadout.slots[slot]?.id ?? null;
   })() : null;
   return (
-    <div class={`mode-layer tactical${scoped ? ' scoped' : ''}`} data-testid="mode-tactical">
+    <div class={`mode-layer tactical${scoped ? ' scoped' : ''}${fight ? ' boss-fight' : ''}`} data-testid="mode-tactical">
       <ScreenFx />
       <Compass state={state} />
       {!range && <Objectives state={state} grid={grid} />}
@@ -519,9 +526,10 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
         {!dead && !range && !hireHint && <HintLine state={state} actions={actions} where="tactical" />}
         {hireHint && <div class="guide" data-testid="hud-hire-hint">{t('hud.hireHint', { n: state.colony.candidates.length })}</div>}
       </div>
-      {(supplyAt || boat || few || car) && (
+      {(supplyAt || boat || few || car || boss) && (
         <div class="supply-stack">
           {few && <RaidLeft state={state} few={few} />}
+          {boss && <BossGuide state={state} guide={boss} />}
           {car && (
             <div class="hud-box supply-hint jeep-hint" data-testid="hud-jeep" data-dist={Math.round(car.dist)}>
               <span class="arrow" style={{ transform: `rotate(${(-car.turn).toFixed(2)}rad)` }}>▲</span>
@@ -540,7 +548,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
                 dist: fmtDist(supplyAt.dist),
                 n: supplyAt.point.ammo,
               }) : t(supplyAt.point.ammo > 0 ? 'hud.supply' : 'hud.supplyNone', {
-                name: supplyAt.point.kind === 'home' ? t('world.home') : t(`world.outpost.tier.${outpostAt(state, supplyAt.point.cell)?.tier ?? 1}` as TextKey),
+                name: supplyAt.point.kind === 'home' ? t('world.home') : supplyAt.point.kind === 'revival' ? t('world.revival') : t(`world.outpost.tier.${outpostAt(state, supplyAt.point.cell)?.tier ?? 1}` as TextKey),
                 dir: t(`compass.${supplyAt.dir}` as TextKey),
                 dist: fmtDist(supplyAt.dist),
               })}</span>
@@ -562,6 +570,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
         </div>
       )}
       <RaidArrow state={state} />
+      <BossBars state={state} />
       <KillMark />
       <Toasts />
       <Banner />
@@ -588,7 +597,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           {t('hud.ears', { n: p.inv.ears ?? 0 })}
           <Delta value={p.inv.ears ?? 0} testId="hud-ears-delta" />
         </span>
-        {canResupply && <span class="resupply" data-testid="hud-resupply" data-cache={cache && !post ? 'true' : 'false'}>{cache && !post ? t('hud.cache', { n: cache.left }) : t('hud.resupply', { n: Math.floor(supply) })}</span>}
+        {canResupply && <span class="resupply" data-testid="hud-resupply" data-cache={cache && !post && !camp ? 'true' : 'false'}>{cache && !post && !camp ? t('hud.cache', { n: cache.left }) : t('hud.resupply', { n: Math.floor(supply) })}</span>}
         <span class="mag-size sr-only">{def.magSize}</span>
       </div>
       {dead && (

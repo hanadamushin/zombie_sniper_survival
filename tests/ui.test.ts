@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, emptyInputFrame, type GameState } from '../src/core/types.ts';
 import { BALANCE } from '../src/data/balance.ts';
+import { RESEARCH } from '../src/data/techs.ts';
 import { createSim } from '../src/sim/index.ts';
 import { defaultSettings, sanitizeSettings } from '../src/settings.ts';
 import { nextStep, objectives, stepDone } from '../src/ui/guide.ts';
@@ -98,7 +99,7 @@ describe('first steps (08)', () => {
     const o = objectives(s, null);
     expect(o.items.length).toBe(3);
     expect(o.items[0]!.id).toBe('move');
-    expect(o.nation).toContain('60');
+    expect(o.nation).toContain(`制覇 0 / ${RESEARCH.victory.prefectures}（全 47）`); // B1: the founding asks for prefectures
   });
 
   it('every hint, objective and warning text exists', () => {

@@ -20,7 +20,7 @@ const WAKE_HOLD = 2.6;
 
 interface Woke {
   at: number;
-  reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved';
+  reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved' | 'boss';
   day: number;
   minute: number;
 }

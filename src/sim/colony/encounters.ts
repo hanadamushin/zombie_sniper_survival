@@ -2,6 +2,7 @@
 // (E to talk -> candidates), searching a building, handing in ears at home, taking ammunition.
 
 import { isStation, outpostAt, resupplyAtOutpost, resupplyFromCache } from '../world/outposts.ts';
+import { resupplyAtRevival, revivalAt } from '../world/conquest.ts';
 import { randRange, stream } from '../../core/rng.ts';
 import type { EntityId, GameState, ResourceId, StaticGrid, Survivor, TacticalState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
@@ -412,6 +413,8 @@ export function resupply(c: ColonyCtx): string | null {
   if (!playerAtHome(state)) {
     // 06: outposts hold their own ammunition; 07c: elsewhere, a cache within reach.
     if (outpostAt(state, state.player.cell)) return resupplyAtOutpost(c);
+    // B1: a revival base keeps a store of rounds.
+    if (revivalAt(state, state.player.cell)) return resupplyAtRevival(c);
     // O1: a hidden stash's supply point, when the player stands at it.
     if (stashInReach(state)) return takeFromStash(c);
     return resupplyFromCache(c, mapOf(state));

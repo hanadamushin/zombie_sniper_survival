@@ -14,7 +14,7 @@ import { continuationFrame, type GameState, type InputFrame, type PeerFrame, typ
 import { BALANCE } from '../data/balance.ts';
 import { NET } from '../data/net.ts';
 import { WEAPON_ORDER } from '../data/weapons.ts';
-import { BIN, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
+import { BIN, type BossMsg, type GearMsg, type PinMsg, type SelfMsg, type ShotMsg } from './protocol.ts';
 import { decodeInput, SnapshotEncoder, type PeerPose } from './snapshot.ts';
 import { encodeStateBytes, statePayload } from './sync.ts';
 
@@ -38,6 +38,8 @@ export const FORWARDED_EVENTS: ReadonlySet<GameEventType> = new Set<GameEventTyp
   'sleepStarted', 'sleepEnded', 'sleepVote',
   // V1: the people under the party's protection
   'rescued', 'rescuedLeft', 'rescuedWalked', 'rescuedJoined', 'rescuedLost',
+  // B1: the prefecture boss (everyone fights it; its fall counts for everyone)
+  'bossWoke', 'bossHit', 'bossAttack', 'bossImpact', 'bossPhase', 'bossReset', 'bossBodyDown', 'bossDefeated', 'prefConquered',
 ]);
 
 /**
@@ -135,6 +137,8 @@ export class HostSession {
   private off: () => void;
   private state: GameState | null = null;
   private remainsSig = '';
+  /** B1: the boss as last sent (sent again only when it changed). */
+  private bossSig = '';
   private mpSig = '';
   /** MP4: the host's game is under way (a guest who joins now is a late one). */
   private playing = false;
@@ -435,6 +439,7 @@ export class HostSession {
 
     let full = false;
     if (this.keyAll || this.keysFor.size) {
+      this.bossSig = ''; // B1: the boss follows the keyframe
       const t0 = performance.now();
       const route = this.keyAll || this.keysFor.size > 1 ? 0 : [...this.keysFor][0]!;
       const json = new TextEncoder().encode(JSON.stringify(statePayload(state, 'key', true)));
@@ -469,6 +474,7 @@ export class HostSession {
     this.sizes.snap = snap.length;
     this.sizes.snaps++;
     this.queue(() => this.link.send(snap));
+    this.sendBoss(state);
 
     if (now - this.lastMeta >= NET.metaSeconds * 1000 || now >= this.metaSoon) {
       const t1 = performance.now();
@@ -480,6 +486,22 @@ export class HostSession {
       this.metaSoon = Infinity;
       this.queueState(json, 0, 'meta');
     }
+  }
+
+  /** B1: the area's boss (not part of the snapshots or the slow state), whenever it changed. */
+  private sendBoss(state: GameState): void {
+    const t = state.tactical;
+    if (!t?.bosses || t.bosses.length === 0) return;
+    const msg: BossMsg = { cell: t.cell, seed: t.mapSeed, bosses: t.bosses, shots: t.bossShots ?? [] };
+    const text = JSON.stringify(msg);
+    if (text === this.bossSig) return;
+    this.bossSig = text;
+    const bytes = new TextEncoder().encode(text);
+    const out = new Uint8Array(bytes.length + 2);
+    out[0] = 0;
+    out[1] = BIN.boss;
+    out.set(bytes, 2);
+    this.queue(() => this.link.send(out));
   }
 
   /** Keep the order of everything sent: a keyframe is compressed before the snapshots after it go out. */

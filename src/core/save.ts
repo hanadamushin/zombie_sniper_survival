@@ -54,12 +54,19 @@ export function packState(state: GameState): GameState {
     // Resuming inside the pause menu would be confusing; the command layer needs no pointer lock.
     mode: state.mode === 'menu' ? 'command' : state.mode,
     // 04: after a load the zombies are placed again from the cell's Z (populated: false); bodies and their ears are gone.
-    tactical: state.tactical ? { ...state.tactical, zombies: [], corpses: [], bullets: [], populated: false } : null,
+    // B1: a boss is not saved either: it is back asleep in its den at full health after a load.
+    tactical: state.tactical ? stripBosses({ ...state.tactical, zombies: [], corpses: [], bullets: [], populated: false }) : null,
     // 06: raiders on the map are not saved either; they come in again with the next waves.
     build: state.build.raid
       ? { ...state.build, raid: { ...state.build.raid, toSpawn: state.build.raid.toSpawn + (state.tactical?.zombies ?? []).reduce((n, z) => n + (z.raid && z.state !== 'down' ? 1 : 0), 0) } }
       : state.build,
   };
+}
+
+function stripBosses(t: NonNullable<GameState['tactical']>): NonNullable<GameState['tactical']> {
+  delete t.bosses;
+  delete t.bossShots;
+  return t;
 }
 
 export function serialize(state: GameState): string {
@@ -223,6 +230,19 @@ export function validate(state: GameState): GameState {
   const r = state.research;
   if (!Array.isArray(r.done) || !Array.isArray(r.locked) || !isObj(r.active) || !isObj(r.allocation)) bad('research');
   if (state.tactical !== null && (!isObj(state.tactical) || !Array.isArray(state.tactical.lootSpots))) bad('tactical');
+  // B1: the bosses beaten, the prefectures conquered, the revival bases.
+  if (state.bosses !== undefined) {
+    const b = state.bosses as unknown as Record<string, unknown>;
+    if (!isObj(b) || !isObj(b.beaten) || !isObj(b.conquered) || !Array.isArray(b.bases)) bad('bosses');
+    for (const k in state.bosses.beaten) num(state.bosses.beaten[k], 'bosses.beaten');
+    for (const k in state.bosses.conquered) num(state.bosses.conquered[k], 'bosses.conquered');
+    for (const base of state.bosses.bases) {
+      if (!isObj(base) || !Array.isArray(base.pos) || base.pos.length !== 2) bad('bosses.bases');
+      num(base.cell, 'bosses.bases.cell');
+      num(base.pref, 'bosses.bases.pref');
+      num(base.ammo, 'bosses.bases.ammo');
+    }
+  }
   return state;
 }
 
@@ -442,3 +462,7 @@ MIGRATIONS[13] = (old) => {
   if (!world || world.jeep !== undefined || world.homeCell === null || world.homeCell === undefined) return { ...old };
   return { ...old, world: { ...world, jeep: { cell: world.homeCell, pos: null, fuel: JEEP.startFuel } } };
 };
+
+// 14 -> 15 (B1): the prefecture bosses. In an older game every boss is alive and no prefecture is
+// conquered; the bosses themselves are runtime (TacticalState.bosses) and come back asleep in their dens.
+MIGRATIONS[14] = (old) => (old.bosses !== undefined ? { ...old } : { ...old, bosses: { beaten: {}, conquered: {}, bases: [] } });

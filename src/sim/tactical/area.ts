@@ -22,6 +22,9 @@ import { BALANCE } from '../../data/balance.ts';
 import { WEAPON_ORDER } from '../../data/weapons.ts';
 import { freshItem, quiverMax } from './loadout.ts';
 import { hasRealData, realAreaOf, realPending, requestRealArea } from '../world/realAreas.ts';
+import { bossAtCell } from '../../data/bosses/index.ts';
+import { bossSafeSpawn, denOf } from './boss.ts';
+import { isBeaten, revivalAt } from '../world/conquest.ts';
 
 export interface TacticalArea {
   map: TacticalMap;
@@ -215,9 +218,26 @@ export function ensureArea(state: GameState, grid: StaticGrid | null): TacticalA
   areas.set(tactical, area);
   applyKeys(state, map);
   // Home: the middle of the base. Elsewhere: on the road at the edge of the area, facing in.
-  if (params.isHome) placePlayer(state.player, map, map.spawn.home[0], map.spawn.home[1], 0);
-  else placePlayer(state.player, map, map.spawn.edge[0], map.spawn.edge[1], map.spawn.edgeYaw);
+  const at = arrivalSpot(state, map, cell);
+  placePlayer(state.player, map, at.x, at.z, at.yaw);
   return area;
+}
+
+/**
+ * Where someone arriving in this cell by road (or revived in it) starts: the middle of the base at
+ * home; B1: beside the camp of a revival base; outside the territory of a boss still alive; else
+ * on the road at the edge of the area, facing in.
+ */
+export function arrivalSpot(state: GameState, map: TacticalMap, cell: CellId): { x: number; z: number; yaw: number } {
+  if (map.params.isHome) return { x: map.spawn.home[0], z: map.spawn.home[1], yaw: 0 };
+  const base = revivalAt(state, cell);
+  if (base) return { x: base.pos[0] + 7, z: base.pos[1] + 7, yaw: Math.PI / 4 };
+  const boss = state.flags.range ? undefined : bossAtCell(cell);
+  if (boss && !isBeaten(state, boss.pref)) {
+    const safe = bossSafeSpawn(map, denOf(map, boss), boss.radius);
+    if (safe) return safe;
+  }
+  return { x: map.spawn.edge[0], z: map.spawn.edge[1], yaw: map.spawn.edgeYaw };
 }
 
 // ---------------------------------------------------------------------------------------------

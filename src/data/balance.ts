@@ -457,6 +457,11 @@ export const BALANCE = {
       /** Ears on a body (× `combat.ears.perCorpse`; a fraction is a chance of one more). */
       ears: [1, 1, 1, 1, 1],
       /**
+       * B1: a prefecture boss's health (× each body's `hp` in data/bosses). More guns on it, more
+       * health: a fight lasts about as long as alone (docs/balance_log.md §18).
+       */
+      bossHp: [1, 1, 1.7, 2.4, 3.0],
+      /**
        * Signing fees and wages (the client's rule: more players gather ears faster, so people cost
        * more). Ear income grows x1.3 / x1.7 / x1.8 with 2 / 3 / 4 players (balance_log §14), so a
        * flat x2 hired more slowly than playing alone; these keep the pace at x0.90-0.99 of solo.

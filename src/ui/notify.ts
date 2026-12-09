@@ -8,6 +8,9 @@ import { BALANCE } from '../data/balance.ts';
 import type { EventBus, GameEvent } from '../core/events.ts';
 import type { GameState, LogEntry, StaticGrid } from '../core/types.ts';
 import { cellTactical } from '../sim/world/derive.ts';
+import { BOSSES, CONQUEST } from '../data/bosses/index.ts';
+import { RESEARCH } from '../data/techs.ts';
+import { PREFECTURES } from '../sim/research/victory.ts';
 import { logText, tk } from './command/format.ts';
 import { cellName } from './world/info.ts';
 import { t, type TextKey } from './i18n/ja.ts';
@@ -30,7 +33,7 @@ export interface Notice {
 }
 
 export interface Banner {
-  kind: 'cell' | 'era' | 'raid' | 'mate';
+  kind: 'cell' | 'era' | 'raid' | 'mate' | 'boss';
   title: string;
   sub: string;
   at: number;
@@ -66,12 +69,14 @@ const LEVEL_OF: Record<string, NoticeLevel> = {
   // V1: the people under protection
   'log.rescued': 'good', 'log.rescuedArrived': 'good', 'log.rescuedRejoined': 'good', 'log.rescuedLeft': 'warn', 'log.rescuedLeftFell': 'warn',
   'log.rescuedWalked': 'warn', 'log.rescuedGone': 'warn', 'log.rescueFull': 'warn', 'log.rescuedListFull': 'warn', 'log.rescuedDied': 'danger',
+  // B1: prefecture bosses and conquest
+  'log.bossDefeated': 'good', 'log.prefConquered': 'good', 'log.prefSweep': 'info',
 };
 /** Seconds a toast stays up, by level. */
 const LIFE: Record<NoticeLevel, number> = { info: 4.5, good: 5, warn: 6.5, danger: 9 };
 /** Commands whose refusal the player should hear about (others come from dragging and would be noise). */
 /** MP2: kinds of colony log lines that are news for every player, whoever's doing they were. */
-const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health']);
+const SHARED_LOG_KINDS: ReadonlySet<string> = new Set(['death', 'people', 'defense', 'outpost', 'expedition', 'build', 'research', 'morale', 'health', 'boss']);
 
 const SAY_NO = new Set(['mp', 'mpVote', 'hire', 'assignJob', 'startResearch', 'sendExpedition', 'foundOutpost', 'upgradeOutpost', 'travel', 'buyFood', 'buySupply', 'dismiss', 'assignGarrison', 'outpostRoles', 'outpostPriority', 'outpostHire', 'companion', 'companionOrder', 'companionWeapon', 'renameSurvivor']);
 
@@ -186,6 +191,27 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
           onChange();
         }
         break;
+      // B1: a boss beaten and a prefecture conquered are announced across the middle, as a new era is.
+      case 'bossDefeated': {
+        const grid = getGrid();
+        banner = { kind: 'boss', title: t('banner.bossDefeated', { name: tk(`boss.title.${e.boss}`) }), sub: t('banner.bossDefeatedSub', { pref: grid?.prefNames[e.pref] ?? '', days: CONQUEST.days }), at: performance.now() };
+        rev++;
+        onChange();
+        break;
+      }
+      case 'prefConquered': {
+        const grid = getGrid();
+        banner = { kind: 'boss', title: t('banner.prefConquered', { pref: grid?.prefNames[e.pref] ?? '' }), sub: t('banner.prefConqueredSub', { n: e.n, need: RESEARCH.victory.prefectures, all: PREFECTURES }), at: performance.now() };
+        rev++;
+        onChange();
+        break;
+      }
+      case 'bossReset':
+        push('warn', t('note.bossReset', { name: tk(`boss.title.${e.boss}`) }));
+        break;
+      case 'bossPhase':
+        push(e.enraged ? 'danger' : 'warn', t(e.enraged ? 'note.bossEnraged' : 'note.bossPhase', { name: tk(`boss.${bodyName(e.boss, e.body)}`) }));
+        break;
       case 'eraAdvanced':
         banner = { kind: 'era', title: t('banner.era', { era: tk(`tech.era.${e.era}`) }), sub: tk(`banner.era.${e.era}`), at: performance.now() };
         rev++;
@@ -215,7 +241,7 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
     history: () => all,
     banner(now = performance.now()) {
       if (!banner) return null;
-      return now - banner.at < (banner.kind === 'era' || banner.kind === 'mate' ? 5000 : 3600) ? banner : null;
+      return now - banner.at < (banner.kind === 'era' || banner.kind === 'mate' || banner.kind === 'boss' ? 5000 : 3600) ? banner : null;
     },
     kill(now = performance.now()) {
       return kill && now - kill.at < 1400 ? kill : null;
@@ -230,6 +256,11 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
       return rev;
     },
   };
+}
+
+/** B1: the name key of a boss's body (the shisa are two). */
+function bodyName(boss: string, body: number): string {
+  return BOSSES[boss]?.bodies[body]?.name ?? boss;
 }
 
 const BEARINGS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;

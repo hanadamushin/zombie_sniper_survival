@@ -100,7 +100,7 @@ const NEAREST = 3;
 export function fuelToPump(state: GameState, grid: StaticGrid, cell: CellId): number {
   if (isStation(state, cell)) return 0;
   const home = state.world.homeCell;
-  const stations = [...(home === null ? [] : [home]), ...state.world.outposts.map((o) => o.cell)];
+  const stations = [...(home === null ? [] : [home]), ...state.world.outposts.map((o) => o.cell), ...(state.bosses?.bases ?? []).map((b) => b.cell)];
   stations.sort((a, b) => cellDistance(grid, cell, a) - cellDistance(grid, cell, b) || a - b);
   let best = Infinity;
   for (const s of stations.slice(0, NEAREST)) {

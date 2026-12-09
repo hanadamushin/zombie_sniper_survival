@@ -1,0 +1,206 @@
+// B1: the prefecture bosses in the operation area (docs/bosses_guide.md).
+//   - each body is a SkinnedMesh built by its shape (./<shape>.ts) from ./rig.ts: 2 draw calls
+//   - its fireballs: one InstancedMesh (1 draw call)
+//   - a revival base's camp (tent, crates, sandbags, the fire, a tall flag): one mesh, 2 draw calls
+// Everything follows TacticalState.bosses / bossShots / GameState.bosses.bases; nothing here
+// changes the state.
+//
+// A new boss: write its shape module and add it to SHAPES below (the key is BossBodyDef.shape).
+
+import * as THREE from 'three';
+import type { BossBody, GameState } from '../../../core/types.ts';
+import { BOSSES } from '../../../data/bosses/index.ts';
+import { mapOf } from '../../../sim/tactical/area.ts';
+import { heightAt } from '../../../sim/tactical/collision.ts';
+import { revivalAt } from '../../../sim/world/conquest.ts';
+import type { FrameInfo, RenderContext, SubRenderer } from '../../index.ts';
+import { DINO_SHAPE } from './dino.ts';
+import { KUMA_SHAPE } from './kuma.ts';
+import { RigBuilder, type PoseInput, type Rig } from './rig.ts';
+import { SHISA_CLOSED, SHISA_OPEN } from './shisa.ts';
+import { UDON_SHAPE } from './udon.ts';
+
+/** A boss's look: its parts and bones, and how it moves them each frame. */
+export interface BossShape {
+  build(r: RigBuilder): void;
+  pose(rig: Rig, p: PoseInput): void;
+  /** Colour of its glowing parts (the fireballs of a spitter take it). */
+  glow: number;
+}
+
+export const SHAPES: Readonly<Record<string, BossShape>> = {
+  kuma: KUMA_SHAPE,
+  shisaOpen: SHISA_OPEN,
+  shisaClosed: SHISA_CLOSED,
+  udon: UDON_SHAPE,
+  dino: DINO_SHAPE,
+};
+
+const MAX_SHOTS = 48;
+/** Seconds a fallen body takes to topple onto its side. */
+const FALL = 1.4;
+
+interface Slot {
+  rig: Rig;
+  group: THREE.Group;
+}
+
+export function createBossRenderer(): SubRenderer {
+  const lit = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const pools = new Map<string, Slot[]>();
+  let scene: THREE.Scene;
+  let clock = 0;
+
+  const shotGeo = new THREE.IcosahedronGeometry(0.7, 1);
+  const shotMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a });
+  const shots = new THREE.InstancedMesh(shotGeo, shotMat, MAX_SHOTS);
+  shots.frustumCulled = false;
+  shots.count = 0;
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const sv = new THREE.Vector3();
+  const pv = new THREE.Vector3();
+
+  const camp = buildCamp(lit, glow);
+  camp.visible = false;
+
+  const slotFor = (shape: string, i: number): Slot | null => {
+    const def = SHAPES[shape];
+    if (!def) return null;
+    let pool = pools.get(shape);
+    if (!pool) pools.set(shape, (pool = []));
+    while (pool.length <= i) {
+      const r = new RigBuilder();
+      def.build(r);
+      const rig = r.build(lit, glow);
+      const group = new THREE.Group();
+      group.add(rig.mesh);
+      group.visible = false;
+      scene.add(group);
+      pool.push({ rig, group });
+    }
+    return pool[i]!;
+  };
+
+  const poseInput: PoseInput = { body: null as unknown as BossBody, time: 0, anim: '', phase: 'idle', k: 0 };
+
+  return {
+    id: 'bosses',
+    init(ctx: RenderContext) {
+      scene = ctx.scene;
+      scene.add(shots);
+      scene.add(camp);
+    },
+    update(state: GameState, frame: FrameInfo) {
+      clock += Math.min(0.1, frame.realDt);
+      const t = state.mode === 'world' ? null : state.tactical;
+      const bodies = t?.bosses ?? [];
+      const usedPerShape = new Map<string, number>();
+      for (const pool of pools.values()) for (const s of pool) s.group.visible = false;
+      for (const b of bodies) {
+        const def = BOSSES[b.boss];
+        const bd = def?.bodies[b.body];
+        if (!bd) continue;
+        const n = usedPerShape.get(bd.shape) ?? 0;
+        usedPerShape.set(bd.shape, n + 1);
+        const slot = slotFor(bd.shape, n);
+        if (!slot) continue;
+        const { group, rig } = slot;
+        group.visible = true;
+        group.position.set(b.pos[0], b.pos[1], b.pos[2]);
+        group.rotation.set(0, b.yaw, 0);
+        group.scale.setScalar(bd.scale);
+        // A stagger: a jolt back; a fall: over onto its side and a little into the ground.
+        const fall = b.state === 'down' ? Math.min(1, b.t / FALL) : 0;
+        const ease = fall * fall * (3 - 2 * fall);
+        rig.mesh.rotation.set(b.flinch > 0 ? -0.12 * Math.min(1, b.flinch * 3) : 0, 0, ease * 1.35);
+        rig.mesh.position.set(ease * bd.radius * 0.6, -ease * bd.radius * 0.35, 0);
+        const atk = b.attack >= 0 ? bd.attacks[b.attack] : undefined;
+        poseInput.body = b;
+        poseInput.time = clock + b.body * 1.7;
+        poseInput.anim = atk?.anim ?? '';
+        poseInput.phase = b.state === 'windup' || b.state === 'active' || b.state === 'recover' || b.state === 'sleep' || b.state === 'wake' || b.state === 'down' ? b.state : b.speed > 0.2 ? 'move' : 'idle';
+        const dur = atk ? (b.state === 'windup' ? atk.windup : b.state === 'active' ? atk.active : b.state === 'recover' ? atk.recover : 0) : b.state === 'wake' ? 2.2 : 0;
+        poseInput.k = dur > 0 ? Math.min(1, b.t / dur) : 0;
+        SHAPES[bd.shape]!.pose(rig, poseInput);
+      }
+      // Fireballs in flight.
+      const list = t?.bossShots ?? [];
+      const n = Math.min(MAX_SHOTS, list.length);
+      const flick = 0.85 + Math.sin(clock * 37) * 0.15;
+      for (let i = 0; i < n; i++) {
+        const s = list[i]!;
+        pv.set(s.pos[0], s.pos[1], s.pos[2]);
+        sv.setScalar(flick * (0.8 + (s.radius / 4) * 0.4));
+        m4.compose(pv, q, sv);
+        shots.setMatrixAt(i, m4);
+      }
+      shots.count = n;
+      shots.visible = n > 0;
+      if (n > 0) shots.instanceMatrix.needsUpdate = true;
+      // The revival base of this cell.
+      const base = t ? revivalAt(state, t.cell) : undefined;
+      const map = base ? mapOf(state) : null;
+      camp.visible = !!(base && map);
+      if (base && map) camp.position.set(base.pos[0], heightAt(map, base.pos[0], base.pos[1]), base.pos[1]);
+    },
+    dispose() {
+      for (const pool of pools.values()) {
+        for (const s of pool) {
+          s.group.removeFromParent();
+          s.rig.mesh.geometry.dispose();
+          s.rig.mesh.skeleton.dispose();
+        }
+      }
+      shots.removeFromParent();
+      shotGeo.dispose();
+      shotMat.dispose();
+      camp.removeFromParent();
+      camp.geometry.dispose();
+      lit.dispose();
+      glow.dispose();
+    },
+  };
+}
+
+/**
+ * 復興拠点: a tent, crates of rounds, sandbags in a ring, a fire in a drum, and a tall pole with a
+ * yellow-green flag (the colour of a cleared cell on the strategic map) seen from far off.
+ */
+function buildCamp(lit: THREE.Material, glow: THREE.Material): THREE.Mesh {
+  const r = new RigBuilder();
+  r.bone('root', null, [0, 0, 0]);
+  const CANVAS = 0x6f7458;
+  const CANVAS2 = 0x5b6048;
+  const WOOD = 0x7a5a36;
+  const CRATE = 0x5d6b3a;
+  const SAND = 0xa89a72;
+  const STEEL = 0x4a4c50;
+  const FLAG = 0xa6d84a;
+  // Tent: a ridge tent of two sloping boxes and the gable ends.
+  r.box('root', [-1.3, 1.1, 0], [2.0, 0.12, 5.2], CANVAS, { rz: 0.82 });
+  r.box('root', [1.3, 1.1, 0], [2.0, 0.12, 5.2], CANVAS2, { rz: -0.82 });
+  r.box('root', [0, 0.9, -2.55], [2.6, 1.8, 0.08], CANVAS2);
+  r.box('root', [0, 0.9, 2.55], [2.6, 1.8, 0.08], CANVAS);
+  // Crates of rounds and the cot beside the tent.
+  for (const [x, z, h] of [[3.2, -1.5, 0.7], [3.2, -0.6, 0.7], [3.9, -1.05, 0.7], [3.55, -1.0, 1.4]] as const) r.box('root', [x, h - 0.35, z], [0.8, 0.7, 0.8], CRATE);
+  r.box('root', [4, 0.35, 2.5], [0.9, 0.12, 2.0], CANVAS);
+  r.box('root', [4, 0.15, 2.5], [0.8, 0.3, 1.9], WOOD);
+  // Sandbags in an open ring.
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.6;
+    r.box('root', [Math.cos(a) * 7.5, 0.35, Math.sin(a) * 7.5], [1.4, 0.7, 0.7], SAND, { ry: -a });
+  }
+  // The fire in a drum.
+  r.limb('root', [-3, 0, 2.5], [-3, 0.9, 2.5], 0.32, 0.32, STEEL);
+  r.cone('root', [-3, 0.9, 2.5], [-3, 1.6, 2.5], 0.3, 0xff8a2a, { glow: true, seg: 6 });
+  // The flag on a tall pole.
+  r.limb('root', [-1.5, 0, -4], [-1.5, 9, -4], 0.08, 0.06, STEEL);
+  r.box('root', [-0.6, 8.3, -4], [1.8, 1.1, 0.05], FLAG, { glow: true });
+  const rig = r.build(lit, glow);
+  // A camp does not move: keep it as a plain mesh with the same geometry.
+  const mesh = new THREE.Mesh(rig.mesh.geometry, [lit, glow]);
+  rig.mesh.skeleton.dispose();
+  return mesh;
+}

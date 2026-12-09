@@ -497,7 +497,7 @@ describe('jeep: saves', () => {
     g.steps(30);
     const loaded = deserialize(serialize(state));
     expect(loaded.version).toBe(STATE_VERSION);
-    expect(STATE_VERSION).toBe(14);
+    expect(STATE_VERSION).toBeGreaterThanOrEqual(14); // B1 raised it to 15
     expect(loaded.world.jeep).toEqual(state.world.jeep);
     expect(loaded.world.jeep!.cell).toBe(EAST);
     expect(loaded.colony.rescued).toEqual(state.colony.rescued);

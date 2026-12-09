@@ -16,7 +16,8 @@ import { mapOf } from '../sim/tactical/area.ts';
 import { cluesRead } from '../sim/world/stash.ts';
 import { sightBlocked } from '../sim/tactical/collision.ts';
 import { headingDeg } from '../sim/tactical/player.ts';
-import { victoryProgress } from '../sim/research/victory.ts';
+import { PREFECTURES, victoryProgress } from '../sim/research/victory.ts';
+import { bossAwake } from '../sim/tactical/boss.ts';
 import { zeroDistance } from '../sim/tactical/weapon.ts';
 import { t, type TextKey } from './i18n/ja.ts';
 
@@ -193,6 +194,8 @@ function voiced(s: GameState, hint: Hint, key: TextKey, params?: Record<string, 
 export function partnerBubble(s: GameState): string | null {
   const mate = partnerVoice(s);
   if (!mate || s.sleep) return null;
+  // B1: in a fight with a prefecture boss she only warns.
+  if (bossAwake(s.tactical)) return t('partner.careful');
   if (s.flags.partnerNamed !== true) return t('partner.call');
   return currentHint(s)?.short ?? null;
 }
@@ -257,9 +260,7 @@ export function objectives(s: GameState, grid: StaticGrid | null): { items: { id
     const v = victoryProgress(s, grid);
     const V = RESEARCH.victory;
     if (!v.met.era) items.push({ id: 'era', text: t('obj.era', { era: t(`tech.era.${Math.min(3, s.research.era + 1)}` as TextKey) }) });
-    if (items.length < 3 && !v.met.population) items.push({ id: 'pop', text: t('obj.population', { n: v.population, need: V.population }) });
-    if (items.length < 3 && !v.met.outposts) items.push({ id: 'outposts', text: t('obj.outposts', { n: v.outposts, need: V.outposts }) });
-    if (items.length < 3 && !v.met.regions) items.push({ id: 'regions', text: t('obj.regions', { n: v.regions, need: V.regions }) });
+    if (items.length < 3 && !v.met.conquered) items.push({ id: 'conquer', text: t('obj.conquer', { n: v.conquered, need: V.prefectures, all: PREFECTURES }) });
     if (items.length < 3 && !v.met.goal) items.push({ id: 'goal', text: t('obj.goal') });
     if (items.length < 3 && !v.met.capitol) items.push({ id: 'capitol', text: t('obj.capitol') });
   }
@@ -267,6 +268,6 @@ export function objectives(s: GameState, grid: StaticGrid | null): { items: { id
   const V = RESEARCH.victory;
   const nation = s.research.victory
     ? t('obj.nationDone')
-    : t('obj.nation', { era: t(`tech.era.${s.research.era}` as TextKey), pop: v.population, popNeed: V.population, out: v.outposts, outNeed: V.outposts });
+    : t('obj.nation', { era: t(`tech.era.${s.research.era}` as TextKey), n: v.conquered, need: V.prefectures, all: PREFECTURES });
   return { items, nation };
 }

@@ -13,6 +13,8 @@
 // morning (5:00), an attack on the base (the raid has begun, a horde was seen), an attack held back at
 // the outpost one sleeps at (G1), or the player no longer being there.
 
+import { bossAwake } from '../tactical/boss.ts';
+import { revivalAt } from '../world/conquest.ts';
 import { toAbsMinutes } from '../../core/time.ts';
 import type { EntityId, GameState, PlayerState } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
@@ -42,6 +44,9 @@ export interface BedSpot {
   structure: EntityId | null;
 }
 
+/** B1: where the cot of a revival base stands, from the middle of its camp (m). */
+const REVIVAL_BED: readonly [number, number] = [4, 2.5];
+
 const cache = new WeakMap<TacticalMap, { key: string; spots: BedSpot[] }>();
 
 /** The beds of the area the player is in (none on the road, on the firing range, or where nobody lives). */
@@ -51,8 +56,10 @@ export function bedSpots(state: GameState): BedSpot[] {
   if (!map || !t || state.flags.range || state.world.travel) return [];
   const home = map.params.isHome && t.cell === state.world.homeCell;
   const o = home ? undefined : outpostAt(state, t.cell);
-  if (!home && !o) return [];
-  const key = home ? `h:${state.build.gridRev}:${state.build.structures.length}:${map.placements.length}` : `o:${o!.id}`;
+  // B1: a revival base has a cot beside its tent.
+  const base = home || o ? undefined : revivalAt(state, t.cell);
+  if (!home && !o && !base) return [];
+  const key = home ? `h:${state.build.gridRev}:${state.build.structures.length}:${map.placements.length}` : o ? `o:${o.id}` : `r:${base!.id}`;
   const known = cache.get(map);
   if (known && known.key === key) return known.spots;
   const spots: BedSpot[] = [];
@@ -72,9 +79,13 @@ export function bedSpots(state: GameState): BedSpot[] {
       const [cx, cz] = centreOf(st);
       spots.push({ pos: [cx, heightAt(map, cx, cz), cz], at: 'home', structure: st.id });
     }
-  } else {
+  } else if (o) {
     const pos = outpostBed(map);
-    if (pos) spots.push({ pos, at: o!.id, structure: null });
+    if (pos) spots.push({ pos, at: o.id, structure: null });
+  } else if (base) {
+    const x = base.pos[0] + REVIVAL_BED[0];
+    const z = base.pos[1] + REVIVAL_BED[1];
+    spots.push({ pos: [x, heightAt(map, x, z), z], at: base.id, structure: null });
   }
   cache.set(map, { key, spots });
   return spots;
@@ -108,6 +119,8 @@ export function bedHours(minute: number): boolean {
  */
 export function sleepBlocked(state: GameState, at: 'home' | EntityId): string | null {
   if (state.sleep) return 'bedAsleep';
+  // B1: not with a prefecture boss awake in the area.
+  if (bossAwake(state.tactical)) return 'bedBoss';
   const minute = state.time.minute;
   if (!bedHours(minute)) return 'bedNotNight';
   if (at === 'home') {
@@ -118,6 +131,7 @@ export function sleepBlocked(state: GameState, at: 'home' | EntityId): string | 
     if (minute >= B.fromMinute && minute < BUILD.raid.nightHour * 60 && z > 0) return 'bedRaidComing';
     return null;
   }
+  if (state.bosses?.bases.some((b) => b.id === at)) return null; // B1: a revival base: nobody comes for it
   const o = state.world.outposts.find((x) => x.id === at);
   if (!o) return 'bedNone';
   if (o.held) return 'bedOutpostAttack';
@@ -144,7 +158,7 @@ export function sleepHealPerHour(state: GameState): number {
   return getMod(state, 'sleep.heal', B.healPerHour);
 }
 
-function endSleep(state: GameState, ctx: Ctx, reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved'): void {
+function endSleep(state: GameState, ctx: Ctx, reason: 'morning' | 'raid' | 'horde' | 'outpost' | 'moved' | 'boss'): void {
   const sleep = state.sleep;
   if (!sleep) return;
   delete state.sleep;
@@ -159,14 +173,15 @@ function endSleep(state: GameState, ctx: Ctx, reason: 'morning' | 'raid' | 'hord
 }
 
 /** What ends the night now, or null to sleep on. */
-export function wakeReason(state: GameState): 'morning' | 'raid' | 'horde' | 'outpost' | 'moved' | null {
+export function wakeReason(state: GameState): 'morning' | 'raid' | 'horde' | 'outpost' | 'moved' | 'boss' | null {
   const sleep = state.sleep;
   if (!sleep) return null;
   if (state.world.travel || state.player.cell !== sleep.cell || state.flags.defeat) return 'moved';
+  if (bossAwake(state.tactical)) return 'boss';
   if (sleep.at === 'home') {
     if (state.build.raid) return 'raid';
     if (state.world.pendingHorde?.warned) return 'horde';
-  } else {
+  } else if (!state.bosses?.bases.some((b) => b.id === sleep.at)) {
     const o = state.world.outposts.find((x) => x.id === sleep.at);
     if (!o || o.held) return 'outpost';
   }
