@@ -1679,6 +1679,7 @@ export const ja = {
   'rescue.note': 'ジープで連れ帰ると雇える',
   'rescue.tag': '保護',
   'rescue.follow': 'ついて来る',
+  'rescue.more': 'ほか {n} 人',
   'rescue.waitHere': '待っている（あと {days} 日）',
   'rescue.waitAway': '別の区域で待っている（あと {days} 日）',
   'log.rescued': '{names}を保護した。ついて来る（ジープで本拠か駐屯地へ連れて帰ると雇える）',

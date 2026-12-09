@@ -1,6 +1,6 @@
 // V1: the jeep where it stands in the operation area (sim/world/jeep.ts jeepInArea). Nobody drives
 // it here, so it is one static mesh: boxes and five wheels merged into a single geometry with
-// vertex colours (one draw call, about 500 triangles), built in code.
+// vertex colours (one draw call, under 1,000 triangles), built in code.
 
 import * as THREE from 'three';
 import type { GameState } from '../../core/types.ts';

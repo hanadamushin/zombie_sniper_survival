@@ -411,6 +411,10 @@ test('V1: budget with the jeep and eight rescued people in view; the route box a
   const list = (await page.getByTestId('hud-party').boundingBox())!;
   expect(list.x).toBeGreaterThanOrEqual(0);
   expect(list.x + list.width).toBeLessThanOrEqual(360);
+  // On a narrow screen the first three are listed and the rest is a count.
+  await expect(page.getByTestId('hud-rescued').nth(2)).toBeVisible();
+  await expect(page.getByTestId('hud-rescued').nth(3)).toBeHidden();
+  await expect(page.getByTestId('hud-rescued-more')).toHaveText('ほか 5 人');
   await page.screenshot({ path: 'test-results/v1-hud-360.png' });
   expect(errors).toEqual([]);
 });

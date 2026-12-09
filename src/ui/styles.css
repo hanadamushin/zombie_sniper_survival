@@ -581,8 +581,16 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .compass-jeeps { position: absolute; left: 50%; top: calc(100% + 28px); width: 200px; height: 14px; transform: translateX(-50%); pointer-events: none; }
 .compass-jeep { position: absolute; top: 0; transform: translateX(-50%); padding: 0 3px; border-radius: 2px; background: var(--jeep); color: #1a1f0c; font-size: 11px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
 .jeep-hint .arrow { color: var(--jeep); }
+/* One line a person (up to eight of them): the state only for those left waiting. */
+.party-list .mate.rescued { grid-template-areas: 'name ammo' 'hp hp'; padding-top: 2px; }
+.party-list .mate.rescued .gauge { height: 3px; }
+.party-list .mate.rescued .morder { display: none; }
+.party-list .mate.rescued[data-order='wait'] { grid-template-areas: 'name ammo' 'hp hp' 'order order'; }
+.party-list .mate.rescued[data-order='wait'] .morder { display: flex; }
 .party-list .mate.rescued .mammo { color: #ffd9a0; }
 .party-list .mate.rescued[data-order='wait'] .mname { color: var(--paper-dim); }
+/* On a narrow screen only the first rows are listed; the rest is a count ("ほか ◯ 人"). */
+.party-list .mate.rescued.more { display: none; color: var(--paper-2); }
 /* V1: fuel stands out in the stores (the jeep runs on it) */
 .stock-strip [data-res='fuel'] { padding: 0 5px; border: 1px solid var(--jeep); border-radius: var(--r1, 3px); }
 .stock-strip [data-res='fuel'] small { color: var(--jeep); }
@@ -994,6 +1002,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .vitals { min-width: 0; }
   .party-list { bottom: 74px; width: 112px; gap: 2px; }
   .party-list .party-head small { display: none; }
+  .party-list .mate.rescued.extra { display: none; }
+  .party-list .mate.rescued.more { display: grid; }
   .gauge { width: 84px; }
   .hint { display: none; }
   .hint-line { bottom: 84px; font-size: var(--fs-s); }

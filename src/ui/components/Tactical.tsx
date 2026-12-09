@@ -44,6 +44,8 @@ import type { UiActions } from '../store.ts';
 import { Banner, Delta, HintLine, Objectives, Toasts, useServices } from './common.tsx';
 import { BedWaiting } from './Rest.tsx';
 
+/** V1: rows of rescued people listed on a narrow screen (styles.css hides the others there and shows a count). */
+const RESCUED_ROWS_NARROW = 3;
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
 /** Nearest body that still has its ears: distance and bearing relative to where the player looks. */
@@ -365,12 +367,12 @@ function PartyList({ state }: { state: GameState }) {
         <span>{t('rescue.title')}</span>
         <small>{t('rescue.note')}</small>
       </div>}
-      {saved.map((s) => {
+      {saved.map((s, i) => {
         const cp = s.party!;
         const waiting = cp.order === 'wait';
         const days = Math.max(0, (s.rescued?.left ?? state.time.day) + JEEP.waitDays - state.time.day);
         return (
-          <div key={s.id} class="mate rescued" data-testid="hud-rescued" data-id={s.id} data-order={cp.order} data-hp={Math.round(s.hp)}>
+          <div key={s.id} class={i < RESCUED_ROWS_NARROW ? 'mate rescued' : 'mate rescued extra'} data-testid="hud-rescued" data-id={s.id} data-order={cp.order} data-hp={Math.round(s.hp)}>
             <span class="mname">{s.name}</span>
             <span class="gauge hp"><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, s.hp / BALANCE.player.hp)).toFixed(3)})` }} /></span>
             <span class="mammo">{t('rescue.tag')}</span>
@@ -380,6 +382,9 @@ function PartyList({ state }: { state: GameState }) {
           </div>
         );
       })}
+      {saved.length > RESCUED_ROWS_NARROW && <div class="mate rescued more" data-testid="hud-rescued-more">
+        <span class="mname">{t('rescue.more', { n: saved.length - RESCUED_ROWS_NARROW })}</span>
+      </div>}
     </div>
   );
 }
