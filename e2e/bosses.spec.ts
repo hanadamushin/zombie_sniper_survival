@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const KUMAMOTO = 43;
 /** Bosses checked by "appears, wakes, falls" (B2–B7 add theirs). */
-const OTHERS = ['shisa', 'udon', 'dino', 'setsuzo', 'nebuta', 'tekki', 'mikazuki', 'namahage', 'shogi', 'akabeko'] as const;
+const OTHERS = ['shisa', 'udon', 'dino', 'setsuzo', 'nebuta', 'tekki', 'mikazuki', 'namahage', 'shogi', 'akabeko', 'natto', 'nemuri', 'daruma', 'namazu', 'rakkasei', 'gunshu', 'shishi'] as const;
 /** Okinawa's pair stand far apart: look from further off so both are in view (Yamagata's pieces stand close). */
 const FAR: readonly string[] = ['shisa'];
 

@@ -29,6 +29,11 @@ export interface BossPartDef {
   weak?: boolean;
   /** Only there to be hit at pose ≥ 0.5 (the chest of a bear that stands up, the inside of an open mouth). */
   exposed?: boolean;
+  /**
+   * B3: only there to be hit in this phase of the body — 0: until it enters its second phase (a shell
+   * that breaks off at half health), 1: from then on (what the broken shell laid bare). Absent: always.
+   */
+  inPhase?: 0 | 1;
 }
 
 /**

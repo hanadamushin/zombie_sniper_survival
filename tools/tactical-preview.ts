@@ -11,7 +11,7 @@ import { generateTacticalMap, GROUND, sampleHeight, type TacticalMap } from '../
 import { encodePng } from './lib/png.ts';
 import { VEHICLES } from '../src/data/vehicles.ts';
 
-type Rgb = [number, number, number];
+export type Rgb = [number, number, number];
 const GROUND_RGB: Record<number, Rgb> = {
   [GROUND.grass]: [104, 128, 78],
   [GROUND.road]: [84, 84, 88],
@@ -25,7 +25,8 @@ const GROUND_RGB: Record<number, Rgb> = {
   [GROUND.sand]: [214, 200, 160],
 };
 
-export function renderTacticalMap(map: TacticalMap): Buffer {
+/** `rings`: extra circles to draw last (B3: a boss's den and territory, tools/boss-dens.ts). */
+export function renderTacticalMap(map: TacticalMap, rings: readonly { x: number; z: number; r: number; c: Rgb }[] = []): Buffer {
   const S = map.size;
   const rgb = new Uint8Array(S * S * 3);
   const put = (x: number, z: number, c: Rgb, a = 1): void => {
@@ -39,7 +40,8 @@ export function renderTacticalMap(map: TacticalMap): Buffer {
     for (let z = Math.floor(z0); z < z1; z++) for (let x = Math.floor(x0); x < x1; x++) put(x, z, c, a);
   };
   const ring = (x: number, z: number, r: number, c: Rgb): void => {
-    for (let a = 0; a < 64; a++) for (const rr of [r, r - 1]) put(x + Math.cos((a / 64) * Math.PI * 2) * rr, z + Math.sin((a / 64) * Math.PI * 2) * rr, c);
+    const n = Math.max(64, Math.ceil(r * 7));
+    for (let a = 0; a < n; a++) for (const rr of [r, r - 1]) put(x + Math.cos((a / n) * Math.PI * 2) * rr, z + Math.sin((a / n) * Math.PI * 2) * rr, c);
   };
   const h = (x: number, z: number): number => sampleHeight(map.height, map.n, map.tile, x, z);
   let lo = Infinity;
@@ -115,6 +117,7 @@ export function renderTacticalMap(map: TacticalMap): Buffer {
   for (const v of map.vantages) ring(v.pos[0], v.pos[2], v.kind === 'hill' ? 12 : 8, [255, 40, 40]);
   ring(map.spawn.edge[0], map.spawn.edge[1], 5, [0, 255, 255]);
   if (map.params.isHome) ring(map.spawn.home[0], map.spawn.home[1], 120, [0, 255, 255]);
+  for (const m of rings) ring(m.x, m.z, m.r, m.c);
   return encodePng(S, S, rgb);
 }
 

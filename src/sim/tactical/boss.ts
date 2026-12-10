@@ -259,8 +259,9 @@ export function toWorld(b: BossBody, bd: BossBodyDef, p: readonly number[], p1: 
   return out;
 }
 
-/** Can this part be hit now (an `exposed` part only while the body is up)? */
+/** Can this part be hit now (an `exposed` part only while the body is up; B3: an `inPhase` part only in that phase)? */
 export function partOpen(b: BossBody, part: BossPartDef): boolean {
+  if (part.inPhase !== undefined && part.inPhase !== b.phase) return false;
   return !part.exposed || b.pose >= 0.5;
 }
 

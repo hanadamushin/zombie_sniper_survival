@@ -4,14 +4,21 @@
 // government office (./lairs.ts, written by tools/boss-lairs.ts).
 
 import { AKABEKO } from './akabeko.ts';
+import { DARUMA } from './daruma.ts';
 import { DINO } from './dino.ts';
+import { GUNSHU } from './gunshu.ts';
 import { KUMA } from './kuma.ts';
 import { BOSS_LAIRS } from './lairs.ts';
 import { MIKAZUKI } from './mikazuki.ts';
 import { NAMAHAGE } from './namahage.ts';
+import { NAMAZU } from './namazu.ts';
+import { NATTO } from './natto.ts';
 import { NEBUTA } from './nebuta.ts';
+import { NEMURI } from './nemuri.ts';
+import { RAKKASEI } from './rakkasei.ts';
 import { SETSUZO } from './setsuzo.ts';
 import { SHISA } from './shisa.ts';
+import { SHISHI } from './shishi.ts';
 import { SHOGI } from './shogi.ts';
 import { TEKKI } from './tekki.ts';
 import type { BossDef } from './types.ts';
@@ -34,6 +41,14 @@ export const BOSSES: Readonly<Record<string, BossDef>> = {
   namahage: NAMAHAGE,
   shogi: SHOGI,
   akabeko: AKABEKO,
+  // B3: Kanto.
+  natto: NATTO,
+  nemuri: NEMURI,
+  daruma: DARUMA,
+  namazu: NAMAZU,
+  rakkasei: RAKKASEI,
+  gunshu: GUNSHU,
+  shishi: SHISHI,
 };
 
 export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
@@ -44,6 +59,13 @@ export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
   5: 'namahage',
   6: 'shogi',
   7: 'akabeko',
+  8: 'natto',
+  9: 'nemuri',
+  10: 'daruma',
+  11: 'namazu',
+  12: 'rakkasei',
+  13: 'gunshu',
+  14: 'shishi',
   18: 'dino',
   37: 'udon',
   43: 'kuma',

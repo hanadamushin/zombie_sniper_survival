@@ -15,14 +15,21 @@ import { heightAt } from '../../../sim/tactical/collision.ts';
 import { revivalAt } from '../../../sim/world/conquest.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../../index.ts';
 import { AKABEKO_SHAPE } from './akabeko.ts';
+import { DARUMA_SHAPE } from './daruma.ts';
 import { DINO_SHAPE } from './dino.ts';
+import { GUNSHU_SHAPE } from './gunshu.ts';
 import { KUMA_SHAPE } from './kuma.ts';
 import { MIKAZUKI_SHAPE } from './mikazuki.ts';
 import { NAMAHAGE_SHAPE } from './namahage.ts';
+import { NAMAZU_SHAPE } from './namazu.ts';
+import { NATTO_SHAPE } from './natto.ts';
 import { NEBUTA_SHAPE } from './nebuta.ts';
+import { NEMURI_SHAPE } from './nemuri.ts';
+import { RAKKASEI_SHAPE } from './rakkasei.ts';
 import { RigBuilder, type PoseInput, type Rig } from './rig.ts';
 import { SETSUZO_SHAPE } from './setsuzo.ts';
 import { SHISA_CLOSED, SHISA_OPEN } from './shisa.ts';
+import { SHISHI_SHAPE } from './shishi.ts';
 import { HISHA_SHAPE, OUSHO_SHAPE } from './shogi.ts';
 import { TEKKI_SHAPE } from './tekki.ts';
 import { UDON_SHAPE } from './udon.ts';
@@ -52,6 +59,14 @@ export const SHAPES: Readonly<Record<string, BossShape>> = {
   ousho: OUSHO_SHAPE,
   hisha: HISHA_SHAPE,
   akabeko: AKABEKO_SHAPE,
+  // B3
+  natto: NATTO_SHAPE,
+  nemuri: NEMURI_SHAPE,
+  daruma: DARUMA_SHAPE,
+  namazu: NAMAZU_SHAPE,
+  rakkasei: RAKKASEI_SHAPE,
+  gunshu: GUNSHU_SHAPE,
+  shishi: SHISHI_SHAPE,
 };
 
 const MAX_SHOTS = 48;
