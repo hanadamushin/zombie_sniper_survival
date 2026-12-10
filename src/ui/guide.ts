@@ -6,7 +6,6 @@
 
 import type { Command } from '../core/commands.ts';
 import type { GameState, StaticGrid, Survivor } from '../core/types.ts';
-import { RESEARCH } from '../data/techs.ts';
 import { ZOMBIES } from '../data/zombies.ts';
 import { isUnlocked } from '../sim/build/structures.ts';
 import { playerAtHome } from '../sim/colony/morale.ts';
@@ -258,16 +257,14 @@ export function objectives(s: GameState, grid: StaticGrid | null): { items: { id
   // After the first steps: the standing goals of a growing colony.
   if (items.length < 3) {
     const v = victoryProgress(s, grid);
-    const V = RESEARCH.victory;
     if (!v.met.era) items.push({ id: 'era', text: t('obj.era', { era: t(`tech.era.${Math.min(3, s.research.era + 1)}` as TextKey) }) });
-    if (items.length < 3 && !v.met.conquered) items.push({ id: 'conquer', text: t('obj.conquer', { n: v.conquered, need: V.prefectures, all: PREFECTURES }) });
+    if (items.length < 3 && !v.met.conquered) items.push({ id: 'conquer', text: t('obj.conquer', { n: v.conquered, need: v.need, all: PREFECTURES }) });
     if (items.length < 3 && !v.met.goal) items.push({ id: 'goal', text: t('obj.goal') });
     if (items.length < 3 && !v.met.capitol) items.push({ id: 'capitol', text: t('obj.capitol') });
   }
   const v = victoryProgress(s, grid);
-  const V = RESEARCH.victory;
   const nation = s.research.victory
     ? t('obj.nationDone')
-    : t('obj.nation', { era: t(`tech.era.${s.research.era}` as TextKey), n: v.conquered, need: V.prefectures, all: PREFECTURES });
+    : t('obj.nation', { era: t(`tech.era.${s.research.era}` as TextKey), n: v.conquered, need: v.need, all: PREFECTURES });
   return { items, nation };
 }

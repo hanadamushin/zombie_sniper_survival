@@ -13,7 +13,7 @@ import { BALANCE } from '../src/data/balance.ts';
 import { BOSS, BOSS_BY_PREF, BOSS_LAIRS, BOSSES, CONQUEST, REVIVAL } from '../src/data/bosses/index.ts';
 import { RESEARCH } from '../src/data/techs.ts';
 import { createSim, type Sim } from '../src/sim/index.ts';
-import { victoryProgress } from '../src/sim/research/victory.ts';
+import { prefecturesNeeded, victoryProgress } from '../src/sim/research/victory.ts';
 import { areaOf, mapOf } from '../src/sim/tactical/area.ts';
 import { bossAwake, damageBoss, debugHurtBoss, denOf, partWorld } from '../src/sim/tactical/boss.ts';
 import { supportAt } from '../src/sim/tactical/collision.ts';
@@ -333,12 +333,13 @@ describe('B1: conquering a prefecture', () => {
   it('the founding asks for N conquered prefectures (era, goal technology and capitol as before)', () => {
     const g = beaten();
     let p = victoryProgress(g.state, grid);
-    expect(p).toMatchObject({ conquered: 0, need: RESEARCH.victory.prefectures });
+    expect(p).toMatchObject({ conquered: 0, need: prefecturesNeeded() });
+    expect(prefecturesNeeded()).toBe(Math.min(RESEARCH.victory.prefectures, Object.keys(BOSS_BY_PREF).length));
     expect(p.met.conquered).toBe(false);
     for (let i = 0; i < CONQUEST.days; i++) day(g.state, g.sim);
     p = victoryProgress(g.state, grid);
     expect(p.conquered).toBe(1);
-    expect(p.met.conquered).toBe(RESEARCH.victory.prefectures <= 1);
+    expect(p.met.conquered).toBe(prefecturesNeeded() <= 1);
     expect(RESEARCH.victory.prefectures).toBeGreaterThanOrEqual(5);
     expect(RESEARCH.victory.prefectures).toBeLessThanOrEqual(8);
   });

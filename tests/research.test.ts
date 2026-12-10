@@ -36,6 +36,7 @@ import { decodeScenario, initWorld } from '../src/sim/world/scenario.ts';
 import { beginAt, findStartCandidates } from '../src/sim/world/start.ts';
 import { ja } from '../src/ui/i18n/ja.ts';
 import { TREE_LAYOUT } from '../src/ui/command/research.tsx';
+import { prefecturesNeeded } from '../src/sim/research/victory.ts';
 
 const DATA = new URL('../public/data/', import.meta.url);
 const grid: StaticGrid = parseGrid(JSON.parse(readFileSync(new URL('grid.json', DATA), 'utf8')) as GridFile);
@@ -718,7 +719,7 @@ describe('victory', () => {
     debugFulfilVictory(state, grid, 'S9', false);
     p = victoryProgress(state, grid);
     // B1: the founding asks for prefectures conquered (no longer people, outposts and regions).
-    expect(p).toMatchObject({ ready: true, capitol: false, canBuild: true, goal: 'S9', conquered: RESEARCH.victory.prefectures, need: RESEARCH.victory.prefectures });
+    expect(p).toMatchObject({ ready: true, capitol: false, canBuild: true, goal: 'S9', conquered: prefecturesNeeded(), need: prefecturesNeeded() });
     r.run(61);
     expect(state.research.victory).toBeUndefined(); // no capitol yet
 
@@ -727,7 +728,7 @@ describe('victory', () => {
     expect(state.research.victory).toMatchObject({ tech: 'S9' });
     expect(r.events.filter((e) => e.type === 'victory').length).toBe(1);
     const stats = endingStats(state);
-    expect(stats.conquered).toBe(RESEARCH.victory.prefectures);
+    expect(stats.conquered).toBe(prefecturesNeeded());
     expect(stats.headshotRate).toBe(0);
     // The game goes on; the ending is acknowledged once and not declared twice.
     r.sim.dispatch({ type: 'dismissEnding' });
@@ -747,7 +748,7 @@ describe('victory', () => {
     delete b.conquered[last]; // beaten, the clearing not over
     const p = victoryProgress(state, grid);
     expect(p.met.conquered).toBe(false);
-    expect(p.conquered).toBe(RESEARCH.victory.prefectures - 1);
+    expect(p.conquered).toBe(prefecturesNeeded() - 1);
     expect(p.ready).toBe(false);
     r.run(61);
     expect(state.research.victory).toBeUndefined();

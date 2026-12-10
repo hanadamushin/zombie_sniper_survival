@@ -17,6 +17,16 @@ import type { SimContext } from '../system.ts';
 import { bossesOf, conqueredCount, prefCells } from '../world/conquest.ts';
 
 const V = RESEARCH.victory;
+
+/**
+ * Prefectures the founding asks for: RESEARCH.victory.prefectures, but never more than the
+ * prefectures that have a boss yet (B1 made 4, B2–B7 add the rest), so the game can be won while
+ * the roster grows. The balance bot fights stand-ins for the missing bosses and sets `allBosses`.
+ */
+export const CONQUEST_NEED = { allBosses: false };
+export function prefecturesNeeded(): number {
+  return CONQUEST_NEED.allBosses ? V.prefectures : Math.min(V.prefectures, Object.keys(BOSS_BY_PREF).length);
+}
 /** Prefectures in Japan (the "of 47" of the HUD). */
 export const PREFECTURES = 47;
 
@@ -41,13 +51,13 @@ export function victoryProgress(state: GameState, _grid: StaticGrid | null): Vic
   const p = {
     era: state.research.era,
     conquered: conqueredCount(state),
-    need: V.prefectures,
+    need: prefecturesNeeded(),
     goal,
     capitol: state.build.structures.some((s) => s.def === 'capitol' && isBuilt(s)),
   };
   const met = {
     era: p.era >= V.era,
-    conquered: p.conquered >= V.prefectures,
+    conquered: p.conquered >= prefecturesNeeded(),
     goal: goal !== null,
     capitol: p.capitol,
   };
@@ -110,7 +120,7 @@ export function debugFulfilVictory(state: GameState, grid: StaticGrid, goal: 'F9
   const b = bossesOf(state);
   const order = [...Object.keys(BOSS_BY_PREF).map(Number), ...Array.from({ length: PREFECTURES }, (_, i) => i + 1)];
   for (const pref of order) {
-    if (conqueredCount(state) >= V.prefectures) break;
+    if (conqueredCount(state) >= prefecturesNeeded()) break;
     const key = String(pref);
     if (b.conquered[key] !== undefined) continue;
     b.beaten[key] ??= state.time.day;

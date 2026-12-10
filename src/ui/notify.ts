@@ -9,11 +9,11 @@ import type { EventBus, GameEvent } from '../core/events.ts';
 import type { GameState, LogEntry, StaticGrid } from '../core/types.ts';
 import { cellTactical } from '../sim/world/derive.ts';
 import { BOSSES, CONQUEST } from '../data/bosses/index.ts';
-import { RESEARCH } from '../data/techs.ts';
 import { PREFECTURES } from '../sim/research/victory.ts';
 import { logText, tk } from './command/format.ts';
 import { cellName } from './world/info.ts';
 import { t, type TextKey } from './i18n/ja.ts';
+import { prefecturesNeeded } from '../sim/research/victory.ts';
 
 export type NoticeLevel = 'info' | 'good' | 'warn' | 'danger';
 
@@ -201,7 +201,7 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
       }
       case 'prefConquered': {
         const grid = getGrid();
-        banner = { kind: 'boss', title: t('banner.prefConquered', { pref: grid?.prefNames[e.pref] ?? '' }), sub: t('banner.prefConqueredSub', { n: e.n, need: RESEARCH.victory.prefectures, all: PREFECTURES }), at: performance.now() };
+        banner = { kind: 'boss', title: t('banner.prefConquered', { pref: grid?.prefNames[e.pref] ?? '' }), sub: t('banner.prefConqueredSub', { n: e.n, need: prefecturesNeeded(), all: PREFECTURES }), at: performance.now() };
         rev++;
         onChange();
         break;

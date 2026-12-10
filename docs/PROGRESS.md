@@ -5391,3 +5391,8 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - デバッグ（`window.__game.debug`）: `gotoBoss(id か県)`・`bossInfo()`・`hurtBoss(割合)`・`bossPart(体, 部位)`・`bossView(距離)`・`passDays(n)`・`prefSweep(県)`
 - 新しいファイル: `src/data/bosses/`（`index.ts`・`types.ts`・`lairs.ts`・`kuma.ts`・`shisa.ts`・`udon.ts`・`dino.ts`）、`src/sim/tactical/boss.ts`、`src/sim/world/conquest.ts`、`src/render/tactical/bosses/`（`index.ts`・`rig.ts`・4 体の形）、`src/ui/components/Boss.tsx`、`tools/boss-lairs.ts`、`tests/bosses.test.ts`、`e2e/bosses.spec.ts`、`docs/bosses_guide.md`
 - 依存の追加はなし
+
+### 取りまとめ（B1 の取り込みの後）
+- B1（`claude/prefecture-bosses-bases-rjy6bk`）を main へ取り込んだ（早送り）。N = 7 はそのまま採用
+- **ボスが揃うまで建国できない問題を直した**: 建国に要る県の数を `prefecturesNeeded()` = min(`RESEARCH.victory.prefectures`, ボスのいる県の数) にした（`src/sim/research/victory.ts`）。B1 時点では 4、B2〜B7 でボスが増えると自動で 7 まで上がる。画面の「制覇 n / N」・ヘルプ・お知らせもこれを読む。ボット（`tests/balance/bot.ts`）は代わりのボスと戦うので `CONQUEST_NEED.allBosses = true` で N のまま（釣り合いの表は変わらない）
+- B2〜B7 は、ボスを足すと要る県の数が上がる（B3 の後で 7 に届く）ことを知っておくこと。`tests/research.test.ts`・`tests/ui.test.ts` は `prefecturesNeeded()` で比べる

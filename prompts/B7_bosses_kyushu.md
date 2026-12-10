@@ -47,3 +47,6 @@
 - `tests/bosses.test.ts` の「the data of every boss」が全ボスのデータ（県・弱点・最初から使える攻撃 2 つ以上・取り巻き 14 体まで・形の登録・三角形 8,000 まで・ドローコール 2）を見る。e2e は `e2e/bosses.spec.ts` の `OTHERS` に id を足すのがいちばん早い（出現・案内・目覚め・帯・性能・討伐・復興拠点）
 - 取り巻きは区域のゾンビの上限に含む。ボスの体 1 つは 2 ドローコール（光る部品の material group）。2 体の組は帯が 2 本並ぶ（3 体以上は幅 360px で試していない。3 体にするなら `.boss-bars` の CSS を確かめる）
 - 実在の人物・キャラクター・マスコットに似せない。熊本の熊は「黒い毛・小さな目・頬の色なし・月の輪」で野生の熊にした（B1 の判断）
+
+## 取りまとめ役より（B1 の取り込みの後）
+- 建国に要る県の数は `prefecturesNeeded()` = min(7, ボスのいる県の数)（`src/sim/research/victory.ts`）。ボスを足すと自動で上がる。テストで要る県の数を比べるときは `RESEARCH.victory.prefectures` ではなくこの関数を使う。ボットは `CONQUEST_NEED.allBosses` で 7 のまま

@@ -55,6 +55,7 @@ import { isStation } from '../../src/sim/world/outposts.ts';
 import { cannotDrive, fuelAfter, fuelToPump, jeepHere, pourFuel, useJeep } from '../../src/sim/world/jeep.ts';
 import { addRescued, followers, waitingCells, waitingIn } from '../../src/sim/colony/rescue.ts';
 import { BOSS, BOSS_BY_PREF, BOSS_LAIRS, BOSSES, type BossDef } from '../../src/data/bosses/index.ts';
+import { CONQUEST_NEED } from '../../src/sim/research/victory.ts';
 import { bossDefeated, isBeaten } from '../../src/sim/world/conquest.ts';
 
 /** How well the modelled player shoots. One game hour is one real minute at x1. */
@@ -1197,6 +1198,8 @@ interface BossNumbers {
   weakMul: number;
   minions: number;
 }
+// The bot fights stand-ins for the bosses not made yet, so the founding asks for the full number.
+CONQUEST_NEED.allBosses = true;
 let standIn: BossNumbers | null = null;
 function numbersOf(def: BossDef): BossNumbers {
   const hp = def.bodies.reduce((n, b) => n + b.hp, 0);

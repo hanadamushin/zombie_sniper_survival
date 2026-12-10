@@ -5,7 +5,6 @@ import { AUTO_SLOT, type SaveMeta } from '../../core/save.ts';
 import type { GameState, JobId, ZombieKind } from '../../core/types.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { CONQUEST } from '../../data/bosses/index.ts';
-import { RESEARCH } from '../../data/techs.ts';
 import { ZOMBIES } from '../../data/zombies.ts';
 import { WEAPON_ORDER } from '../../data/weapons.ts';
 import { resetSettings, settings, SETTINGS_LIMITS, updateSettings, type Settings } from '../../settings.ts';
@@ -15,6 +14,7 @@ import type { UiActions } from '../store.ts';
 import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
 import { BindingsPanel } from './Bindings.tsx';
+import { prefecturesNeeded } from '../../sim/research/victory.ts';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
 export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.jeep', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.mpVote', 'help.modifier', 'help.menu'];
@@ -296,7 +296,7 @@ export function HelpPanel() {
       )}
       {tab === 'goal' && (
         <ul class="help">
-          {(['help.goal.1', 'help.goal.2', 'help.goal.3', 'tut.tip.tower', 'tut.tip.hq', 'tut.tip.moat', 'tut.tip.ammo'] as const).map((k) => <li key={k}>・{t(k, { need: RESEARCH.victory.prefectures, days: CONQUEST.days })}</li>)}
+          {(['help.goal.1', 'help.goal.2', 'help.goal.3', 'tut.tip.tower', 'tut.tip.hq', 'tut.tip.moat', 'tut.tip.ammo'] as const).map((k) => <li key={k}>・{t(k, { need: prefecturesNeeded(), days: CONQUEST.days })}</li>)}
         </ul>
       )}
     </div>
