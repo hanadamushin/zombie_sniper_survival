@@ -115,6 +115,11 @@ export interface BossDef {
   phase2: { speed: number; cooldown: number; damage: number };
   /** A pair: when one falls the other is enraged (these factors on top). Absent: a single body. */
   enrage?: { speed: number; cooldown: number; damage: number };
+  /**
+   * B4: at night (core/time `isNight`) these factors on top — a boss that is stronger in the dark
+   * (Toyama's glowing squid). Absent: the same by day and by night.
+   */
+  night?: { speed: number; cooldown: number; damage: number };
   /** Zombies about the boss: called on waking and by `summon` attacks (at most `max` of its own at once). */
   minions: { kinds: readonly ZombieKind[]; onWake: number; max: number };
   /** What the colony gets when it falls (into the stores), and the rounds the revival base starts with. */

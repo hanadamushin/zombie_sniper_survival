@@ -17,7 +17,12 @@ import type { FrameInfo, RenderContext, SubRenderer } from '../../index.ts';
 import { AKABEKO_SHAPE } from './akabeko.ts';
 import { DARUMA_SHAPE } from './daruma.ts';
 import { DINO_SHAPE } from './dino.ts';
+import { glareAt } from './glare.ts';
 import { GUNSHU_SHAPE } from './gunshu.ts';
+import { HOTARU_SHAPE } from './hotaru.ts';
+import { KIBA_SHAPE } from './kiba.ts';
+import { KINPAKU_SHAPE } from './kinpaku.ts';
+import { KOI_SHAPE } from './koi.ts';
 import { KUMA_SHAPE } from './kuma.ts';
 import { MIKAZUKI_SHAPE } from './mikazuki.ts';
 import { NAMAHAGE_SHAPE } from './namahage.ts';
@@ -25,14 +30,18 @@ import { NAMAZU_SHAPE } from './namazu.ts';
 import { NATTO_SHAPE } from './natto.ts';
 import { NEBUTA_SHAPE } from './nebuta.ts';
 import { NEMURI_SHAPE } from './nemuri.ts';
+import { ONBASHIRA_SHAPE } from './onbashira.ts';
 import { RAKKASEI_SHAPE } from './rakkasei.ts';
 import { RigBuilder, type PoseInput, type Rig } from './rig.ts';
 import { SETSUZO_SHAPE } from './setsuzo.ts';
+import { SHACHI_SHAPE } from './shachi.ts';
 import { SHISA_CLOSED, SHISA_OPEN } from './shisa.ts';
 import { SHISHI_SHAPE } from './shishi.ts';
 import { HISHA_SHAPE, OUSHO_SHAPE } from './shogi.ts';
 import { TEKKI_SHAPE } from './tekki.ts';
 import { UDON_SHAPE } from './udon.ts';
+import { UKAI_SHAPE } from './ukai.ts';
+import { UNAGI_SHAPE } from './unagi.ts';
 
 /** A boss's look: its parts and bones, and how it moves them each frame. */
 export interface BossShape {
@@ -42,6 +51,11 @@ export interface BossShape {
   glow: number;
   /** B2: colour of what it throws (snowballs, arrows; default the fireballs' orange). */
   shot?: number;
+  /**
+   * B4: the animation (BossAttackDef.anim) of its attack that dazzles: while it is active the view of
+   * whoever looks at the boss from in front goes white (./glare.ts; Ishikawa's gold-leaf giant).
+   */
+  glare?: string;
 }
 
 export const SHAPES: Readonly<Record<string, BossShape>> = {
@@ -67,7 +81,19 @@ export const SHAPES: Readonly<Record<string, BossShape>> = {
   rakkasei: RAKKASEI_SHAPE,
   gunshu: GUNSHU_SHAPE,
   shishi: SHISHI_SHAPE,
+  // B4
+  koi: KOI_SHAPE,
+  hotaru: HOTARU_SHAPE,
+  kinpaku: KINPAKU_SHAPE,
+  kiba: KIBA_SHAPE,
+  onbashira: ONBASHIRA_SHAPE,
+  ukai: UKAI_SHAPE,
+  unagi: UNAGI_SHAPE,
+  shachi: SHACHI_SHAPE,
 };
+
+/** B4: the glare animation of each shape that has one (./glare.ts). */
+const GLARES: Readonly<Record<string, string | undefined>> = Object.fromEntries(Object.entries(SHAPES).filter(([, s]) => s.glare).map(([k, s]) => [k, s.glare]));
 
 const MAX_SHOTS = 48;
 /** The fireballs' colour (a shape with no `shot` of its own). */
@@ -100,6 +126,25 @@ export function createBossRenderer(): SubRenderer {
   const camp = buildCamp(lit, glow);
   camp.visible = false;
 
+  // B4: the dazzle of a glaring boss — a white veil over the whole screen (over the scope too).
+  const veilGeo = new THREE.BufferGeometry();
+  veilGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const veilMat = new THREE.ShaderMaterial({
+    uniforms: { uA: { value: 0 } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform float uA; void main() { gl_FragColor = vec4(1.0, 0.97, 0.86, uA); }',
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+  });
+  const veil = new THREE.Mesh(veilGeo, veilMat);
+  veil.frustumCulled = false;
+  veil.renderOrder = 1001;
+  veil.visible = false;
+  let camera: THREE.Camera | null = null;
+  const eye: [number, number, number] = [0, 0, 0];
+
   const slotFor = (shape: string, i: number): Slot | null => {
     const def = SHAPES[shape];
     if (!def) return null;
@@ -124,8 +169,10 @@ export function createBossRenderer(): SubRenderer {
     id: 'bosses',
     init(ctx: RenderContext) {
       scene = ctx.scene;
+      camera = ctx.camera;
       scene.add(shots);
       scene.add(camp);
+      scene.add(veil);
     },
     update(state: GameState, frame: FrameInfo) {
       clock += Math.min(0.1, frame.realDt);
@@ -183,6 +230,17 @@ export function createBossRenderer(): SubRenderer {
       shots.count = n;
       shots.visible = n > 0;
       if (n > 0) shots.instanceMatrix.needsUpdate = true;
+      // B4: the dazzle (the light fades a little slower than it comes).
+      let dazzle = 0;
+      if (camera && bodies.length > 0) {
+        eye[0] = camera.position.x;
+        eye[1] = camera.position.y;
+        eye[2] = camera.position.z;
+        dazzle = glareAt(state, eye, GLARES);
+      }
+      const a = Math.max(dazzle, veilMat.uniforms.uA!.value - Math.min(0.1, frame.realDt) * 2);
+      veilMat.uniforms.uA!.value = a > 0.01 ? a : 0;
+      veil.visible = a > 0.01;
       // The revival base of this cell.
       const base = t ? revivalAt(state, t.cell) : undefined;
       const map = base ? mapOf(state) : null;
@@ -202,6 +260,9 @@ export function createBossRenderer(): SubRenderer {
       shotMat.dispose();
       camp.removeFromParent();
       camp.geometry.dispose();
+      veil.removeFromParent();
+      veilGeo.dispose();
+      veilMat.dispose();
       lit.dispose();
       glow.dispose();
     },

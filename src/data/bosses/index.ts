@@ -7,6 +7,10 @@ import { AKABEKO } from './akabeko.ts';
 import { DARUMA } from './daruma.ts';
 import { DINO } from './dino.ts';
 import { GUNSHU } from './gunshu.ts';
+import { HOTARU } from './hotaru.ts';
+import { KIBA } from './kiba.ts';
+import { KINPAKU } from './kinpaku.ts';
+import { KOI } from './koi.ts';
 import { KUMA } from './kuma.ts';
 import { BOSS_LAIRS } from './lairs.ts';
 import { MIKAZUKI } from './mikazuki.ts';
@@ -15,14 +19,18 @@ import { NAMAZU } from './namazu.ts';
 import { NATTO } from './natto.ts';
 import { NEBUTA } from './nebuta.ts';
 import { NEMURI } from './nemuri.ts';
+import { ONBASHIRA } from './onbashira.ts';
 import { RAKKASEI } from './rakkasei.ts';
 import { SETSUZO } from './setsuzo.ts';
+import { SHACHI } from './shachi.ts';
 import { SHISA } from './shisa.ts';
 import { SHISHI } from './shishi.ts';
 import { SHOGI } from './shogi.ts';
 import { TEKKI } from './tekki.ts';
 import type { BossDef } from './types.ts';
 import { UDON } from './udon.ts';
+import { UKAI } from './ukai.ts';
+import { UNAGI } from './unagi.ts';
 
 export type { BossAttackDef, BossBodyDef, BossDef, BossPartDef } from './types.ts';
 export { BOSS_LAIRS } from './lairs.ts';
@@ -49,6 +57,15 @@ export const BOSSES: Readonly<Record<string, BossDef>> = {
   rakkasei: RAKKASEI,
   gunshu: GUNSHU,
   shishi: SHISHI,
+  // B4: Chubu.
+  koi: KOI,
+  hotaru: HOTARU,
+  kinpaku: KINPAKU,
+  kiba: KIBA,
+  onbashira: ONBASHIRA,
+  ukai: UKAI,
+  unagi: UNAGI,
+  shachi: SHACHI,
 };
 
 export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
@@ -66,7 +83,15 @@ export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
   12: 'rakkasei',
   13: 'gunshu',
   14: 'shishi',
+  15: 'koi',
+  16: 'hotaru',
+  17: 'kinpaku',
   18: 'dino',
+  19: 'kiba',
+  20: 'onbashira',
+  21: 'ukai',
+  22: 'unagi',
+  23: 'shachi',
   37: 'udon',
   43: 'kuma',
   47: 'shisa',

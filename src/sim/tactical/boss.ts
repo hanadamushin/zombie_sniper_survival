@@ -12,7 +12,7 @@
 // The bodies are runtime state (TacticalState.bosses, never saved), like the zombies.
 
 import { pick, rand, stream } from '../../core/rng.ts';
-import { toAbsMinutes } from '../../core/time.ts';
+import { isNight, toAbsMinutes } from '../../core/time.ts';
 import type { BossBody, BossShot, GameState, PlayerState, TacticalState } from '../../core/types.ts';
 import { BOSS, BOSS_LAIRS, BOSSES, bossAtCell, type BossAttackDef, type BossBodyDef, type BossDef, type BossPartDef } from '../../data/bosses/index.ts';
 import { TACTICAL } from '../../data/tactical.ts';
@@ -41,8 +41,8 @@ export function bodyDefOf(b: BossBody): BossBodyDef {
   return BOSSES[b.boss]!.bodies[b.body]!;
 }
 
-/** Speed, cooldown and damage factors of a body now (second phase, the rage of a pair). */
-export function factorsOf(b: BossBody): { speed: number; cooldown: number; damage: number } {
+/** Speed, cooldown and damage factors of a body now (second phase, the rage of a pair; B4: the night). */
+export function factorsOf(b: BossBody, night = false): { speed: number; cooldown: number; damage: number } {
   const def = bossDefOf(b);
   let speed = 1;
   let cooldown = 1;
@@ -56,6 +56,11 @@ export function factorsOf(b: BossBody): { speed: number; cooldown: number; damag
     speed *= def.enrage.speed;
     cooldown *= def.enrage.cooldown;
     damage *= def.enrage.damage;
+  }
+  if (night && def.night) {
+    speed *= def.night.speed;
+    cooldown *= def.night.cooldown;
+    damage *= def.night.damage;
   }
   return { speed, cooldown, damage };
 }
@@ -549,7 +554,7 @@ const yawTo = (fromX: number, fromZ: number, toX: number, toZ: number): number =
 
 function stepBody(state: GameState, area: TacticalArea, ctx: SimContext, b: BossBody, def: BossDef, den: readonly [number, number], field: readonly PlayerState[], dt: number): void {
   const bd = bodyDefOf(b);
-  const f = factorsOf(b);
+  const f = factorsOf(b, isNight(state.time.minute));
   b.weakT += dt;
   for (let i = 0; i < b.cds.length; i++) b.cds[i] = Math.max(0, b.cds[i]! - dt);
   b.t += dt;
