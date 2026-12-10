@@ -5478,3 +5478,6 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - 共有型（`src/core/types.ts`）の変更なし。データの型に `BossAttackDef.from?`、形の型に `BossShape.shot?`。sim の内部 `BodyRuntime.blind`
 - 新しいファイル: `src/data/bosses/`（`pose.ts`・7 体）、`src/render/tactical/bosses/`（7 体の形。山形は `OUSHO_SHAPE`・`HISHA_SHAPE`）、`tests/bossFight.ts`、`tests/bosses-tohoku.test.ts`
 - 依存の追加はなし
+
+### 取りまとめ（B2 の取り込みの後）
+- B2（`claude/hokkaido-tohoku-bosses-pd7db6`）を main へ取り込んだ（早送り）。ボス 11 体で建国に要る県は 7 に届いた。札幌の戦いの sim＋描画が 3.4〜3.98 ms と上限に近い（町の中心の描画が主）ことは、10 番（モバイル）で描画を軽くするときの最初の候補
