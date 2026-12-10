@@ -25,6 +25,7 @@ const POUCH = 0xffd060;
 function build(r: RigBuilder): void {
   r.bone('body', null, [0, 2.2, 0]);
   r.bone('neck', 'body', UKAI_NECK.pivot);
+  r.bone('pouch', 'neck', [0, 4.9, -1.68]);
   r.bone('wingL', 'body', [-1.2, 3.7, -0.1]);
   r.bone('wingR', 'body', [1.2, 3.7, -0.1]);
   r.bone('legL', null, [-0.5, 1.1, 0]);
@@ -43,7 +44,7 @@ function build(r: RigBuilder): void {
   r.limb('neck', [0, 3.8, -0.55], [0, 5.4, -1.6], 0.5, 0.36, BLACK, { seg: 8 });
   r.limb('neck', [0, 4.5, -0.95], [0, 4.68, -1.1], 0.52, 0.5, STRAW, { seg: 8 });
   r.limb('neck', [0, 4.75, -0.75], [0.1, 4.55, 1.35], 0.04, 0.04, STRAW, { seg: 3 });
-  r.ball('neck', [0, 4.9, -1.68], [0.42, 0.46, 0.4], POUCH, { glow: true, seg: 8 });
+  r.ball('pouch', [0, 4.9, -1.68], [0.42, 0.46, 0.4], POUCH, { glow: true, seg: 8 });
   // The head: the yellow throat skin, the green eye, the long hooked bill.
   r.ball('neck', [0, 5.7, -1.95], [0.44, 0.45, 0.58], BLACK, { seg: 10 });
   r.ball('neck', [0, 5.42, -2.15], [0.3, 0.24, 0.36], SKIN, { seg: 6 });
@@ -66,6 +67,8 @@ function pose(rig: Rig, p: PoseInput): void {
   restPose(rig);
   const b = p.body;
   const ph = gaitPhase(b, 3.5);
+  // The throat swells into view only while it can be hit (the data's `exposed`: pose 0.5 and over).
+  rig.bones.pouch!.scale.setScalar(Math.min(1, Math.max(0.001, (b.pose - 0.25) * 2)));
   const g = Math.min(1.4, gaitAmount(b, 2.4));
   const k = p.phase === 'windup' ? p.k : p.phase === 'active' ? 1 : p.phase === 'recover' ? 1 - p.k : 0;
   // A waddle: rocking side to side, the neck bobbing.

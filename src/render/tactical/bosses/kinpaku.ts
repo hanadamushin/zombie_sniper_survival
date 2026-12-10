@@ -36,7 +36,9 @@ function build(r: RigBuilder): void {
   r.box('hips', [0, 5.25, 0.45], [2.1, 2.5, 1.5], GOLD2);
   r.box('hips', [0, 6.45, 0.35], [2.3, 0.22, 1.7], GOLD3);
   r.box('hips', [0, 5.5, -0.32], [1.7, 1.7, 0.1], LACQUER);
-  r.ball('hips', [0, 5.5, -0.85], [0.5, 0.5, 0.45], HEART, { glow: true, seg: 10 });
+  // Flattened to sit in the hollow between the back plate (z -0.37) and the shut doors (-0.7): it
+  // must not show through them (the hit sphere in the data stays at -0.85, only bare at pose 1).
+  r.ball('hips', [0, 5.5, -0.53], [0.5, 0.5, 0.16], HEART, { glow: true, seg: 10 });
   for (let i = 0; i < 4; i++) r.box('hips', [0, 4.25 + i * 0.12, -0.33], [2.05, 0.05, 0.05], CORD);
   // Skirt plates in rows.
   for (const [x, z, ry] of [[0, -0.5, 0], [0, 1.25, 0], [-1.1, 0.4, Math.PI / 2], [1.1, 0.4, Math.PI / 2]] as const) {

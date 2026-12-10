@@ -3,7 +3,7 @@
 // with small eyes and tube nostrils, a wide mouth. It lies in long curves and slithers in waves.
 // Raised (pose 1 — data/bosses/unagi.ts UNAGI_RAISE) the front of it stands up like a cobra and the
 // gill openings behind the head flare, glowing red (the weak points). Bones: neck (raises, with the
-// head), jaw, four body segments.
+// head), jaw, the two gills (scaled up as the head rises), four body segments.
 
 import { UNAGI_RAISE } from '../../../data/bosses/unagi.ts';
 import { bump, gaitPhase, restPose, shift, turn, type PoseInput, type Rig, type RigBuilder } from './rig.ts';
@@ -29,6 +29,8 @@ const SEGS = [
 function build(r: RigBuilder): void {
   r.bone('neck', null, UNAGI_RAISE.pivot);
   r.bone('jaw', 'neck', [0, 0.7, -3.9]);
+  r.bone('gillL', 'neck', [-0.92, 0.95, -3.6]);
+  r.bone('gillR', 'neck', [0.92, 0.95, -3.6]);
   for (const [name, parent, z0, , y0] of SEGS) r.bone(name, parent, [0, y0, z0]);
   // The neck and the head: olive above, yellow below.
   r.limb('neck', [0, 0.85, -3.7], [0, 0.8, 0.2], 0.72, 0.82, OLIVE, { seg: 10 });
@@ -40,7 +42,7 @@ function build(r: RigBuilder): void {
     r.ball('neck', [sx * 0.47, 1.31, -5.05], [0.08, 0.08, 0.08], EYE, { seg: 5 });
     r.cone('neck', [sx * 0.22, 1.15, -5.4], [sx * 0.25, 1.2, -5.65], 0.06, OLIVE2, { seg: 4 });
     // The gill openings (the weak points): glowing slits behind the head.
-    r.ball('neck', [sx * 0.92, 0.95, -3.6], [0.14, 0.32, 0.3], GILL, { glow: true, seg: 6 });
+    r.ball(sx < 0 ? 'gillL' : 'gillR', [sx * 0.92, 0.95, -3.6], [0.14, 0.32, 0.3], GILL, { glow: true, seg: 6 });
     // Small pectoral fins.
     r.ball('neck', [sx * 0.95, 0.7, -3.2], [0.35, 0.06, 0.25], FIN, { seg: 6, rz: sx * 0.4 });
   }
@@ -84,6 +86,10 @@ function pose(rig: Rig, p: PoseInput): void {
   turn(rig, 'neck', UNAGI_RAISE.angle * b.pose, -yaw(0) * (1 - b.pose * 0.7));
   shift(rig, 'neck', 0, 0, lunge);
   turn(rig, 'jaw', jaw);
+  // The gills flare only while they can be hit (the data's `exposed`: pose 0.5 and over); shut flat otherwise.
+  const flare = Math.min(1, Math.max(0.001, (b.pose - 0.25) * 2));
+  rig.bones.gillL!.scale.setScalar(flare);
+  rig.bones.gillR!.scale.setScalar(flare);
   SEGS.forEach(([name], i) => turn(rig, name, 0, yaw(i + 1) * (i === 0 ? 0.5 : 1)));
 }
 

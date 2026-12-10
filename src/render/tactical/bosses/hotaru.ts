@@ -41,6 +41,7 @@ function build(r: RigBuilder): void {
   r.bone('armL', 'body', HOTARU_ARM_L.pivot);
   r.bone('armR', 'body', HOTARU_ARM_R.pivot);
   for (const [name, x0, z0] of ARMS) r.bone(name, 'body', [x0, 2.2, z0]);
+  r.bone('beak', 'body', [0, 2.4, -0.75]);
   // The head: big black eyes ringed with light.
   r.ball('body', [0, 3.4, 0], [1.0, 0.95, 1.0], SKIN, { seg: 12 });
   for (const sx of [-1, 1]) {
@@ -49,7 +50,7 @@ function build(r: RigBuilder): void {
   }
   // The crown of the arms, the beak at its centre (the weak point).
   r.ball('body', [0, 1.7, 0.3], [1.3, 0.85, 1.3], SKIN2, { seg: 10 });
-  r.ball('body', [0, 2.4, -0.75], [0.42, 0.42, 0.42], BEAK, { glow: true, seg: 8 });
+  r.ball('beak', [0, 2.4, -0.75], [0.42, 0.42, 0.42], BEAK, { glow: true, seg: 8 });
   r.limb('body', [0, 2.4, -0.55], [0, 2.4, -0.85], 0.56, 0.5, DARK, { seg: 10 });
   // The mantle standing up over the head, the fins at its tip, rows of lights.
   r.limb('mantle', [0, 4.2, 0.25], [0, 8.0, 0.85], 1.2, 0.75, SKIN, { seg: 10 });
@@ -84,6 +85,8 @@ function pose(rig: Rig, p: PoseInput): void {
   const ph = gaitPhase(b, 4);
   const g = Math.min(1.4, gaitAmount(b, 2.4));
   const k = p.phase === 'windup' ? p.k : p.phase === 'active' ? 1 : p.phase === 'recover' ? 1 - p.k : 0;
+  // The beak shows only while it can be hit (the data's `exposed`: pose 0.5 and over); folded into its sheath otherwise.
+  rig.bones.beak!.scale.setScalar(Math.min(1, Math.max(0.001, (b.pose - 0.25) * 2)));
   // It breathes: the mantle swells and sways; it walks on its arms.
   let lean = 0;
   let mantle = Math.sin(p.time * 1.1) * 0.06;
