@@ -8,88 +8,21 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../src/core/events.ts';
 import { deserialize, serialize } from '../src/core/save.ts';
-import { emptyInputFrame, STATE_VERSION, type BossBody, type GameState } from '../src/core/types.ts';
+import { emptyInputFrame, STATE_VERSION, type GameState } from '../src/core/types.ts';
 import { BALANCE } from '../src/data/balance.ts';
 import { BOSS, BOSS_BY_PREF, BOSS_LAIRS, BOSSES, CONQUEST, REVIVAL } from '../src/data/bosses/index.ts';
 import { RESEARCH } from '../src/data/techs.ts';
 import { createSim, type Sim } from '../src/sim/index.ts';
 import { prefecturesNeeded, victoryProgress } from '../src/sim/research/victory.ts';
-import { areaOf, mapOf } from '../src/sim/tactical/area.ts';
-import { bossAwake, damageBoss, debugHurtBoss, denOf, partWorld } from '../src/sim/tactical/boss.ts';
-import { supportAt } from '../src/sim/tactical/collision.ts';
+import { areaOf } from '../src/sim/tactical/area.ts';
+import { bossAwake, damageBoss, partWorld } from '../src/sim/tactical/boss.ts';
 import { closedCells, conqueredCount, prefCells, revivalAt, sweepInfo } from '../src/sim/world/conquest.ts';
 import { isStation, supplyPoints } from '../src/sim/world/outposts.ts';
 import { beginAt } from '../src/sim/world/start.ts';
 import { SHAPES } from '../src/render/tactical/bosses/index.ts';
 import { RigBuilder } from '../src/render/tactical/bosses/rig.ts';
-import { gameState, loadGrid, loadRealIndexes, provideAround } from '../tools/real/lib/game.ts';
-
-const DT = BALANCE.time.fixedStep;
-const grid = loadGrid();
-loadRealIndexes(grid);
-/** Where the games below begin (Tokyo's suburbs: far from every boss of B1). */
-const HOME = 25912;
-
-interface Fight {
-  state: GameState;
-  sim: Sim;
-  events: GameEvent[];
-  den: [number, number];
-  R: number;
-  bodies(): BossBody[];
-  /** Stand at (x, z) (on the ground there), unhurt, with no zombie about, for `seconds`. */
-  stand(x: number, z: number, seconds: number, each?: () => void): void;
-  /** A point `d` m from the den towards the player's arrival. */
-  at(d: number): [number, number];
-  hurt(share: number): void;
-}
-
-function fight(boss: string, setup?: (state: GameState, sim: Sim) => void): Fight {
-  const def = BOSSES[boss]!;
-  const lair = BOSS_LAIRS[def.pref]!;
-  const state = gameState(grid, 12, null);
-  beginAt(state, grid, HOME);
-  const sim = createSim({ grid });
-  const events: GameEvent[] = [];
-  sim.events.tap((e) => events.push(e));
-  setup?.(state, sim);
-  sim.tick(state, DT, emptyInputFrame());
-  provideAround(grid, lair.cell);
-  state.player.cell = lair.cell;
-  state.tactical = null;
-  sim.tick(state, DT, emptyInputFrame());
-  const map = mapOf(state)!;
-  const den = denOf(map, def);
-  const p0 = [state.player.pos[0], state.player.pos[2]] as const;
-  const away = Math.hypot(p0[0] - den[0], p0[1] - den[1]);
-  const f: Fight = {
-    state, sim, events, den, R: def.radius,
-    bodies: () => state.tactical!.bosses!,
-    stand(x, z, seconds, each) {
-      const n = Math.round(seconds / DT);
-      for (let i = 0; i < n; i++) {
-        const p = state.player;
-        p.pos = [x, supportAt(map, x, z, Infinity), z];
-        p.vel = [0, 0, 0];
-        p.hp = BALANCE.player.hp;
-        state.tactical!.zombies.length = 0;
-        sim.tick(state, DT, emptyInputFrame());
-        each?.();
-      }
-    },
-    at(d) {
-      return [den[0] + ((p0[0] - den[0]) / away) * d, den[1] + ((p0[1] - den[1]) / away) * d];
-    },
-    hurt(share) {
-      const area = areaOf(state)!;
-      debugHurtBoss(state, area, { dt: 0, input: emptyInputFrame(), emit: (e) => sim.events.emit(e), prevEvents: [], grid, warn: () => {} }, share);
-      sim.tick(state, DT, emptyInputFrame());
-    },
-  };
-  return f;
-}
-
-const distTo = (b: BossBody, x: number, z: number): number => Math.hypot(b.pos[0] - x, b.pos[2] - z);
+import { gameState } from '../tools/real/lib/game.ts';
+import { distTo, DT, fight, grid, HOME } from './bossFight.ts';
 
 describe('B1: a prefecture boss in its capital', () => {
   it('every boss of B1 has a lair in its prefecture, and the player arrives outside its territory', () => {

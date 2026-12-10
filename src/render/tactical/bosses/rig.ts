@@ -69,11 +69,12 @@ export class RigBuilder {
     return this.add(bone, g, colour, !!opts.glow);
   }
 
-  /** An ellipsoid centred on c with radii r. */
-  ball(bone: string, c: V3, r: V3, colour: number, opts: { glow?: boolean; seg?: number; rx?: number; ry?: number } = {}): this {
+  /** An ellipsoid centred on c with radii r (turned `rz`, then `rx`, then `ry`). */
+  ball(bone: string, c: V3, r: V3, colour: number, opts: { glow?: boolean; seg?: number; rx?: number; ry?: number; rz?: number } = {}): this {
     const seg = opts.seg ?? 10;
     const g = new THREE.SphereGeometry(1, seg, Math.max(4, Math.round(seg * 0.6)));
     g.scale(r[0], r[1], r[2]);
+    if (opts.rz) g.rotateZ(opts.rz);
     if (opts.rx) g.rotateX(opts.rx);
     if (opts.ry) g.rotateY(opts.ry);
     g.translate(c[0], c[1], c[2]);
@@ -98,6 +99,23 @@ export class RigBuilder {
   /** A cone from its base centre a (radius r) to its tip b. */
   cone(bone: string, a: V3, b: V3, r: number, colour: number, opts: { glow?: boolean; seg?: number } = {}): this {
     return this.limb(bone, a, b, r, 0.001, colour, opts);
+  }
+
+  /**
+   * B2: a flat solid: the polygon `pts` (x, y; counter-clockwise) extruded from z0 to z1 — a shogi
+   * piece, a plank, a shield.
+   */
+  prism(bone: string, pts: readonly (readonly [number, number])[], z0: number, z1: number, colour: number, opts: { glow?: boolean } = {}): this {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const g = new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false, curveSegments: 1 });
+    g.translate(0, 0, z0);
+    return this.add(bone, g, colour, !!opts.glow);
+  }
+
+  /** B2: a flat stroke from (x0, y0) to (x1, y1) (`w` wide, `d` deep) at depth z — a painted line, a character. */
+  stroke(bone: string, x0: number, y0: number, x1: number, y1: number, z: number, w: number, colour: number, opts: { glow?: boolean; d?: number } = {}): this {
+    const len = Math.hypot(x1 - x0, y1 - y0) + w * 0.6;
+    return this.box(bone, [(x0 + x1) / 2, (y0 + y1) / 2, z], [len, w, opts.d ?? 0.05], colour, { rz: Math.atan2(y1 - y0, x1 - x0), glow: opts.glow });
   }
 
   /** Build the mesh: lit parts first (group 0), glowing parts after (group 1). */

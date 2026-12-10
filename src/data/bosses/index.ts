@@ -3,10 +3,17 @@
 // add them: one data file here + one shape in render/tactical/bosses/). Its lair is the prefecture's
 // government office (./lairs.ts, written by tools/boss-lairs.ts).
 
+import { AKABEKO } from './akabeko.ts';
 import { DINO } from './dino.ts';
 import { KUMA } from './kuma.ts';
 import { BOSS_LAIRS } from './lairs.ts';
+import { MIKAZUKI } from './mikazuki.ts';
+import { NAMAHAGE } from './namahage.ts';
+import { NEBUTA } from './nebuta.ts';
+import { SETSUZO } from './setsuzo.ts';
 import { SHISA } from './shisa.ts';
+import { SHOGI } from './shogi.ts';
+import { TEKKI } from './tekki.ts';
 import type { BossDef } from './types.ts';
 import { UDON } from './udon.ts';
 
@@ -19,9 +26,24 @@ export const BOSSES: Readonly<Record<string, BossDef>> = {
   shisa: SHISA,
   udon: UDON,
   dino: DINO,
+  // B2: Hokkaido and Tohoku.
+  setsuzo: SETSUZO,
+  nebuta: NEBUTA,
+  tekki: TEKKI,
+  mikazuki: MIKAZUKI,
+  namahage: NAMAHAGE,
+  shogi: SHOGI,
+  akabeko: AKABEKO,
 };
 
 export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
+  1: 'setsuzo',
+  2: 'nebuta',
+  3: 'tekki',
+  4: 'mikazuki',
+  5: 'namahage',
+  6: 'shogi',
+  7: 'akabeko',
   18: 'dino',
   37: 'udon',
   43: 'kuma',

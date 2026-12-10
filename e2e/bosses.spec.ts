@@ -6,7 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 // nearest the capital first; ten days later it is all yellow-green on the strategic map with a
 // 「制覇」 label and the objectives read 「制覇 1 / N」. The other three bosses (Okinawa's pair of
 // shisa, Kagawa's long arms, Fukui's dinosaur) appear, wake and fall. Each fight is measured (draw
-// calls, triangles, sim step + draw submission) and the bars are checked at 360 px.
+// calls, triangles, sim step + draw submission) and the bars are checked at 360 px. B2 adds the seven
+// of Hokkaido and Tohoku (setsuzo … akabeko).
 // Screenshots: test-results/b1-*.png.
 //
 // B2–B7: add the new boss to OTHERS below (and its perf line comes with it); the helpers
@@ -14,7 +15,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 const KUMAMOTO = 43;
 /** Bosses checked by "appears, wakes, falls" (B2–B7 add theirs). */
-const OTHERS = ['shisa', 'udon', 'dino'] as const;
+const OTHERS = ['shisa', 'udon', 'dino', 'setsuzo', 'nebuta', 'tekki', 'mikazuki', 'namahage', 'shogi', 'akabeko'] as const;
+/** Okinawa's pair stand far apart: look from further off so both are in view (Yamagata's pieces stand close). */
+const FAR: readonly string[] = ['shisa'];
 
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -319,7 +322,7 @@ for (const id of OTHERS) {
     await expect(page.getByTestId('hud-boss')).toBeVisible();
     await expect(page.getByTestId('hud-boss-bar')).toHaveCount(info.bodies.length);
     await steps(page, 90); // its minions come, it moves
-    await lookAtBoss(page, id === 'shisa' ? 90 : 70);
+    await lookAtBoss(page, FAR.includes(id) ? 90 : 70);
     await sync(page);
     await barsClear(page, page.viewportSize()!.width);
     await page.screenshot({ path: `test-results/b1-${id}-fight.png` });

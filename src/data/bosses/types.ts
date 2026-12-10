@@ -62,6 +62,8 @@ export interface BossAttackDef {
   pose?: number;
   /** Only from this phase on (0: from the start, 1: below BossDef.phaseAt of the health). */
   phase?: 0 | 1;
+  /** B2: `shot` — the part its projectiles leave from (default: the part `mouth`, else `head`). */
+  from?: string;
   /** The animation the shape plays (render/tactical/bosses: 'charge', 'swipe', 'slam', 'spit', 'whip', 'grab', 'roar', 'bite'). */
   anim: string;
 }

@@ -14,18 +14,27 @@ import { mapOf } from '../../../sim/tactical/area.ts';
 import { heightAt } from '../../../sim/tactical/collision.ts';
 import { revivalAt } from '../../../sim/world/conquest.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../../index.ts';
+import { AKABEKO_SHAPE } from './akabeko.ts';
 import { DINO_SHAPE } from './dino.ts';
 import { KUMA_SHAPE } from './kuma.ts';
+import { MIKAZUKI_SHAPE } from './mikazuki.ts';
+import { NAMAHAGE_SHAPE } from './namahage.ts';
+import { NEBUTA_SHAPE } from './nebuta.ts';
 import { RigBuilder, type PoseInput, type Rig } from './rig.ts';
+import { SETSUZO_SHAPE } from './setsuzo.ts';
 import { SHISA_CLOSED, SHISA_OPEN } from './shisa.ts';
+import { HISHA_SHAPE, OUSHO_SHAPE } from './shogi.ts';
+import { TEKKI_SHAPE } from './tekki.ts';
 import { UDON_SHAPE } from './udon.ts';
 
 /** A boss's look: its parts and bones, and how it moves them each frame. */
 export interface BossShape {
   build(r: RigBuilder): void;
   pose(rig: Rig, p: PoseInput): void;
-  /** Colour of its glowing parts (the fireballs of a spitter take it). */
+  /** Colour of its glowing parts. */
   glow: number;
+  /** B2: colour of what it throws (snowballs, arrows; default the fireballs' orange). */
+  shot?: number;
 }
 
 export const SHAPES: Readonly<Record<string, BossShape>> = {
@@ -34,9 +43,20 @@ export const SHAPES: Readonly<Record<string, BossShape>> = {
   shisaClosed: SHISA_CLOSED,
   udon: UDON_SHAPE,
   dino: DINO_SHAPE,
+  // B2
+  setsuzo: SETSUZO_SHAPE,
+  nebuta: NEBUTA_SHAPE,
+  tekki: TEKKI_SHAPE,
+  mikazuki: MIKAZUKI_SHAPE,
+  namahage: NAMAHAGE_SHAPE,
+  ousho: OUSHO_SHAPE,
+  hisha: HISHA_SHAPE,
+  akabeko: AKABEKO_SHAPE,
 };
 
 const MAX_SHOTS = 48;
+/** The fireballs' colour (a shape with no `shot` of its own). */
+const SHOT = 0xff7a2a;
 /** Seconds a fallen body takes to topple onto its side. */
 const FALL = 1.4;
 
@@ -53,7 +73,7 @@ export function createBossRenderer(): SubRenderer {
   let clock = 0;
 
   const shotGeo = new THREE.IcosahedronGeometry(0.7, 1);
-  const shotMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a });
+  const shotMat = new THREE.MeshBasicMaterial({ color: SHOT });
   const shots = new THREE.InstancedMesh(shotGeo, shotMat, MAX_SHOTS);
   shots.frustumCulled = false;
   shots.count = 0;
@@ -125,9 +145,18 @@ export function createBossRenderer(): SubRenderer {
         poseInput.k = dur > 0 ? Math.min(1, b.t / dur) : 0;
         SHAPES[bd.shape]!.pose(rig, poseInput);
       }
-      // Fireballs in flight.
+      // Fireballs in flight (snowballs, arrows: the colour of the boss here that throws them).
       const list = t?.bossShots ?? [];
       const n = Math.min(MAX_SHOTS, list.length);
+      if (n > 0) {
+        let colour = SHOT;
+        for (const b of bodies) {
+          const bd = BOSSES[b.boss]?.bodies[b.body];
+          const c = bd && bd.attacks.some((a) => a.kind === 'shot') ? SHAPES[bd.shape]?.shot : undefined;
+          if (c !== undefined) colour = c;
+        }
+        if (shotMat.color.getHex() !== colour) shotMat.color.setHex(colour);
+      }
       const flick = 0.85 + Math.sin(clock * 37) * 0.15;
       for (let i = 0; i < n; i++) {
         const s = list[i]!;

@@ -406,11 +406,13 @@ interface BodyRuntime {
   fieldAge: number;
   /** Seconds to the next look at the attacks. */
   think: number;
+  /** B2: a body that keeps its distance has lost sight of its prey there (it closes in until it sees it). */
+  blind: boolean;
 }
 const runtimes = new WeakMap<BossBody, BodyRuntime>();
 function rtOf(b: BossBody): BodyRuntime {
   let r = runtimes.get(b);
-  if (!r) runtimes.set(b, (r = { stuck: 0, fieldT: 0, field: null, fieldTile: -1, fieldAge: 0, think: 0 }));
+  if (!r) runtimes.set(b, (r = { stuck: 0, fieldT: 0, field: null, fieldTile: -1, fieldAge: 0, think: 0, blind: false }));
   return r;
 }
 /** Game minute this area's boss was last stepped: a gap (the area was parked, or loaded) puts it back to sleep. */
@@ -639,6 +641,8 @@ function think(state: GameState, area: TacticalArea, ctx: SimContext, b: BossBod
       ctx.emit({ type: 'bossAttack', boss: b.boss, body: b.body, attack: a.id, kind: a.kind });
       return;
     }
+    // A thrower or an archer at its distance with a wall in the way: it comes on until it sees its prey.
+    rt.blind = bd.keep > 10 && dist <= bd.keep && sightBlocked(area.map, [b.pos[0], b.pos[1] + bd.height * bd.scale * 0.6, b.pos[2]], [target.pos[0], target.pos[1] + 1.2, target.pos[2]]);
   }
   const run = bd.run * f.speed;
   if (!tIn) {
@@ -653,7 +657,7 @@ function think(state: GameState, area: TacticalArea, ctx: SimContext, b: BossBod
     else turnTo(b, yawTo(b.pos[0], b.pos[2], target.pos[0], target.pos[2]), bd.turn, dt);
     return;
   }
-  if (dist > bd.keep) {
+  if (dist > bd.keep || (rt.blind && dist > 3)) {
     walk(area.map, b, bd, target.pos[0], target.pos[2], dist > bd.keep + 12 ? run : bd.walk * f.speed, dt, den, R, target);
   } else if (bd.keep > 10 && dist < bd.keep * 0.5) {
     // A spitter backs off to its distance.
@@ -902,7 +906,7 @@ function pull(map: TacticalMap, b: BossBody, bd: BossBodyDef, p: PlayerState, by
 function launch(state: GameState, b: BossBody, bd: BossBodyDef, a: BossAttackDef, target: PlayerState, damage: number): void {
   const t = state.tactical!;
   const shots = (t.bossShots ??= []);
-  const mouth = bd.parts.find((p) => p.id === 'mouth') ?? bd.parts.find((p) => p.id === 'head') ?? bd.parts[0]!;
+  const mouth = (a.from ? bd.parts.find((p) => p.id === a.from) : undefined) ?? bd.parts.find((p) => p.id === 'mouth') ?? bd.parts.find((p) => p.id === 'head') ?? bd.parts[0]!;
   const o = toWorld(b, bd, mouth.a, mouth.a1, [0, 0, 0]);
   const tx = target.pos[0];
   const ty = target.pos[1] + 1;
