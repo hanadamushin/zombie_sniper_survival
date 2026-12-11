@@ -40,6 +40,13 @@ export interface BossPartDef {
    * oyster crust of Hiroshima's giant breaks off). The shape hides it at the same share. Absent: always.
    */
   hpAbove?: number;
+  /**
+   * B7: only there to be hit while the body's health is at or below this share of its maximum (0..1).
+   * With `hpAbove` it makes a band: Nagasaki's dragon lights one lamp of its long body after another,
+   * from the tail to the jewel in its jaws, as it is hurt. The shape lights it at the same share.
+   * Absent: always.
+   */
+  hpBelow?: number;
 }
 
 /**

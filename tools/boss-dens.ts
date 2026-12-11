@@ -49,7 +49,8 @@ if (!lair) throw new Error(`no lair for ${which}`);
 const grid = loadGrid();
 loadRealIndexes(grid);
 const state = gameState(grid, 12, null);
-beginAt(state, grid, 25912);
+// The games begin in Kagoshima (25912); for Kagoshima's own boss, next door (its area is not the home base).
+beginAt(state, grid, lair.cell === 25912 ? 25911 : 25912);
 const sim = createSim({ grid });
 sim.tick(state, BALANCE.time.fixedStep, emptyInputFrame());
 provideAround(grid, lair.cell);

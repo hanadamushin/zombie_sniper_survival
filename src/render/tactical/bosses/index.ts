@@ -54,6 +54,12 @@ import { TANUKI_SHAPE } from './tanuki.ts';
 import { TEKKI_SHAPE } from './tekki.ts';
 import { TEKKOTSU_SHAPE } from './tekkotsu.ts';
 import { TOSA_SHAPE } from './tosa.ts';
+import { HANIWA_SHAPE } from './haniwa.ts';
+import { JAODORI_SHAPE } from './jaodori.ts';
+import { MUTSUGORO_SHAPE } from './mutsugoro.ts';
+import { SARU_SHAPE } from './saru.ts';
+import { YAMAKASA_SHAPE } from './yamakasa.ts';
+import { YOGAN_SHAPE } from './yogan.ts';
 import { UDON_SHAPE } from './udon.ts';
 import { UKAI_SHAPE } from './ukai.ts';
 import { UNAGI_SHAPE } from './unagi.ts';
@@ -122,6 +128,13 @@ export const SHAPES: Readonly<Record<string, BossShape>> = {
   odori: ODORI_SHAPE,
   mikan: MIKAN_SHAPE,
   tosa: TOSA_SHAPE,
+  // B7
+  yamakasa: YAMAKASA_SHAPE,
+  mutsugoro: MUTSUGORO_SHAPE,
+  jaodori: JAODORI_SHAPE,
+  saru: SARU_SHAPE,
+  haniwa: HANIWA_SHAPE,
+  yogan: YOGAN_SHAPE,
 };
 
 /** B4: the glare animation of each shape that has one (./glare.ts). */

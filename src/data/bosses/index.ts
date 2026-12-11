@@ -8,8 +8,10 @@ import { DARUMA } from './daruma.ts';
 import { DINO } from './dino.ts';
 import { FUGU } from './fugu.ts';
 import { GUNSHU } from './gunshu.ts';
+import { HANIWA } from './haniwa.ts';
 import { HOTARU } from './hotaru.ts';
 import { ISEEBI } from './iseebi.ts';
+import { JAODORI } from './jaodori.ts';
 import { KAKI } from './kaki.ts';
 import { KANI } from './kani.ts';
 import { KARASU } from './karasu.ts';
@@ -21,6 +23,7 @@ import { KUMA } from './kuma.ts';
 import { BOSS_LAIRS } from './lairs.ts';
 import { MIKAN } from './mikan.ts';
 import { MIKAZUKI } from './mikazuki.ts';
+import { MUTSUGORO } from './mutsugoro.ts';
 import { NAMAHAGE } from './namahage.ts';
 import { NAMAZU } from './namazu.ts';
 import { NATTO } from './natto.ts';
@@ -31,6 +34,7 @@ import { ONBASHIRA } from './onbashira.ts';
 import { ONI } from './oni.ts';
 import { OROCHI } from './orochi.ts';
 import { RAKKASEI } from './rakkasei.ts';
+import { SARU } from './saru.ts';
 import { SETSUZO } from './setsuzo.ts';
 import { SHACHI } from './shachi.ts';
 import { SHIKA } from './shika.ts';
@@ -46,6 +50,8 @@ import type { BossDef } from './types.ts';
 import { UDON } from './udon.ts';
 import { UKAI } from './ukai.ts';
 import { UNAGI } from './unagi.ts';
+import { YAMAKASA } from './yamakasa.ts';
+import { YOGAN } from './yogan.ts';
 
 export type { BossAttackDef, BossBodyDef, BossDef, BossPartDef } from './types.ts';
 export { BOSS_LAIRS } from './lairs.ts';
@@ -98,6 +104,13 @@ export const BOSSES: Readonly<Record<string, BossDef>> = {
   odori: ODORI,
   mikan: MIKAN,
   tosa: TOSA,
+  // B7: Kyushu.
+  yamakasa: YAMAKASA,
+  mutsugoro: MUTSUGORO,
+  jaodori: JAODORI,
+  saru: SARU,
+  haniwa: HANIWA,
+  yogan: YOGAN,
 };
 
 export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
@@ -140,7 +153,13 @@ export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
   37: 'udon',
   38: 'mikan',
   39: 'tosa',
+  40: 'yamakasa',
+  41: 'mutsugoro',
+  42: 'jaodori',
   43: 'kuma',
+  44: 'saru',
+  45: 'haniwa',
+  46: 'yogan',
   47: 'shisa',
 };
 

@@ -16,8 +16,10 @@ import { gameState, loadGrid, loadRealIndexes, provideAround } from '../tools/re
 export const DT = BALANCE.time.fixedStep;
 export const grid = loadGrid();
 loadRealIndexes(grid);
-/** Where the games below begin (Tokyo's suburbs: far from every boss of B1). */
+/** Where the games below begin (Kagoshima: far from every boss of B1–B6). */
 export const HOME = 25912;
+/** B7: where they begin for Kagoshima's own boss (the next cell west: its capital must not be the home base). */
+export const HOME_NEXT_DOOR = 25911;
 
 export interface Fight {
   state: GameState;
@@ -37,7 +39,7 @@ export function fight(boss: string, setup?: (state: GameState, sim: Sim) => void
   const def = BOSSES[boss]!;
   const lair = BOSS_LAIRS[def.pref]!;
   const state = gameState(grid, 12, null);
-  beginAt(state, grid, HOME);
+  beginAt(state, grid, lair.cell === HOME ? HOME_NEXT_DOOR : HOME);
   const sim = createSim({ grid });
   const events: GameEvent[] = [];
   sim.events.tap((e) => events.push(e));
