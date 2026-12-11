@@ -5,7 +5,7 @@
 // hurls griddle plates. The arms take rounds badly (×0.5), its eyes (×4.5) are small but always
 // there to hit. Shoot its arms: at half health four of the eight are shot off (they are no longer
 // there to soak up rounds), and on the four it has left it whirls round, faster.
-// Den: moved 300 m east and 275 m south of the government office, past Osaka Castle's park onto the
+// Den: moved 300 m east and 250 m south of the government office, past Osaka Castle's park onto the
 // grid of streets of Higashinari (the castle's Hokoku shrine, Ikutama and Shitenno-ji outside the
 // territory).
 
@@ -35,7 +35,7 @@ export const TAKO: BossDef = {
   id: 'tako',
   pref: 27,
   radius: 250,
-  denShift: [300, 275],
+  denShift: [300, 250],
   phaseAt: 0.5,
   phase2: { speed: 1.3, cooldown: 0.7, damage: 1.2 },
   minions: { kinds: ['walker', 'runner'], onWake: 4, max: 12 },

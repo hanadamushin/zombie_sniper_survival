@@ -10,7 +10,8 @@ import { TANUKI_DRUM } from '../../../data/bosses/tanuki.ts';
 import { bump, gaitAmount, gaitPhase, restPose, turn, type PoseInput, type Rig, type RigBuilder } from './rig.ts';
 import type { BossShape } from './index.ts';
 
-const CLAY = 0x9a5c2c;
+const CLAY = 0x7e4a26;
+const BELLY = 0xb27c46;
 const CLAY2 = 0x7a4420;
 const GLAZE = 0x6a7046;
 const PALE = 0xc49a68;
@@ -38,26 +39,26 @@ function build(r: RigBuilder): void {
     r.ball('feet', [sx * 0.9, 0.25, -0.4], [0.62, 0.3, 0.85], CLAY2, { seg: 8 });
   }
   // The belly and the body, runs of glaze over the clay.
-  r.ball('body', [0, 3.0, -0.4], [2.0, 2.0, 2.0], CLAY, { seg: 14 });
   r.ball('body', [0, 4.6, 0.3], [1.8, 1.6, 1.6], CLAY, { seg: 10 });
-  r.ball('body', [0, 4.9, 0.1], [1.85, 0.7, 1.7], GLAZE, { seg: 10 });
-  r.ball('body', [-1.2, 3.9, -1.2], [0.6, 1.3, 0.6], GLAZE, { seg: 6 });
-  r.ball('body', [1.1, 2.4, -1.5], [0.5, 0.9, 0.5], GLAZE, { seg: 6 });
+  r.ball('body', [0, 3.0, -0.4], [2.0, 2.0, 2.0], BELLY, { seg: 14 });
+  r.ball('body', [-1.3, 5.3, 0.2], [0.55, 0.9, 0.55], GLAZE, { seg: 6 });
+  r.ball('body', [1.35, 5.1, 0.5], [0.5, 1.0, 0.5], GLAZE, { seg: 6 });
+  r.ball('body', [0, 5.9, 0.9], [0.9, 0.5, 0.7], GLAZE, { seg: 6 });
   // The tail, banded.
   r.limb('tail', [0, 1.8, 1.6], [0, 0.6, 3.0], 0.7, 0.55, CLAY, { seg: 8 });
   r.limb('tail', [0, 0.6, 3.0], [0, 0.3, 3.8], 0.55, 0.3, MASK, { seg: 8 });
   // The head: a pale muzzle, a dark mask round small eyes, small ears.
   r.ball('head', [0, 6.3, -0.2], [1.25, 1.15, 1.15], CLAY, { seg: 12 });
-  r.ball('head', [0, 5.95, -1.2], [0.55, 0.42, 0.5], PALE, { seg: 8 });
-  r.ball('head', [0, 6.05, -1.68], [0.18, 0.14, 0.12], MASK, { seg: 5 });
+  r.cone('head', [0, 6.0, -0.9], [0, 5.9, -1.95], 0.5, PALE, { seg: 8 });
+  r.ball('head', [0, 5.92, -1.92], [0.18, 0.14, 0.12], MASK, { seg: 5 });
   for (const sx of [-1, 1]) {
     r.ball('head', [sx * 0.5, 6.45, -1.0], [0.36, 0.24, 0.12], MASK, { seg: 6, rz: sx * 0.3 });
     r.ball('head', [sx * 0.48, 6.47, -1.1], [0.09, 0.06, 0.05], 0x0a0806, { seg: 4 });
     r.cone('head', [sx * 0.75, 7.0, -0.3], [sx * 0.9, 7.5, -0.3], 0.28, CLAY2, { seg: 4 });
   }
   // The straw hat (gone at half health).
-  r.limb('hat', [0, 7.25, -0.1], [0, 8.05, -0.1], 1.65, 0.15, STRAW, { seg: 12 });
-  r.limb('hat', [0, 7.2, -0.1], [0, 7.3, -0.1], 1.68, 1.68, CLAY2, { seg: 12 });
+  r.limb('hat', [0, 7.15, 0.1], [0, 7.95, -0.05], 2.2, 0.15, STRAW, { seg: 14 });
+  r.limb('hat', [0, 7.08, 0.1], [0, 7.18, 0.1], 2.22, 2.22, CLAY2, { seg: 14 });
   // The leaf it puts on its head to call the dead.
   r.ball('leaf', [0, 7.55, -0.2], [0.55, 0.06, 0.32], LEAF, { seg: 5 });
   // Arms: the account book in the left hand, the flask hanging from the right.

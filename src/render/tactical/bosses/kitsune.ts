@@ -51,11 +51,13 @@ function build(r: RigBuilder): void {
   }
   // Nine tails trailing back in a spread (swung up into a fan at pose 1), white tipped.
   for (let i = 0; i < 9; i++) {
-    const x = (i - 4) * 0.62;
-    const sag = Math.abs(i - 4) * 0.12;
-    r.limb('tails', [x * 0.15, 3.0, 2.7], [x * 0.55, 3.15 - sag, 5.2], 0.34, 0.5, GOLD, { seg: 6 });
-    r.limb('tails', [x * 0.55, 3.15 - sag, 5.2], [x, 2.7 - sag, 7.4], 0.5, 0.36, i % 2 ? GOLD : BACK, { seg: 6 });
-    r.cone('tails', [x, 2.7 - sag, 7.4], [x * 1.05, 2.55 - sag, 8.4], 0.36, WHITE, { seg: 6 });
+    // Radiating from the root: a fan when swung up.
+    const t = (i - 4) * 0.19;
+    const at = (d: number, y: number): [number, number, number] => [Math.sin(t) * d, y, 2.7 + Math.cos(t) * d];
+    const sag = Math.abs(i - 4) * 0.1;
+    r.limb('tails', at(0.1, 3.0), at(2.4, 3.2 - sag), 0.3, 0.62, GOLD, { seg: 6 });
+    r.limb('tails', at(2.4, 3.2 - sag), at(4.6, 2.8 - sag), 0.62, 0.42, i % 2 ? GOLD : BACK, { seg: 6 });
+    r.cone('tails', at(4.6, 2.8 - sag), at(5.7, 2.65 - sag), 0.42, WHITE, { seg: 6 });
   }
   // The heart of the fan where the fire gathers (the weak point).
   r.ball('core', [0, 3.6, 5.2], [0.55, 0.55, 0.55], FIRE, { glow: true, seg: 8 });

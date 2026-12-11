@@ -83,6 +83,10 @@ function pose(rig: Rig, p: PoseInput): void {
   shift(rig, 'body', 0, 0, thrust * 0.4);
   turn(rig, 'head', head);
   shift(rig, 'head', 0, 0, thrust);
+  // In flight the long primaries open out (only while it acts: at rest the pose-1 wing is the data's).
+  const open = p.phase === 'windup' || p.phase === 'active' ? 1 + 0.7 * up : 1;
+  rig.bones.wingL!.scale.set(1, open, 1);
+  rig.bones.wingR!.scale.set(1, open, 1);
   turn(rig, 'wingL', 0, 0, KARASU_WING_L.roll! * up - flap);
   turn(rig, 'wingR', 0, 0, KARASU_WING_R.roll! * up + flap);
   turn(rig, 'legs', legs + (up < 0.1 ? Math.sin(ph) * 0.25 * g : 0));
