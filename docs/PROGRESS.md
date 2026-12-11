@@ -5702,3 +5702,6 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - 共有型・データの型・sim の変更なし
 - 新しいファイル: `src/data/bosses/` と `src/render/tactical/bosses/` に 7 体ずつ、`tests/bosses-kinki.test.ts`
 - 依存の追加はなし
+
+### 取りまとめ（B5 の取り込みの後）
+- B5（`claude/kansai-seven-bosses-eumgum`）を main へ取り込んだ（早送り）。大津の戦いの三角形 47.9 万（区域の分が主）は、札幌の 3.98 ms と並んで 10 番（モバイル）で描画を軽くするときの候補
