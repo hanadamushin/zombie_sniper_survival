@@ -20,8 +20,11 @@ import { DINO_SHAPE } from './dino.ts';
 import { glareAt } from './glare.ts';
 import { GUNSHU_SHAPE } from './gunshu.ts';
 import { HOTARU_SHAPE } from './hotaru.ts';
+import { ISEEBI_SHAPE } from './iseebi.ts';
+import { KARASU_SHAPE } from './karasu.ts';
 import { KIBA_SHAPE } from './kiba.ts';
 import { KINPAKU_SHAPE } from './kinpaku.ts';
+import { KITSUNE_SHAPE } from './kitsune.ts';
 import { KOI_SHAPE } from './koi.ts';
 import { KUMA_SHAPE } from './kuma.ts';
 import { MIKAZUKI_SHAPE } from './mikazuki.ts';
@@ -35,10 +38,14 @@ import { RAKKASEI_SHAPE } from './rakkasei.ts';
 import { RigBuilder, type PoseInput, type Rig } from './rig.ts';
 import { SETSUZO_SHAPE } from './setsuzo.ts';
 import { SHACHI_SHAPE } from './shachi.ts';
+import { SHIKA_SHAPE } from './shika.ts';
 import { SHISA_CLOSED, SHISA_OPEN } from './shisa.ts';
 import { SHISHI_SHAPE } from './shishi.ts';
 import { HISHA_SHAPE, OUSHO_SHAPE } from './shogi.ts';
+import { TAKO_SHAPE } from './tako.ts';
+import { TANUKI_SHAPE } from './tanuki.ts';
 import { TEKKI_SHAPE } from './tekki.ts';
+import { TEKKOTSU_SHAPE } from './tekkotsu.ts';
 import { UDON_SHAPE } from './udon.ts';
 import { UKAI_SHAPE } from './ukai.ts';
 import { UNAGI_SHAPE } from './unagi.ts';
@@ -90,6 +97,14 @@ export const SHAPES: Readonly<Record<string, BossShape>> = {
   ukai: UKAI_SHAPE,
   unagi: UNAGI_SHAPE,
   shachi: SHACHI_SHAPE,
+  // B5
+  iseebi: ISEEBI_SHAPE,
+  tanuki: TANUKI_SHAPE,
+  kitsune: KITSUNE_SHAPE,
+  tako: TAKO_SHAPE,
+  tekkotsu: TEKKOTSU_SHAPE,
+  shika: SHIKA_SHAPE,
+  karasu: KARASU_SHAPE,
 };
 
 /** B4: the glare animation of each shape that has one (./glare.ts). */
