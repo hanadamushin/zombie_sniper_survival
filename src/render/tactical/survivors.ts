@@ -1,4 +1,5 @@
 // Survivors inside the base and people in hiding at search points (the base itself: structures.ts).
+// N2: not the partner — her own renderer (./partner/) draws her where this one would have.
 // Same technique as the zombies (render/tactical/zombies.ts): instanced boxes, one draw call for
 // all figures, one for the blob shadows. To keep anyone from being shot
 // by mistake they look nothing like the dead: upright, brisk, in clean saturated work clothes,
@@ -16,6 +17,7 @@ import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
 import { outpostAt } from '../../sim/world/garrison.ts';
 import { COLONY } from '../../data/colony.ts';
 import { residentSpots } from './residents.ts';
+import { putPartnerSpot } from './partner/where.ts';
 
 const R = RENDER.survivors;
 const PARTS = 8; // body (6) + up to two props (W1: a defender's rifle is barrel + stock)
@@ -159,6 +161,11 @@ export function createSurvivorRenderer(): SubRenderer {
     }
     look.x = s.pos[0];
     look.z = s.pos[1];
+    // N2: the partner has a body of her own (render/tactical/partner/): it is told where she is.
+    if (s.partner) {
+      putPartnerSpot({ x: s.pos[0] + ox, y, z: s.pos[1] + oz, yaw: look.yaw, walk: look.walk, kind: s.task?.kind ?? 'free', job: s.job });
+      return;
+    }
     figure(s.pos[0], y, s.pos[1], look.yaw, s.task?.kind ?? 'free', s.job, s.id * 7 + 3, look.walk * 4.4, clock);
   };
 
@@ -215,7 +222,7 @@ export function createSurvivorRenderer(): SubRenderer {
           // 07d: indoors they stand on the building's floor.
           const y = s.task?.target != null && s.task.kind === 'work' ? standHeight(state, homeMap, s.pos[0], s.pos[1]) : supportAt(homeMap, s.pos[0], s.pos[1], heightAt(homeMap, s.pos[0], s.pos[1]) + 0.6);
           drawSurvivor(s, y, frame.realDt);
-          blob(s.pos[0], y, s.pos[1], s.task?.kind === 'sleep' || s.task?.kind === 'rest');
+          if (!s.partner) blob(s.pos[0], y, s.pos[1], s.task?.kind === 'sleep' || s.task?.kind === 'rest');
         }
       }
       ox = 0;
@@ -246,6 +253,10 @@ export function createSurvivorRenderer(): SubRenderer {
           const diff = Math.atan2(Math.sin(want - look.yaw), Math.cos(want - look.yaw));
           look.yaw += diff * Math.min(1, frame.realDt * 10);
           const y = heightAt(map, look.x, look.z) + spot.lift;
+          if (s.partner) {
+            putPartnerSpot({ x: look.x, y, z: look.z, yaw: look.yaw, walk: look.walk, kind, job: spot.job });
+            continue;
+          }
           figure(look.x, y, look.z, look.yaw, kind, spot.job, s.id * 7 + 3, look.walk * 4.4, clock);
           blob(look.x, y, look.z, kind === 'sleep' || kind === 'rest');
         }

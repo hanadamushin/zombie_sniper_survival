@@ -18,6 +18,9 @@ export interface PeerBody {
   tagColour?: string;
   /** C1: a melee weapon in the hands (a club; `weapon` is then -1). */
   club?: boolean;
+  /** N2: only the name tag (the body is drawn elsewhere: the partner's own), `height` m above the feet. */
+  tagOnly?: boolean;
+  height?: number;
 }
 
 /** C1: the same figures for the companions (more bodies, no packs; colours and tags of their own). */
@@ -180,8 +183,9 @@ export function createPeerRenderer(bodies: (realDt: number) => readonly PeerBody
         if (pose.dead && remains.some((r) => r.pid === pose.id)) continue;
         const lying = pose.dead || pose.stance === 'prone';
         const colour = b.colour ?? colourOf(pose.id);
-        figure(pose.pos, pose.yaw, pose.pitch ?? 0, pose.stance, lying, pose.dead ? shade(colour) : colour, pose.dead ? -1 : (pose.weapon ?? -1), false, b.club === true);
-        const h = lying ? 0.45 : pose.stance === 'crouch' ? R.height - CROUCH_DROP : R.height;
+        if (!b.tagOnly) figure(pose.pos, pose.yaw, pose.pitch ?? 0, pose.stance, lying, pose.dead ? shade(colour) : colour, pose.dead ? -1 : (pose.weapon ?? -1), false, b.club === true);
+        const tall = b.height ?? R.height;
+        const h = lying ? 0.45 : pose.stance === 'crouch' ? tall - CROUCH_DROP : tall;
         const tag = tagFor(tagsShown++, b.name, b.tagColour);
         tag.position.set(x, y + h + R.tagLift, z);
         tag.visible = true;

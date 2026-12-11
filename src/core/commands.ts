@@ -90,6 +90,9 @@ export type Command = { pid?: number } & (
   // --- N1 ---
   /** Give a survivor a name (the partner: from the talk at the start, or later from the list of people). */
   | { type: 'renameSurvivor'; survivor: EntityId; name: string }
+  // --- N2 ---
+  /** Choose how the partner looks (one of data/partner.ts PARTNER.looks; the host's in multiplayer). */
+  | { type: 'setPartnerLook'; survivor: EntityId; look: number }
 );
 
 export type CommandType = Command['type'];

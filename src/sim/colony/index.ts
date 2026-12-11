@@ -31,7 +31,7 @@ import { dismiss, expireCandidates, hire } from './survivors.ts';
 import { techUnlocked } from '../build/structures.ts';
 import { transitMinute } from '../world/autonomy.ts';
 import { bedsStep } from './rest.ts';
-import { renameSurvivor } from './partner.ts';
+import { renameSurvivor, setPartnerLook } from './partner.ts';
 import { rescueStep } from './rescue.ts';
 
 /** Jobs that need a technology before anyone can be put on them (data/techs.ts `unlock job`). */
@@ -149,6 +149,11 @@ export const colonySystem: System = {
     // N1: names (the partner's at the start, anyone's later).
     renameSurvivor(state, cmd, ctx) {
       const reason = renameSurvivor(state, ctx, cmd.survivor, cmd.name);
+      if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
+    },
+    // N2: the partner's look (from the name field, or the settings at any time).
+    setPartnerLook(state, cmd, ctx) {
+      const reason = setPartnerLook(state, cmd.survivor, cmd.look);
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
     },
     resupply(state, cmd, ctx) {

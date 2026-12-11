@@ -10,6 +10,8 @@ import { companionGun, companionPoses, companionsOf } from '../../sim/tactical/c
 import type { PeerBody } from './peers.ts';
 
 const R = RENDER.companions;
+/** N2: the partner is shorter than the common figure: her tag sits lower. */
+const PARTNER_HEIGHT = 1.6;
 
 /** The tag colour for a companion's health / status. */
 export function companionTagColour(hp: number, status: string): string {
@@ -41,6 +43,11 @@ export function companionFigures(state: GameState | null): PeerBody[] {
     if (!pose) continue;
     const gun = companionGun(s.party!);
     const weapon = gun ? WEAPON_ORDER.indexOf(gun as (typeof WEAPON_ORDER)[number]) : -1;
+    // N2: the partner's body is her own (render/tactical/partner/); only her name tag is drawn here.
+    if (s.partner) {
+      out.push({ pose: { id: -s.id, pos: pose.pos, yaw: pose.yaw, stance: 'stand', dead: false }, name: s.name, tagColour: companionTagColour(s.hp, s.status), tagOnly: true, height: PARTNER_HEIGHT });
+      continue;
+    }
     out.push({
       pose: {
         id: -s.id, pos: pose.pos, yaw: pose.aiming ? pose.aimYaw : pose.yaw, pitch: pose.aiming ? pose.aimPitch : 0,

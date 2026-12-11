@@ -51,6 +51,9 @@ import { onSettings, settings } from './settings.ts';
 import { createNet } from './net/index.ts';
 import { createPeerRenderer } from './render/tactical/peers.ts';
 import { createBubbleRenderer } from './render/tactical/bubble.ts';
+import { createPartnerRenderer, type PartnerInfo, type PartnerStage } from './render/tactical/partner/index.ts';
+import { partnerMood, resetPartnerMood, stagePartnerFace, watchPartnerMood, type Mood } from './partner/mood.ts';
+import type { FaceState } from './partner/face.ts';
 import { bedSpots } from './sim/colony/rest.ts';
 import { partnerBubble } from './ui/guide.ts';
 import { companionFigures } from './render/tactical/companions.ts';
@@ -111,7 +114,7 @@ function dispatch(cmd: Command): void {
   pauseForCommand(cmd);
   if (net.active()) {
     // MP2: resupply, crafting and the rack act on the guest's own pack and go to the host like the rest.
-    if (net.isGuest() && (cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding')) {
+    if (net.isGuest() && (cmd.type === 'foundOutpost' || cmd.type === 'dismissEnding' || cmd.type === 'setPartnerLook')) {
       sim.events.emit({ type: 'commandRejected', command: 'mp', reason: 'mpHostOnly' });
       sim.events.flush();
       return;
@@ -174,6 +177,7 @@ function start(next: GameState): void {
   if (next !== suspended) clearParked(); // areas walked out of belong to the game that is ending
   state = next;
   stepper.reset();
+  resetPartnerMood(); // N2: her face does not carry over from the last game
   renderer.reset(next);
   ui.reset();
   ui.sync(state);
@@ -397,6 +401,11 @@ const net = createNet({
 renderer.register(createPeerRenderer((dt) => net.bodies(dt)));
 // C1: the companions: the same figures (no packs: those are drawn above), with their own colours and tags.
 renderer.register(createPeerRenderer(() => companionFigures(state), { id: 'companions', max: COMPANION.max + JEEP.maxRescued, remains: false }));
+// N2: the partner drawn as herself (survivors.ts and the companions leave her out); her face follows
+// what happens (src/partner/mood.ts, on the wall clock: presentation only).
+const partnerRenderer = createPartnerRenderer();
+renderer.register(partnerRenderer);
+watchPartnerMood(sim.events);
 // N1: the partner's short line over her head (none when the hints are off).
 renderer.register(createBubbleRenderer((s) => (settings.hints ? partnerBubble(s) : null)));
 // MP2: the party's pins on the ground ("name: kind" above a column of light).
@@ -668,6 +677,10 @@ interface DebugApi {
   bossView(dist: number): boolean;
   /** B1 e2e: n days pass at once (the time skip of a death: minute / hour / day hooks, no tactical steps) on the next tick. */
   passDays(n: number): void;
+  /** N2 e2e: how the partner is drawn now (where, doing what, near / far, her face) and her mood (why that face). */
+  partner(): PartnerInfo & { mood: Mood | null };
+  /** N2 screenshots: put her somewhere doing something, hold a face (render only; null releases). */
+  partnerStage(stage: PartnerStage | null, face?: Partial<FaceState> | null): void;
   /** B1 e2e: a prefecture's land cells (nearest its capital first) with their zombies and intel, how its clearing goes, and the cell its map label sits on. */
   prefSweep(pref: number): { cells: number[]; z: number[]; intel: number[]; beaten: boolean; cleared: number; total: number; conquered: boolean } | null;
 }
@@ -992,6 +1005,11 @@ window.__game = {
     vehicles: (show?: boolean) => {
       if (show !== undefined) showVehicles(show);
       return vehiclesDrawn();
+    },
+    partner: () => ({ ...partnerRenderer.info(), mood: partnerMood(state) }),
+    partnerStage(stage, face) {
+      partnerRenderer.stage(stage);
+      if (face !== undefined) stagePartnerFace(face);
     },
     renderInfo: () => ({ calls: renderer.ctx.renderer.info.render.calls, triangles: renderer.ctx.renderer.info.render.triangles, cpuMs, frames, buildMs: worldBuildMs(), pending: worldPending(), inputMs }),
   },

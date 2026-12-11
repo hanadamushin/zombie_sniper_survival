@@ -33,6 +33,9 @@ import { Delta, HintLine, Objectives, WarningList, readPref, writePref } from '.
 import { warnings } from '../warnings.ts';
 import { usePartnerConfirm } from './confirm.tsx';
 import { REST } from '../../data/rest.ts';
+import { PartnerNow } from '../components/PartnerFace.tsx';
+import { partnerMood } from '../../partner/mood.ts';
+import { partnerLook } from '../../sim/colony/partner.ts';
 
 interface Props {
   state: GameState;
@@ -100,6 +103,7 @@ class SurvivorRow extends Component<RowProps> {
     return (
       <div class="row-card" data-testid="survivor-row" data-id={s.id} data-status={s.status} data-job={s.job} data-partner={s.partner ? 'true' : undefined}>
         <div class="who">
+          {s.partner && <PartnerNow state={state} mate={s} w={26} class="row-face" testid="partner-face" />}
           <b data-testid="survivor-name">{s.name}</b> <Trait s={s} />
         </div>
         <Stats s={s} />
@@ -245,7 +249,7 @@ function People({ state, actions }: Props) {
       </div>
       {shown.map((s) => {
         const status = statusText(state, s);
-        return <SurvivorRow key={s.id} s={s} state={state} status={status} actions={actions} sig={`${s.name}|${s.job}|${Math.round(s.morale)}|${Math.round(s.hp / 5)}|${s.status}|${s.location.kind}|${status}|${state.research.done.length}|${s.kno}|${partySig}|${s.party ? `${s.party.gun?.id ?? s.party.issued}:${Math.floor(roundsHeld(s))}` : ''}`} />;
+        return <SurvivorRow key={s.id} s={s} state={state} status={status} actions={actions} sig={`${s.name}|${s.job}|${Math.round(s.morale)}|${Math.round(s.hp / 5)}|${s.status}|${s.location.kind}|${status}|${state.research.done.length}|${s.kno}|${partySig}|${s.party ? `${s.party.gun?.id ?? s.party.issued}:${Math.floor(roundsHeld(s))}` : ''}${s.partner ? `|${partnerLook(s)}:${state.research.era}:${partnerMood(state)?.expr}` : ''}`} />;
       })}
       {state.colony.memorial.length > 0 && (
         <p class="empty" title={state.colony.memorial.map((m) => `${m.name}（${m.day}日目・${tk(`cause.${m.cause}`)}）`).join('\n')}>

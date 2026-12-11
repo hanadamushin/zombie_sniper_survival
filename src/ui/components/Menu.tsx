@@ -15,6 +15,9 @@ import { saveSummary, slotLabel } from './TitleScreen.tsx';
 import { CreditsPanel } from './Credits.tsx';
 import { BindingsPanel } from './Bindings.tsx';
 import { prefecturesNeeded } from '../../sim/research/victory.ts';
+import { partnerOf } from '../../sim/colony/partner.ts';
+import { PartnerNow } from './PartnerFace.tsx';
+import { LookPicker } from './Rest.tsx';
 
 /** Controls listed in the help (07b: includes the keyboard-only way to aim and shoot). */
 export const HELP_KEYS: readonly TextKey[] = ['help.move', 'help.look', 'help.scope', 'help.fire', 'help.breath', 'help.zoom', 'help.zero', 'help.stance', 'help.reload', 'help.knife', 'help.weapons', 'help.interact', 'help.resupply', 'help.companions', 'help.jeep', 'help.outposts', 'help.layers', 'help.layers2', 'help.time', 'help.mpVote', 'help.modifier', 'help.menu'];
@@ -43,7 +46,7 @@ export function MenuOverlay({ state, actions }: { state: GameState; actions: UiA
           ))}
         </div>
         {tab === 'game' && <GameTab state={state} actions={actions} range={range} />}
-        {tab === 'settings' && <SettingsPanel actions={actions} />}
+        {tab === 'settings' && <SettingsPanel actions={actions} state={state} />}
         {tab === 'help' && <HelpPanel />}
         {tab === 'credits' && <CreditsPanel />}
       </div>
@@ -168,7 +171,7 @@ function AudioCheck({ actions }: { actions?: UiActions }) {
   );
 }
 
-export function SettingsPanel({ actions }: { actions?: UiActions }) {
+export function SettingsPanel({ actions, state }: { actions?: UiActions; state?: GameState }) {
   const [, force] = useState(0);
   const set = (patch: Parameters<typeof updateSettings>[0]): void => {
     updateSettings(patch);
@@ -206,6 +209,8 @@ export function SettingsPanel({ actions }: { actions?: UiActions }) {
       <label>{t('set.shadows')}</label>
       <span class="note">{t('set.shadowsNote')}</span>
 
+      {state && actions && <PartnerLookSetting state={state} actions={actions} />}
+
       <h3>{t('set.display')}</h3>
       <label>{t('set.hints')}</label>
       <div class="ctl"><input type="checkbox" data-testid="set-hints" checked={s.hints} onChange={(e) => set({ hints: (e.target as HTMLInputElement).checked })} /></div>
@@ -226,6 +231,29 @@ export function SettingsPanel({ actions }: { actions?: UiActions }) {
         <button data-testid="set-reset" onClick={() => { resetSettings(); force((n) => n + 1); }}>{t('set.reset')}</button>
       </div>
     </div>
+  );
+}
+
+/** N2: the partner's look, changed any time (in a room only by the host: she is the host's partner). */
+function PartnerLookSetting({ state, actions }: { state: GameState; actions: UiActions }) {
+  const mate = partnerOf(state);
+  if (!mate || mate.status === 'dead') return null;
+  const host = !state.mp || state.player.id === state.mp.host;
+  return (
+    <>
+      <h3>{t('set.partner')}</h3>
+      <div class="set-partner" data-testid="set-partner" style={{ gridColumn: '1 / -1', minWidth: 0 }}>
+        <PartnerNow state={state} mate={mate} frame="bust" w={72} h={88} class="set-partner-portrait" testid="set-partner-portrait" />
+        {host ? (
+          <div>
+            <LookPicker state={state} mate={mate} dispatch={actions.dispatch} testid="set-partner-look" />
+            <p class="note">{t('set.partnerLookNote')}</p>
+          </div>
+        ) : (
+          <p class="note" data-testid="set-partner-guest">{t('set.partnerGuest')}</p>
+        )}
+      </div>
+    </>
   );
 }
 

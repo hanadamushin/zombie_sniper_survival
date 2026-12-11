@@ -5,15 +5,21 @@
 // - BedWaiting: in a multiplayer game, who is lying down already (2/3).
 // - PartnerDialog: talking to the partner before she has a name opens a name field with a few
 //   candidates (keyboard input; the gamepad picks a candidate with its cursor).
+//   N2: her portrait beside her line, and the choice of her look (hair, its colour, the colour of her
+//   scarf: PARTNER.looks), which changes her body at once (setPartnerLook).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { EventBus } from '../../core/events.ts';
-import type { EntityId, GameState } from '../../core/types.ts';
+import type { EntityId, GameState, Survivor } from '../../core/types.ts';
 import type { Command } from '../../core/commands.ts';
 import { REST } from '../../data/rest.ts';
 import { setModal } from '../../input/modal.ts';
 import { memberName, presentIds } from '../../sim/tactical/party.ts';
+import { PARTNER } from '../../data/partner.ts';
+import { partnerMood } from '../../partner/mood.ts';
+import { partnerLook } from '../../sim/colony/partner.ts';
 import { formatClock, t, type TextKey } from '../i18n/ja.ts';
+import { PartnerFace } from './PartnerFace.tsx';
 
 /** Seconds the morning card stays up after waking. */
 const WAKE_HOLD = 2.6;
@@ -134,9 +140,13 @@ export function PartnerDialog({ state, dispatch }: { state: GameState; dispatch(
         }}
       >
         <p class="stamp">{t('partner.title')}</p>
-        <p class="partner-line" data-testid="partner-line">{done ? t('partner.thanks', { name: done }) : t('partner.greet')}</p>
+        <div class="partner-head">
+          <PartnerFace look={partnerLook(mate)} era={state.research.era} expr={done ? 'smile' : partnerMood(state)?.expr ?? 'smile'} frame="bust" w={112} h={136} class="partner-portrait" testid="partner-portrait" />
+          <p class="partner-line" data-testid="partner-line">{done ? t('partner.thanks', { name: done }) : t('partner.greet')}</p>
+        </div>
         {!done && (
           <>
+            <LookPicker state={state} mate={mate} dispatch={dispatch} />
             <label class="partner-name">
               <span>{t('partner.nameLabel')}</span>
               <input
@@ -162,6 +172,31 @@ export function PartnerDialog({ state, dispatch }: { state: GameState; dispatch(
           </>
         )}
       </form>
+    </div>
+  );
+}
+
+/** N2: the three looks of the partner, each with her face in it; a click changes her at once. */
+export function LookPicker({ state, mate, dispatch, testid = 'partner-look' }: { state: GameState; mate: Survivor; dispatch(cmd: Command): void; testid?: string }) {
+  const now = partnerLook(mate);
+  return (
+    <div class="partner-looks" role="radiogroup" aria-label={t('partner.lookLabel')}>
+      <p class="partner-pick-label">{t('partner.lookLabel')}</p>
+      {PARTNER.looks.map((_, i) => (
+        <button
+          type="button"
+          key={i}
+          role="radio"
+          aria-checked={i === now}
+          class={`partner-look${i === now ? ' on' : ''}`}
+          data-testid={testid}
+          data-look={i}
+          onClick={() => dispatch({ type: 'setPartnerLook', survivor: mate.id, look: i })}
+        >
+          <PartnerFace look={i} era={state.research.era} expr="normal" w={40} />
+          <span>{t(`partner.look.${i}` as TextKey)}</span>
+        </button>
+      ))}
     </div>
   );
 }

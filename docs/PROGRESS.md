@@ -5859,3 +5859,82 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - データの型: `BossPartDef.hpBelow?: number`（追加のみ）。`GameState`・共有型（`src/core/types.ts`）・コマンド・イベントの変更なし
 - 新しいファイル: `src/data/bosses/` と `src/render/tactical/bosses/` に 6 体ずつ、`tests/bosses-kyushu.test.ts`。`tests/bossFight.ts` に `HOME_NEXT_DOOR`
 - 依存の追加はなし
+
+## N2 パートナーの見た目にこだわる — 2026-12-11
+
+### やったこと
+
+**A. 彼女だけの体**（`src/render/tactical/partner/`、数値 `src/data/partner.ts`、仕様 `02_systems_spec.md` §4.9）
+- 約 6 頭身・少しデフォルメした 20 代前半の女性。モッズコート（フード・前の打ち合わせ・ポケット・裾が開く）・マフラー（首に 2 周、結び目、前と後ろに垂れる端、編み目と房）・短いブーツ・肩掛けの鞄。差し色はマフラーの 1 色だけ。50m でもマフラーの色と髪の形で見分けられる
+- 1 つのスキンメッシュ（骨 30 本、頂点ごとに骨 1 本の剛体スキン）に材質のグループ 3 つ: 0 近くの体（頂点色）、1 顔（Canvas のテクスチャ）、2 遠くの簡単な形。材質の `visible` で近（0＋1）と遠（2）を切り替える＝**近くで体 1＋顔 1＋影 1 = 3 ドローコール、約 4,400 三角形**。遠くは 2 ドローコール・約 1,000。近い／遠いは**画面の上での大きさ**（カメラの距離をスコープの倍率で割る、40m・前後 2m の遊び）
+- 見た目か時代が変わったときだけ作り直す。顔のアトラスは見た目が変わったときだけ描き直す
+- `survivors.ts` は彼女を描かず、居場所としていること（`partner/where.ts` の `putPartnerSpot`）を置くだけ。同行中は `companions.ts` が名札だけを出す（`PeerBody.tagOnly` / `height`、`peers.ts`）。区域の中の位置・向き・何をしているかは今までどおり sim が決める
+
+**B. 顔**（`src/partner/face.ts`）
+- 1 枚の Canvas（1024×1024）に 4 行（ふつう・笑顔・心配・驚き）× 4 列（目を閉じる × 口を開く）のマス。顔の部分（頭と同じ卵形の球面の一部）の UV をずらしてマスを選ぶ＝毎フレームの描き直し・アップロードなし
+- 目（上まぶたの線・まつげ・虹彩・瞳・ハイライト）・眉・鼻・口・頬の赤み、心配の汗。同じ描き方で画面の立ち絵（胸から上）と丸い顔のアイコンも描く（`drawPortrait`。DOM も Three も import しない。2D コンテキストを受け取るだけ）
+- 実在の人物・既存の作品のキャラクターには似せていない（髪型・服・色はこのゲームの廃墟の日本で暮らす人として決めた）
+
+**C. 表情・まばたき・口**（`src/partner/mood.ts`、壁時計の秒。sim の状態は変えない）
+- 出来事への反応（`watchPartnerMood(sim.events)` を main.ts が 1 回）: 話しかけられた（`partnerTalk`）→ 笑顔、名前が付いた → 笑顔、プレイヤーが倒れて戻った（`playerRevived`）→ 驚き、2.4 秒後に笑顔、彼女が傷を負った → 驚き、大群の予告 → 驚き、襲来を退けた → 笑顔、朝まで眠った → 笑顔、近づくと手を振る → 笑顔
+- 状態: 負傷・感染・体力 45 未満、そばのプレイヤーの体力 45 未満、起きているボス、襲来の最中、大群の予告 → 心配。名前を待っている → 笑顔。ほかはふつう
+- まばたき 2.6〜5 秒ごとに 0.13 秒、眠っている間は目を閉じる。吹き出しの台詞が変わると 0.9〜3.2 秒口が動き、手振りが付く（`bubble.ts` が `partnerSaid`）
+- 新しいゲーム・読み込みで `resetPartnerMood`（`main.ts` の `start`）
+
+**D. 仕草**（`partner/pose.ts`、`partner/index.ts`）
+- 息づかい、数秒ごとにあたりを見る、12m 以内ならプレイヤーを見る（頭の向き・上下）、髪とマフラー・裾・鞄の揺れ（ばね。歩き・向きの変化に遅れて付いてくる）
+- 13m より遠くから 7m 以内に来ると振り向いて手を振る（2.8 秒、笑顔）。N1 の「名前を待つ間に手を振る」は、手を振る→口に手を当てて呼ぶ、の 4.2 秒の繰り返しにした
+- 仕事ごとの動き（畑・建設／工作・探索・防衛、研究・医療などは両手に持った物を見る）、歩き・走り、休憩（膝を抱えて座る）・食事（座って口へ）・眠る（仰向けで手をお腹に）、負傷（脇腹を押さえ、歩くと足を引きずる）
+- 同行中の武器は 2 本の骨の IK（`reach`、構えの骨の中で解析的に）で手を添える。小銃は右肩に床尾・右手は握り・左手は先台、拳銃は両手、弓は左手で弓・右手で弦、素手は棍棒。**正面（−Z）へ構える**（I1 で直した向きと同じ。`companionPoses` の `aimYaw` / `aimPitch`、撃つと反動）。倒した相手から耳を取るときは膝をつき、物を探すときは身をかがめる
+- e2e・スクリーンショット用に `debug.partnerStage(stage, face)`（描き方だけ。ゲームは変えない）
+
+**E. 見た目を選ぶ**（コマンド `setPartnerLook`、`sim/colony/partner.ts`）
+- 3 通り（髪型・髪の色・マフラーの色）。骨格と顔の描き方は同じ。`Survivor.look?: number`（無い・範囲外は 0。版は上げない＝古いセーブは最初の見た目）
+- 名前の入力欄（`Rest.tsx` の `PartnerDialog`）に立ち絵（`partner-portrait`）と 3 つの選択（`partner-look`、押すとすぐ体も変わる）。設定に「相棒」（`set-partner`、`set-partner-look`、いつでも変えられる）。マルチではホストだけ（参加者のコマンドではない。参加者は「相棒の見た目はホストが決める」と出て、見た目は状態で同じものを受け取る）。main.ts の `dispatch` でも参加者からの `setPartnerLook` は `mpHostOnly` で断る
+- 時代で服が少し変わる: 生存期 つぎ 3 枚、再建期 つぎ 1 枚、統治期 つぎなし＋ベルト、建国期 濃い色のコート＋腕章
+
+**F. 画面の顔**（`ui/components/PartnerFace.tsx`）
+- 名前の入力欄の立ち絵、ヒントの帯（彼女の台詞のとき、`hint-face`）、指揮層の人の一覧（`partner-face`。行の再描画の印に見た目・時代・表情を足した）、設定、頭上の吹き出しの左端（`bubble.ts`）。どれもそのときの表情。幅 360px で崩れない（立ち絵は小さく、設定では立ち絵を隠す）
+
+### 確認
+- `npm run check`（tsc・eslint・vitest 58 ファイル 1644 件＋ 5 件スキップ）・`npm run build` が通る
+- 単体テスト `tests/partner_look.test.ts`（10 件）: 3 つの見た目が違う、古いセーブ（`look` なし）と範囲外は最初の見た目、コマンドで変えてセーブに残る、相棒以外・無い見た目は断る、参加者のコマンドではない、見た目で能力は変わらない、アトラスのマスが 16 通り、出来事と状態で表情が変わる、まばたき・眠り・口、表情の計算が状態を変えない
+- e2e `e2e/partner_look.spec.ts`（3 件、通る）: 新しいゲームで彼女が近くの形・3 ドローコール・6,000 三角形以内 → 話しかけると笑顔で口が動き、立ち絵と 3 つの見た目 → 見た目 2 を選ぶと状態・立ち絵・体が変わる、幅 360px で収まる → 名前 → ヒントの帯と人の一覧の顔のアイコンが見た目 2 → 負傷で心配、プレイヤーが戻ると驚き→笑顔、大群の予告で心配 → 設定で見た目 1 → セーブ → タイトル → 続きから → 見た目 1 のまま（状態と体）。性能（下）。スクリーンショット一式（`docs/partner/`、一覧は `docs/partner/README.md`）
+- 関係する e2e: `bed_partner.spec.ts`・`companions.spec.ts`・`ui.spec.ts`（結果は下の「未完了・既知の問題」の前に追記）
+- 目で見て: 3 つの見た目の正面・横・後ろ、4 つの表情とまばたき、時代の服、仕草（手を振る・話す・構える・休む・眠る・負傷・呼ぶ）、本拠でほかの人と並べて 2m／10m／50m（肉眼と 4 倍スコープ）
+
+### 性能（e2e、1280×720、sim 1 ステップ＋描画発行 20 回の中央値）
+
+| 場面 | ドローコール | 三角形 | sim 1 ステップ＋描画発行 |
+|---|---|---|---|
+| 彼女だけ（出す−隠す、3.3m） | 3 | 4,372 | — |
+| 彼女だけ、遠くの形 | 2 | 1,022 | — |
+| 本拠の襲来（約 520 体）＋彼女を含む同行 4 人 | 110〜111 | 約 35.2 万 | 0.30〜0.33 ms ＋ 2.25〜3.05 ms |
+
+- 彼女の体は見た目 0 で 4,020（体）＋ 336（顔）三角形、遠くの形 1,006。見た目 1（ボブ）は 3,756＋336
+
+### 仕様からの変更点（更新した docs）
+- `02_systems_spec.md` §4.9 に見た目（3 通り・表情の決め方・仕草・時代の服・描き方・画面の顔）
+- `04_architecture.md` の N1 の項の後に相棒の見た目の構造
+- `docs/partner/` にスクリーンショットと README
+
+### 未完了・既知の問題
+- 名前が付いた後は N1 のとおり彼女に話しかけられない（E の相手にならない）。「話しかけられたら笑顔」は名前を付ける会話と、近づいたときの挨拶（手を振る＋笑顔）で見せている。名前の後も話せるようにするなら `partnerInReach` と E の優先（棚より前）を決め直す必要がある（ゲームの手触りが変わるので今回はしない）
+- まばたきの間隔は `Math.random`（描画側。sim ではない）。マルチの参加者の画面とまばたきは揃わない（表情は同じ出来事・状態から決まるので揃う）
+- 顔のテクスチャは 1 枚 1024² で、遠い区域でも見た目 1 つぶん持つ（4MB＋ミップ）
+
+### 次のセッションへの注意
+- 彼女の見た目を変えたい・見た目を足すときは `src/data/partner.ts` の `PARTNER.looks`（髪型は `pony` / `bob` / `braid` の 3 種類の形を `model.ts` の `shape` と `face.ts` の `drawPortrait` が描く。新しい髪型はその 2 か所）。`PARTNER_LOOKS` は数から決まる
+- 顔のマスの位置（目・眉・口）は `face.ts` の `features`（顔の部分の UV。u は彼女の右＝画面の左が 0）。顔の部分の範囲は `FACE_PATCH`（頭の正面 ±75°、頭頂から 52°〜168°）
+- 仕草を足すときは `pose.ts` の `Act` と `posePartner` の `switch`、何をしているかの対応は `partner/index.ts` の `update`（`spot.kind` → `act`）
+- `debug.partner()` が描き方と表情（と理由）を返す。`debug.partnerStage({ pos, yaw, act, held, greet, talk, injured, lod, hidden, headYaw, headPitch }, face)` で置いて撮れる
+
+### 追加した共有型・コマンド・イベント
+- 共有型: `Survivor.look?: number`（追加のみ。STATE_VERSION は 15 のまま）
+- コマンド: `setPartnerLook { survivor, look }`（ホストだけ。`GUEST_COMMANDS` には入れない）。拒否の理由 `notPartner`・`badLook`（`ja.ts` の `reject.*`）
+- イベントの追加はなし（既存の `partnerTalk`・`playerRevived`・`survivorHurt`・`companionHurt`・`hordeWarning`・`raidEnded`・`sleepEnded`・`colonyLog` を聞くだけ）
+- `PeerBody.tagOnly?` / `height?`（`render/tactical/peers.ts`、描画の内側の型）
+- testid: `partner-portrait`・`partner-look[data-look]`・`hint-face`・`partner-face`・`set-partner`・`set-partner-look`・`set-partner-portrait`・`set-partner-guest`（顔はどれも `data-look`・`data-expr`）
+- debug: `partner()`・`partnerStage()`
+- 新しいファイル: `src/data/partner.ts`、`src/partner/face.ts`・`mood.ts`、`src/render/tactical/partner/`（`model.ts`・`pose.ts`・`where.ts`・`index.ts`）、`src/ui/components/PartnerFace.tsx`、`tests/partner_look.test.ts`、`e2e/partner_look.spec.ts`、`docs/partner/`
+- 依存の追加はなし

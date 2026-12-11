@@ -10,6 +10,8 @@ import type { Notifier } from '../notify.ts';
 import type { UiActions } from '../store.ts';
 import { warnings, type Warning } from '../warnings.ts';
 import { settings } from '../../settings.ts';
+import { partnerOf } from '../../sim/colony/partner.ts';
+import { PartnerNow } from './PartnerFace.tsx';
 
 /** The notifier and other app-wide helpers, provided by ui/index.tsx. */
 export interface UiServices {
@@ -45,8 +47,11 @@ export function HintLine({ state, actions, where }: { state: GameState; actions:
   if (!settings.hints) return null;
   const hint: Hint | null = currentHint(state);
   if (!hint || (hint.where !== 'any' && hint.where !== where)) return null;
+  // N2: her face (her expression now) by her name when the line is hers.
+  const mate = hint.speaker ? partnerOf(state) : null;
   return (
     <div class="hint-line" data-testid="hint-line" data-hint={hint.id} data-tip={hint.tip} data-speaker={hint.speaker ?? ''}>
+      {hint.speaker && mate && <PartnerNow state={state} mate={mate} w={30} class="hint-face" testid="hint-face" />}
       {hint.speaker ? <span class="tag speaker" data-testid="hint-speaker">{hint.speaker}</span> : <span class="tag">{hint.tip ? '!' : t('tut.label')}</span>}
       <p>{hint.speaker ? `「${hint.text}」` : hint.text}</p>
       <button class="chip" title={t('tut.dismiss')} aria-label={t('tut.dismiss')} onClick={() => dismissHint(hint.id, actions.dispatch)}>×</button>

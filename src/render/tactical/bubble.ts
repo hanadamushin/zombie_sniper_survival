@@ -1,12 +1,17 @@
 // N1: a short line over the partner's head ("こっちこっち！", the hint she is giving) while she is
 // near the player in the same area. One sprite (one draw call, only while shown); the text comes
 // from a getter (main.ts: ui/guide.ts partnerBubble), the place from the sim.
+// N2: her small face at the start of the line (her expression now); a new line makes her talk
+// (src/partner/mood.ts: her mouth moves, her hands go with it).
 
 import * as THREE from 'three';
 import type { GameState } from '../../core/types.ts';
 import { RENDER } from '../../data/render.ts';
 import { REST } from '../../data/rest.ts';
-import { partnerOf } from '../../sim/colony/partner.ts';
+import { partnerLook, partnerOf } from '../../sim/colony/partner.ts';
+import { PARTNER } from '../../data/partner.ts';
+import { drawPortrait, type Expr } from '../../partner/face.ts';
+import { partnerMood, partnerSaid } from '../../partner/mood.ts';
 import { isHome } from '../../sim/colony/survivors.ts';
 import { mapOf } from '../../sim/tactical/area.ts';
 import { heightAt, supportAt } from '../../sim/tactical/collision.ts';
@@ -32,17 +37,19 @@ export function createBubbleRenderer(text: (state: GameState) => string | null):
   let tex: THREE.CanvasTexture;
   let sprite: THREE.Sprite;
   let shown = '';
+  let shownFace = '';
   /** The text is asked for four times a second (the hint is not cheap to work out). */
   let raw: string | null = null;
   let since = Infinity;
 
-  const paint = (line: string): void => {
+  const paint = (line: string, face: { look: number; era: number; expr: Expr } | null): void => {
     const g = canvas.getContext('2d')!;
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.font = `bold ${B.fontPx}px sans-serif`;
-    const w = Math.min(canvas.width - 8, g.measureText(line).width + 36);
-    const x0 = (canvas.width - w) / 2;
     const h = canvas.height - 22;
+    const icon = face ? h - 6 : 0;
+    const w = Math.min(canvas.width - 8, g.measureText(line).width + 36 + (face ? icon + 6 : 0));
+    const x0 = (canvas.width - w) / 2;
     g.fillStyle = B.paper;
     g.strokeStyle = B.edge;
     g.lineWidth = 3;
@@ -53,10 +60,23 @@ export function createBubbleRenderer(text: (state: GameState) => string | null):
     g.lineTo(canvas.width / 2 + 10, h + 3);
     g.fill();
     g.stroke();
+    if (face) {
+      // Her face in a small round frame at the start of the line.
+      const cx = x0 + 8 + icon / 2, cy = 4 + h / 2;
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, icon / 2, 0, Math.PI * 2);
+      g.fillStyle = '#d9cdb0';
+      g.fill();
+      g.clip();
+      drawPortrait(g, cx - icon / 2, cy - icon / 2, icon, icon, { look: PARTNER.looks[face.look]!, era: PARTNER.eras[face.era]!, face: { expr: face.expr, shut: false, open: false }, frame: 'head' });
+      g.restore();
+    }
     g.fillStyle = B.fill;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(line, canvas.width / 2, 4 + h / 2, w - 24);
+    const tx = x0 + (face ? icon + 6 : 0);
+    g.fillText(line, tx + (w - (face ? icon + 6 : 0)) / 2, 4 + h / 2, w - 24 - (face ? icon + 6 : 0));
     tex.needsUpdate = true;
   };
 
@@ -85,9 +105,15 @@ export function createBubbleRenderer(text: (state: GameState) => string | null):
         return;
       }
       const line = raw.length > REST.partner.bubbleChars ? `${raw.slice(0, REST.partner.bubbleChars - 1)}…` : raw;
-      if (line !== shown) {
+      const mate = partnerOf(state);
+      const face = mate ? { look: partnerLook(mate), era: Math.min(PARTNER.eras.length - 1, state.research.era), expr: partnerMood(state)?.expr ?? 'normal' } : null;
+      const faceKey = face ? `${face.look}:${face.era}:${face.expr}` : '';
+      if (line !== shown || faceKey !== shownFace) {
+        // N2: a new line is said aloud (her mouth and hands move).
+        if (line !== shown) partnerSaid(line);
         shown = line;
-        paint(line);
+        shownFace = faceKey;
+        paint(line, face);
       }
       sprite.position.set(at![0], at![1] + B.lift, at![2]);
       sprite.visible = true;

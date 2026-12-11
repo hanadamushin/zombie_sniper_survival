@@ -7,6 +7,7 @@
 import type { GameState, Survivor } from '../../core/types.ts';
 import { COLONY } from '../../data/colony.ts';
 import { REST } from '../../data/rest.ts';
+import { PARTNER_LOOKS } from '../../data/partner.ts';
 import { ctxNow, logEntry, type ColonyCtx } from './stock.ts';
 import { generateSurvivor, isHome } from './survivors.ts';
 import { stream } from '../../core/rng.ts';
@@ -79,5 +80,21 @@ export function renameSurvivor(state: GameState, ctx: Pick<SimContext, 'emit' | 
   if (s.partner) state.flags.partnerNamed = true;
   if (first) logEntry(c, 'people', 'log.partnerNamed', { name: next });
   else if (old !== next) logEntry(c, 'people', 'log.renamed', { old, name: next });
+  return null;
+}
+
+/** N2: which of the looks (data/partner.ts) a survivor has: the chosen one, or the first (old saves, anyone else). */
+export function partnerLook(s: Pick<Survivor, 'look'> | null | undefined): number {
+  const n = s?.look;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < PARTNER_LOOKS ? n : 0;
+}
+
+/** N2: the `setPartnerLook` command. Null, or why not. */
+export function setPartnerLook(state: GameState, id: number, look: number): string | null {
+  const s = state.colony.survivors.find((x) => x.id === id);
+  if (!s) return 'unknownSurvivor';
+  if (!s.partner) return 'notPartner';
+  if (!Number.isInteger(look) || look < 0 || look >= PARTNER_LOOKS) return 'badLook';
+  s.look = look;
   return null;
 }

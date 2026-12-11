@@ -718,6 +718,9 @@ export interface Survivor {
    */
   /** `drove`: the station cell the jeep brought them to while the candidate list was full (E at the jeep there lets them off). */
   rescued?: { from: CellId; day: number; left?: number; drove?: CellId };
+  // --- added by N2 (no version change: missing = the first look) ---
+  /** The partner's look (data/partner.ts PARTNER.looks: hair style, hair colour, the scarf's colour); missing = 0. */
+  look?: number;
 }
 
 /**
