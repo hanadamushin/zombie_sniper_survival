@@ -34,6 +34,12 @@ export interface BossPartDef {
    * that breaks off at half health), 1: from then on (what the broken shell laid bare). Absent: always.
    */
   inPhase?: 0 | 1;
+  /**
+   * B6: only there to be hit while the body's health is above this share of its maximum (0..1) — what
+   * falls off bit by bit as it is hurt (Shimane's eight-headed serpent loses its heads one by one, the
+   * oyster crust of Hiroshima's giant breaks off). The shape hides it at the same share. Absent: always.
+   */
+  hpAbove?: number;
 }
 
 /**

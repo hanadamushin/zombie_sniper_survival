@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 // 「制覇」 label and the objectives read 「制覇 1 / N」. The other three bosses (Okinawa's pair of
 // shisa, Kagawa's long arms, Fukui's dinosaur) appear, wake and fall. Each fight is measured (draw
 // calls, triangles, sim step + draw submission) and the bars are checked at 360 px. B2 adds the seven
-// of Hokkaido and Tohoku (setsuzo … akabeko).
+// of Hokkaido and Tohoku (setsuzo … akabeko); B3–B6 theirs after them.
 // Screenshots: test-results/b1-*.png.
 //
 // B2–B7: add the new boss to OTHERS below (and its perf line comes with it); the helpers
@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const KUMAMOTO = 43;
 /** Bosses checked by "appears, wakes, falls" (B2–B7 add theirs). */
-const OTHERS = ['shisa', 'udon', 'dino', 'setsuzo', 'nebuta', 'tekki', 'mikazuki', 'namahage', 'shogi', 'akabeko', 'natto', 'nemuri', 'daruma', 'namazu', 'rakkasei', 'gunshu', 'shishi', 'koi', 'hotaru', 'kinpaku', 'kiba', 'onbashira', 'ukai', 'unagi', 'shachi', 'iseebi', 'tanuki', 'kitsune', 'tako', 'tekkotsu', 'shika', 'karasu'] as const;
+const OTHERS = ['shisa', 'udon', 'dino', 'setsuzo', 'nebuta', 'tekki', 'mikazuki', 'namahage', 'shogi', 'akabeko', 'natto', 'nemuri', 'daruma', 'namazu', 'rakkasei', 'gunshu', 'shishi', 'koi', 'hotaru', 'kinpaku', 'kiba', 'onbashira', 'ukai', 'unagi', 'shachi', 'iseebi', 'tanuki', 'kitsune', 'tako', 'tekkotsu', 'shika', 'karasu', 'kani', 'orochi', 'oni', 'kaki', 'fugu', 'odori', 'mikan', 'tosa'] as const;
 /** Okinawa's pair stand far apart: look from further off so both are in view (Yamagata's pieces stand close). */
 const FAR: readonly string[] = ['shisa'];
 

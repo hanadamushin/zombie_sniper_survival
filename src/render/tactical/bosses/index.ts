@@ -17,23 +17,30 @@ import type { FrameInfo, RenderContext, SubRenderer } from '../../index.ts';
 import { AKABEKO_SHAPE } from './akabeko.ts';
 import { DARUMA_SHAPE } from './daruma.ts';
 import { DINO_SHAPE } from './dino.ts';
+import { FUGU_SHAPE } from './fugu.ts';
 import { glareAt } from './glare.ts';
 import { GUNSHU_SHAPE } from './gunshu.ts';
 import { HOTARU_SHAPE } from './hotaru.ts';
 import { ISEEBI_SHAPE } from './iseebi.ts';
+import { KAKI_SHAPE } from './kaki.ts';
+import { KANI_SHAPE } from './kani.ts';
 import { KARASU_SHAPE } from './karasu.ts';
 import { KIBA_SHAPE } from './kiba.ts';
 import { KINPAKU_SHAPE } from './kinpaku.ts';
 import { KITSUNE_SHAPE } from './kitsune.ts';
 import { KOI_SHAPE } from './koi.ts';
 import { KUMA_SHAPE } from './kuma.ts';
+import { MIKAN_SHAPE } from './mikan.ts';
 import { MIKAZUKI_SHAPE } from './mikazuki.ts';
 import { NAMAHAGE_SHAPE } from './namahage.ts';
 import { NAMAZU_SHAPE } from './namazu.ts';
 import { NATTO_SHAPE } from './natto.ts';
 import { NEBUTA_SHAPE } from './nebuta.ts';
 import { NEMURI_SHAPE } from './nemuri.ts';
+import { ODORI_SHAPE } from './odori.ts';
 import { ONBASHIRA_SHAPE } from './onbashira.ts';
+import { ONI_SHAPE } from './oni.ts';
+import { OROCHI_SHAPE } from './orochi.ts';
 import { RAKKASEI_SHAPE } from './rakkasei.ts';
 import { RigBuilder, type PoseInput, type Rig } from './rig.ts';
 import { SETSUZO_SHAPE } from './setsuzo.ts';
@@ -46,6 +53,7 @@ import { TAKO_SHAPE } from './tako.ts';
 import { TANUKI_SHAPE } from './tanuki.ts';
 import { TEKKI_SHAPE } from './tekki.ts';
 import { TEKKOTSU_SHAPE } from './tekkotsu.ts';
+import { TOSA_SHAPE } from './tosa.ts';
 import { UDON_SHAPE } from './udon.ts';
 import { UKAI_SHAPE } from './ukai.ts';
 import { UNAGI_SHAPE } from './unagi.ts';
@@ -105,6 +113,15 @@ export const SHAPES: Readonly<Record<string, BossShape>> = {
   tekkotsu: TEKKOTSU_SHAPE,
   shika: SHIKA_SHAPE,
   karasu: KARASU_SHAPE,
+  // B6
+  kani: KANI_SHAPE,
+  orochi: OROCHI_SHAPE,
+  oni: ONI_SHAPE,
+  kaki: KAKI_SHAPE,
+  fugu: FUGU_SHAPE,
+  odori: ODORI_SHAPE,
+  mikan: MIKAN_SHAPE,
+  tosa: TOSA_SHAPE,
 };
 
 /** B4: the glare animation of each shape that has one (./glare.ts). */

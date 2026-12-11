@@ -42,3 +42,8 @@ export function along(from: BVec3, dir: BVec3, len: number): [number, number, nu
 }
 
 const round = (v: number): number => Math.round(v * 1000) / 1000;
+
+/** B6: `p` scaled about `pivot` by `s` on each axis, as a bone's `scale` carries it (a fish that puffs up). */
+export function scaled(p: BVec3, pivot: BVec3, s: BVec3): [number, number, number] {
+  return [round(pivot[0] + (p[0] - pivot[0]) * s[0]), round(pivot[1] + (p[1] - pivot[1]) * s[1]), round(pivot[2] + (p[2] - pivot[2]) * s[2])];
+}

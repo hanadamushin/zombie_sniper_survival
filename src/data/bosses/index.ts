@@ -6,9 +6,12 @@
 import { AKABEKO } from './akabeko.ts';
 import { DARUMA } from './daruma.ts';
 import { DINO } from './dino.ts';
+import { FUGU } from './fugu.ts';
 import { GUNSHU } from './gunshu.ts';
 import { HOTARU } from './hotaru.ts';
 import { ISEEBI } from './iseebi.ts';
+import { KAKI } from './kaki.ts';
+import { KANI } from './kani.ts';
 import { KARASU } from './karasu.ts';
 import { KIBA } from './kiba.ts';
 import { KINPAKU } from './kinpaku.ts';
@@ -16,13 +19,17 @@ import { KITSUNE } from './kitsune.ts';
 import { KOI } from './koi.ts';
 import { KUMA } from './kuma.ts';
 import { BOSS_LAIRS } from './lairs.ts';
+import { MIKAN } from './mikan.ts';
 import { MIKAZUKI } from './mikazuki.ts';
 import { NAMAHAGE } from './namahage.ts';
 import { NAMAZU } from './namazu.ts';
 import { NATTO } from './natto.ts';
 import { NEBUTA } from './nebuta.ts';
 import { NEMURI } from './nemuri.ts';
+import { ODORI } from './odori.ts';
 import { ONBASHIRA } from './onbashira.ts';
+import { ONI } from './oni.ts';
+import { OROCHI } from './orochi.ts';
 import { RAKKASEI } from './rakkasei.ts';
 import { SETSUZO } from './setsuzo.ts';
 import { SHACHI } from './shachi.ts';
@@ -34,6 +41,7 @@ import { TAKO } from './tako.ts';
 import { TANUKI } from './tanuki.ts';
 import { TEKKI } from './tekki.ts';
 import { TEKKOTSU } from './tekkotsu.ts';
+import { TOSA } from './tosa.ts';
 import type { BossDef } from './types.ts';
 import { UDON } from './udon.ts';
 import { UKAI } from './ukai.ts';
@@ -81,6 +89,15 @@ export const BOSSES: Readonly<Record<string, BossDef>> = {
   tekkotsu: TEKKOTSU,
   shika: SHIKA,
   karasu: KARASU,
+  // B6: Chugoku and Shikoku.
+  kani: KANI,
+  orochi: OROCHI,
+  oni: ONI,
+  kaki: KAKI,
+  fugu: FUGU,
+  odori: ODORI,
+  mikan: MIKAN,
+  tosa: TOSA,
 };
 
 export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
@@ -114,7 +131,15 @@ export const BOSS_BY_PREF: Readonly<Record<number, string>> = {
   28: 'tekkotsu',
   29: 'shika',
   30: 'karasu',
+  31: 'kani',
+  32: 'orochi',
+  33: 'oni',
+  34: 'kaki',
+  35: 'fugu',
+  36: 'odori',
   37: 'udon',
+  38: 'mikan',
+  39: 'tosa',
   43: 'kuma',
   47: 'shisa',
 };
