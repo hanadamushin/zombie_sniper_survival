@@ -45,6 +45,7 @@
 | B5 | [B5_bosses_kinki.md](B5_bosses_kinki.md) | ボス: 近畿（7 体） | — | 中 |
 | B6 | [B6_bosses_chugoku_shikoku.md](B6_bosses_chugoku_shikoku.md) | ボス: 中国・四国（8 体） | — | 中 |
 | B7 | [B7_bosses_kyushu.md](B7_bosses_kyushu.md) | ボス: 九州（6 体） | — | 中 |
+| N2 | [N2_partner_look.md](N2_partner_look.md) | パートナーの見た目にこだわる（専用の形・顔の表情・しぐさ・3 つの見た目から選ぶ・顔のアイコン） | N1 | 中 |
 | 10 | [10_mobile.md](10_mobile.md) | スマホ対応（任意） | M8 | 小 |
 
 ## 実在の地図（R0〜R8）
