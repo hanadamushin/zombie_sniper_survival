@@ -5939,3 +5939,7 @@ Xbox 360 互換の有線コントローラ（ブラウザの Gamepad API、外�
 - debug: `partner()`・`partnerStage()`
 - 新しいファイル: `src/data/partner.ts`、`src/partner/face.ts`・`mood.ts`、`src/render/tactical/partner/`（`model.ts`・`pose.ts`・`where.ts`・`index.ts`）、`src/ui/components/PartnerFace.tsx`、`tests/partner_look.test.ts`、`e2e/partner_look.spec.ts`、`docs/partner/`
 - 依存の追加はなし
+
+### 取りまとめ（N2 の取り込みの後）
+- N2（`claude/festive-curie-nyvlpm`）を main へ取り込んだ（早送り）
+- `e2e/companions.spec.ts` を直した（2 件とも通過）: 配る武器の期待を T1 の後の `rifleAuto` に、「そこへ行け」で着いた距離の判定を 4m → 5m に（4 人が点のまわりに並び、近くの固い物で 1 人が 4.5m まで押し出されることがある）

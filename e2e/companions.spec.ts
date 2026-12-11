@@ -151,7 +151,7 @@ test('companions: take four along, walk, climb, fight, orders, a bite, the next 
     const s = window.__game!.state!.colony.survivors.find((x) => x.id === id)!;
     return { loc: s.location.kind, gun: s.party?.issued, ammo: s.party?.ammo ?? 0, job: s.job };
   }), ids);
-  expect(joined.slice(0, 4).every((j) => j.loc === 'party' && j.gun === 'rifleArmor' && j.ammo > 0)).toBe(true);
+  expect(joined.slice(0, 4).every((j) => j.loc === 'party' && j.gun === 'rifleAuto' && j.ammo > 0)).toBe(true); // T1: the auto rifle is the first gun issued (COMPANION_ISSUED)
   expect(joined[4]!.loc).toBe('home');
   await page.screenshot({ path: 'test-results/companions-people.png' });
   await page.evaluate(() => window.__game!.dispatch({ type: 'setMode', mode: 'tactical' }));
@@ -296,7 +296,8 @@ test('companions: take four along, walk, climb, fight, orders, a bite, the next 
   await page.waitForFunction(() => window.__game!.debug.companions().every((m) => m.order === 'goto'));
   await wait(page, 10);
   const went = await mates(page);
-  expect(went.every((m) => flat(m.pos, point!) < 4), `at the point: ${JSON.stringify(went.map((m) => m.pos))}`).toBe(true);
+  // Four stand round the point a step apart; something solid nearby (V2: a parked car) can push one out to ~4.5 m.
+  expect(went.every((m) => flat(m.pos, point!) < 5), `at the point ${JSON.stringify(point)}: ${JSON.stringify(went.map((m) => m.pos))}`).toBe(true);
   await page.keyboard.press('KeyT'); // from "go there" back to following
   await page.waitForFunction(() => window.__game!.debug.companions().every((m) => m.order === 'follow'));
   await wait(page, 6);
