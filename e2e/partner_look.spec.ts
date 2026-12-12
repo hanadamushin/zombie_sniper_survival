@@ -36,8 +36,12 @@ async function sync(page: Page): Promise<void> {
 }
 
 async function pressE(page: Page): Promise<void> {
-  await page.evaluate(() => window.__game!.debug.setInput({ interact: true }));
-  await page.waitForTimeout(200);
+  // Held until two frames have read it: without a GPU a frame can take longer than a fixed 200 ms.
+  const f0 = await page.evaluate(() => {
+    window.__game!.debug.setInput({ interact: true });
+    return window.__game!.debug.renderInfo().frames;
+  });
+  await page.waitForFunction((f) => window.__game!.debug.renderInfo().frames >= f + 2, f0, { timeout: 30_000 });
   await page.evaluate(() => window.__game!.debug.setInput(null));
 }
 

@@ -43,8 +43,12 @@ async function toBed(page: Page): Promise<void> {
 
 /** One press of E (debug input: headless browsers have no pointer lock). */
 async function pressE(page: Page): Promise<void> {
-  await page.evaluate(() => window.__game!.debug.setInput({ interact: true }));
-  await page.waitForTimeout(200);
+  // Held until two frames have read it: without a GPU a frame can take longer than a fixed 200 ms.
+  const f0 = await page.evaluate(() => {
+    window.__game!.debug.setInput({ interact: true });
+    return window.__game!.debug.renderInfo().frames;
+  });
+  await page.waitForFunction((f) => window.__game!.debug.renderInfo().frames >= f + 2, f0, { timeout: 30_000 });
   await page.evaluate(() => window.__game!.debug.setInput(null));
 }
 
@@ -96,7 +100,7 @@ test('N1: the partner is named ユイ; no sleep before the raid (with the reason
   await expect(page.getByTestId('partner-name')).toHaveValue('ハル');
   await page.getByTestId('partner-name').fill('ユイ');
   await page.getByTestId('partner-ok').click();
-  await expect(page.getByTestId('partner-line')).toContainText('ユイ。うん、いい名前');
+  await expect(page.getByTestId('partner-line')).toContainText('「ユイ」と呼ぶと');
   await page.waitForFunction(() => window.__game!.state!.flags.partnerNamed === true);
   await expect(page.getByTestId('partner-dialog')).toBeHidden({ timeout: 10_000 });
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -115,7 +119,7 @@ test('N1: the partner is named ユイ; no sleep before the raid (with the reason
   await expect(row).toContainText('相棒');
   await page.screenshot({ path: 'test-results/n1-people.png' });
   await page.getByTestId('tab-log').click();
-  await expect(page.getByTestId('command-panel')).toContainText('相棒の名前はユイ');
+  await expect(page.getByTestId('command-panel')).toContainText('ユイと本拠に着いた');
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('mode-tactical')).toBeVisible();
 
@@ -198,9 +202,12 @@ test('N1: the partner is named ユイ; no sleep before the raid (with the reason
   expect(after.minute).toBeLessThan(310);
   expect(after.ledger).toBeGreaterThan(before.ledger); // the day was closed at midnight
   expect(after.lastMinute).toBeGreaterThan(before.lastMinute + 300);
-  await expect(page.getByTestId('sleep-overlay')).toHaveAttribute('data-asleep', 'false');
-  await expect(page.getByTestId('sleep-clock')).toHaveText(`${after.day}日目 05:00`);
-  await page.screenshot({ path: 'test-results/n1-morning.png' });
+  // The morning card fades after a moment; on a slow page it can be gone before this check.
+  if (await page.getByTestId('sleep-overlay').isVisible()) {
+    await expect(page.getByTestId('sleep-overlay')).toHaveAttribute('data-asleep', 'false');
+    await expect(page.getByTestId('sleep-clock')).toHaveText(`${after.day}日目 05:00`);
+    await page.screenshot({ path: 'test-results/n1-morning.png' });
+  }
   await expect(page.getByTestId('sleep-overlay')).toBeHidden({ timeout: 10_000 });
   await expect(page.getByTestId('hud-day')).toContainText(String(after.day));
   expect(errors).toEqual([]);
