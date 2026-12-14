@@ -47,10 +47,18 @@ const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
  * How far out the head's surface is at the height `sy` (the cosine of the angle down from the
  * crown), as a share of its radius: a ball above the middle, squarer below (cheeks and a jaw).
  */
-export function headSt(sy: number): number {
+export function headSt(sy: number, depth = false): number {
   if (sy >= 0) return Math.sqrt(Math.max(0, 1 - sy * sy));
   const d = Math.min(1, -sy);
-  return Math.pow(Math.max(0, 1 - Math.pow(d, H.lower)), 1 / H.lower);
+  // Squarer still towards the very bottom, side to side: the chin is a rounded end, not a point.
+  // (Not front to back, `depth`: seen from the side the chin would jut.)
+  const p = H.lower + (depth ? 0 : H.chin * d * d * d * d);
+  return Math.pow(Math.max(0, 1 - Math.pow(d, p)), 1 / p);
+}
+
+/** The head's half-height at the height `sy`: shorter below the middle (a short face under the eyes). */
+export function headRy(sy: number): number {
+  return sy >= 0 ? H.ry : H.ryLow;
 }
 
 /** How much the jaw has narrowed (side to side) at that height. */
@@ -109,8 +117,8 @@ function at(g: G, place: Place, az: number, th: number, draw: () => void): void 
 // Where the features are on the head (degrees).
 const EYE = { az: 25.5, th: 93 };
 const BROW = { az: 26.5, th: 79.5 };
-const NOSE = { th: 106.5 };
-const MOUTH = { th: 121.5 };
+const NOSE = { th: H.nose };
+const MOUTH = { th: H.mouth };
 const CHEEK = { az: 39, th: 109 };
 
 interface EyeShape {
@@ -523,7 +531,8 @@ export function drawFaceAtlas(canvas: HTMLCanvasElement | OffscreenCanvas, look:
         x: x0 + (0.5 + az / (2 * F.az)) * C,
         y: y0 + ((th - F.t0) / (F.t1 - F.t0)) * C,
         sx: C / (2 * F.az * girth(th)),
-        sy: C / ((F.t1 - F.t0) * DEG * H.ry),
+        // (Round the eyes the head's half-height is between the upper one and the lower.)
+        sy: C / ((F.t1 - F.t0) * DEG * lerp(H.ry, H.ryLow, Math.min(1, Math.max(0, (th - 80) / 40)))),
       });
       features(g, place, look, f);
       g.restore();
@@ -559,7 +568,7 @@ export function drawPortrait(g: G, x: number, y: number, w: number, h: number, o
   /** The point of the head (az, th), `lift` m off the skin, as seen from the front. */
   const pt = (az: number, th: number, lift = 0): [number, number] => {
     const sy = Math.cos(th * DEG);
-    return [cx + Math.sin(az * DEG) * (H.rx * headJaw(sy) * headSt(sy) + lift * Math.sin(th * DEG)) * S, cy - sy * (H.ry + lift) * S];
+    return [cx + Math.sin(az * DEG) * (H.rx * headJaw(sy) * headSt(sy) + lift * Math.sin(th * DEG)) * S, cy - sy * (headRy(sy) + lift) * S];
   };
   /** A point `mx` m to her left of the head's middle and `my` m below it. */
   const m = (mx: number, my: number): [number, number] => [cx + mx * S, cy + my * S];

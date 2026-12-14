@@ -241,6 +241,15 @@ test('N2: budget — her own draw calls and triangles; the base in a raid with f
       return { calls: i.calls, triangles: i.triangles };
     };
     await new Promise((r) => setTimeout(r, 800));
+    // The area is still coming in piece by piece (each draw builds a little more of it): the counts
+    // with and without her are only comparable once nothing is pending and two draws agree.
+    for (let w = 0; w < 600 && g.debug.renderInfo().pending > 0; w++) await new Promise((r) => setTimeout(r, 50));
+    for (let w = 0, last = measure(); w < 40; w++) {
+      await new Promise((r) => setTimeout(r, 150));
+      const now = measure();
+      if (now.calls === last.calls && now.triangles === last.triangles) break;
+      last = now;
+    }
     const shown = measure();
     const info = g.debug.partner();
     g.debug.partnerStage({ hidden: true });

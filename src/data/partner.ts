@@ -76,8 +76,11 @@ export const PARTNER = {
    * (`jaw` x depth-below-the-middle ^ `jawPow`) and how square the lower half is (`lower`: 2 = a ball).
    * The 3D head (render/tactical/partner/model.ts) and the drawn portrait (src/partner/face.ts) are
    * both made from these, so they are the same face.
+   * Below the eyes the head is shorter than above (`ryLow`: the half-height under the middle), and
+   * the chin is rounded off, not a point (`chin`: how much squarer the very bottom is than `lower`).
+   * `nose` and `mouth`: where they sit (degrees down from the crown).
    */
-  head: { rx: 0.092, ry: 0.121, rzFront: 0.1, rzBack: 0.11, jaw: 0.46, jawPow: 2.0, lower: 2.25 },
+  head: { rx: 0.092, ry: 0.121, ryLow: 0.108, rzFront: 0.1, rzBack: 0.11, jaw: 0.46, jawPow: 2.0, lower: 2.25, chin: 0.3, nose: 108, mouth: 124.5 },
   /**
    * N3: the fringe, lock by lock: [where it leaves the crown, where its tip is (degrees round the
    * head from her front, + towards her left), how far down the tip is (degrees from the crown; the

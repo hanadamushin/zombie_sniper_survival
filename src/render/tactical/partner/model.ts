@@ -17,7 +17,7 @@
 
 import * as THREE from 'three';
 import { PARTNER, type PartnerEraDef, type PartnerLookDef } from '../../../data/partner.ts';
-import { FACE_PATCH, fringeLock, headJaw, headSt, lockHalf } from '../../../partner/face.ts';
+import { FACE_PATCH, fringeLock, headJaw, headRy, headSt, lockHalf } from '../../../partner/face.ts';
 
 export type V3 = readonly [number, number, number];
 type Group = 0 | 1 | 2;
@@ -84,6 +84,10 @@ function curve(pts: readonly (readonly [number, number])[], x: number): number {
   return pts[pts.length - 1]![1];
 }
 
+/** Where the nose and the mouth sit on the head (the cosine of the angle down from the crown). */
+const NOSE_SY = Math.cos(PARTNER.head.nose * DEG);
+const MOUTH_SY = Math.cos(PARTNER.head.mouth * DEG);
+
 /**
  * A point of the head's surface: `az` degrees round from her front (+ towards her left, -x), `th`
  * degrees down from the crown, `lift` m out from the skin (hair). The shape of her face is here:
@@ -101,19 +105,19 @@ export function skull(az: number, th: number, lift = 0): V3 {
   const aa = Math.abs(wrapDeg(az));
   // Relief along the outward direction (m).
   let h = lift;
-  h += 0.012 * gauss(aa, 7) * gauss(sy + 0.3, 0.08); // the tip of the nose
+  h += 0.012 * gauss(aa, 7) * gauss(sy - NOSE_SY, 0.08); // the tip of the nose
   h += 0.004 * gauss(aa, 5.5) * gauss(sy + 0.12, 0.16); // its bridge
   h += 0.0015 * gauss(aa - 24, 16) * gauss(sy - 0.12, 0.07); // brows
   h -= 0.003 * gauss(aa - 25, 13) * gauss(sy + 0.05, 0.1); // eye sockets
   h += 0.004 * gauss(aa - 38, 20) * gauss(sy + 0.32, 0.2); // cheeks
-  h += 0.0012 * gauss(aa, 17) * gauss(sy + 0.52, 0.1); // the mouth's mound
+  h += 0.0012 * gauss(aa, 17) * gauss(sy - MOUTH_SY, 0.1); // the mouth's mound
   h += 0.004 * gauss(aa - 35, 22) * gauss(sy + 0.62, 0.18); // the jaw's line
   // The chin comes forward (not down).
-  const chin = 0.012 * gauss(aa, 28) * gauss(sy + 0.86, 0.15);
+  const chin = 0.005 * gauss(aa, 28) * gauss(sy + 0.84, 0.2);
   return [
     HEAD.c[0] - sa * st * (HEAD.r[0] * sx + h),
-    HEAD.c[1] + sy * (HEAD.r[1] + h),
-    HEAD.c[2] - ca * st * (rz + h) - chin,
+    HEAD.c[1] + sy * (headRy(sy) + h),
+    HEAD.c[2] - ca * lerp(st, headSt(sy, true), ca * ca) * (rz + h) - chin,
   ];
 }
 
