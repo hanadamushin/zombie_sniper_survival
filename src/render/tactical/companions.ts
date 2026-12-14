@@ -5,13 +5,14 @@
 
 import type { GameState } from '../../core/types.ts';
 import { RENDER } from '../../data/render.ts';
+import { PARTNER } from '../../data/partner.ts';
 import { WEAPON_ORDER } from '../../data/weapons.ts';
 import { companionGun, companionPoses, companionsOf } from '../../sim/tactical/companions.ts';
 import type { PeerBody } from './peers.ts';
 
 const R = RENDER.companions;
-/** N2: the partner is shorter than the common figure: her tag sits lower. */
-const PARTNER_HEIGHT = 1.6;
+/** N2: the partner is a little shorter than the common figure: her tag sits lower (N3: PARTNER.body.tag). */
+const PARTNER_HEIGHT = PARTNER.body.tag;
 
 /** The tag colour for a companion's health / status. */
 export function companionTagColour(hp: number, status: string): string {

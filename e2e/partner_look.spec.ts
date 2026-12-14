@@ -1,14 +1,22 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
-// N2: the partner's look. A new game: she is drawn as herself (one skinned body, 3 draw calls near
-// with her shadow, at most 6,000 triangles); talking to her opens the naming dialog with her portrait
+// N2: the partner's look (N3: the body and the face remade; the mechanism and these checks are
+// N2's). A new game: she is drawn as herself (one skinned body, 3 draw calls near
+// with her shadow, at most 8,000 triangles); talking to her opens the naming dialog with her portrait
 // and the three looks; the choice changes her at once, shows on her face icons (hint line, people
 // list), can be changed again in the settings, and survives a save and a load. Her expression follows
 // what happens (talked to, hurt, a horde, the player back on their feet), checked on the data. The
 // busiest scene at the base (a raid, four companions with her among them) stays within the budget.
-// Screenshots: test-results/partner/*.png; with PARTNER_DOCS=1 into docs/partner/ (the committed set).
+// Screenshots: test-results/partner/*.png; with PARTNER_DOCS=1 into docs/partner/ (the committed set),
+// and docs/partner/compare/ (N3: N2's pictures on the left, the same shots now on the right).
 
 const SHOTS = process.env.PARTNER_DOCS ? 'docs/partner' : 'test-results/partner';
+/** N3: the last commit with N2's pictures in docs/partner/ (the left half of docs/partner/compare/). */
+const N2_REV = 'a64db9f2ea52f2b8e1d32d5bd2512fcb5302e902';
+/** The middle of her head (PARTNER.body.headY): where the close-ups of her face aim. */
+const FACE_Y = 1.53;
 
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -62,7 +70,7 @@ test('N2: choose her look (dialog, settings), it shows everywhere and survives a
   await page.setViewportSize({ width: 1280, height: 720 });
   await startNewGame(page);
 
-  // --- 1. Drawn as herself: near, 3 draw calls, within 6,000 triangles; smiling as she calls ---
+  // --- 1. Drawn as herself: near, 3 draw calls, within 8,000 triangles; smiling as she calls ---
   const mate = await page.evaluate(() => {
     const g = window.__game!;
     const s = g.state!;
@@ -77,7 +85,7 @@ test('N2: choose her look (dialog, settings), it shows everywhere and survives a
   expect(info.look).toBe(0);
   expect(info.lod).toBe('near');
   expect(info.calls).toBeLessThanOrEqual(3);
-  expect(info.tris.near + info.tris.face).toBeLessThanOrEqual(6000);
+  expect(info.tris.near + info.tris.face).toBeLessThanOrEqual(8000);
   expect(info.mood).toEqual({ expr: 'smile', why: 'call' });
   console.log(`[n2] her body: ${info.tris.near} + ${info.tris.face} (face) triangles near, ${info.tris.far} far; ${info.calls} draw calls`);
 
@@ -248,7 +256,7 @@ test('N2: budget — her own draw calls and triangles; the base in a raid with f
   expect(own.info.lod).toBe('near');
   expect(own.info.held).not.toBeNull();
   expect(own.shown.calls - own.hidden.calls).toBeLessThanOrEqual(3);
-  expect(own.shown.triangles - own.hidden.triangles).toBeLessThanOrEqual(6000);
+  expect(own.shown.triangles - own.hidden.triangles).toBeLessThanOrEqual(8000);
   expect(own.farInfo.lod).toBe('far');
   expect(own.far.calls - own.hidden.calls).toBeLessThanOrEqual(2);
   expect(own.far.triangles - own.hidden.triangles).toBeLessThan(own.shown.triangles - own.hidden.triangles);
@@ -341,8 +349,8 @@ test('N2: pictures — the three looks (front, side, back), her four faces, gest
     for (const v of ['front', 'side', 'back'] as const) await shoot(`look${look}-${v}`, { look, era: 0, yaw: VIEW[v], dist: 3.4, fov: 38, aimY: 0.82 });
   }
   // Her four faces (look 0).
-  for (const expr of ['normal', 'smile', 'worry', 'surprise']) await shoot(`face-${expr}`, { look: 0, yaw: VIEW.front, dist: 1.6, fov: 11, aimY: 1.47, face: { expr, shut: false, open: expr === 'surprise' } });
-  await shoot('face-blink', { look: 0, yaw: VIEW.front, dist: 1.6, fov: 11, aimY: 1.47, face: { expr: 'normal', shut: true, open: false } });
+  for (const expr of ['normal', 'smile', 'worry', 'surprise']) await shoot(`face-${expr}`, { look: 0, yaw: VIEW.front, dist: 1.6, fov: 11, aimY: FACE_Y, face: { expr, shut: false, open: expr === 'surprise' } });
+  await shoot('face-blink', { look: 0, yaw: VIEW.front, dist: 1.6, fov: 11, aimY: FACE_Y, face: { expr: 'normal', shut: true, open: false } });
   // The eras: patched coat (0) to a clean one with a belt and an armband (3).
   for (const era of [1, 2, 3]) await shoot(`era${era}`, { look: 0, era, yaw: VIEW.three, dist: 3.4, fov: 38, aimY: 0.82 });
   // Gestures (look 0, era 0).
@@ -387,5 +395,30 @@ test('N2: pictures — the three looks (front, side, back), her four faces, gest
   expect(far.lod).toBe('near');
   await shoot('lineup-50m', { look: 0, era: 0, yaw: VIEW.front, dist: 50, fov: 70, aimY: 0.9, face: { expr: 'smile', shut: false, open: false } });
   expect((await partner(page)).lod).toBe('far');
+
+  // N3: side by side with N2 (same angle, same distance): the three looks from the front, the side
+  // and the back, her four faces, and the row at 10 m and at 2 m. Only when the committed set is retaken.
+  if (process.env.PARTNER_DOCS) {
+    mkdirSync(`${SHOTS}/compare`, { recursive: true });
+    const names = [
+      ...[0, 1, 2].flatMap((look) => ['front', 'side', 'back'].map((v) => `look${look}-${v}`)),
+      ...['normal', 'smile', 'worry', 'surprise'].map((e) => `face-${e}`),
+      'lineup-10m',
+      'lineup-2m',
+    ];
+    for (const name of names) {
+      const before = execFileSync('git', ['show', `${N2_REV}:docs/partner/${name}.png`], { maxBuffer: 1 << 26 }).toString('base64');
+      const after = readFileSync(`${SHOTS}/${name}.png`).toString('base64');
+      const wide = name.startsWith('lineup');
+      const w = wide ? 800 : 520;
+      await page.setViewportSize({ width: w * 2 + 36, height: 760 });
+      await page.setContent(`<body style="margin:0;background:#16181a;font:600 15px system-ui,sans-serif;color:#e8e4d8">
+        <div id="pair" style="display:inline-flex;gap:12px;padding:12px">
+          ${[['N2（前）', before], ['N3（今）', after]].map(([label, data]) => `<figure style="margin:0"><figcaption style="padding:0 0 6px">${label} — ${name}</figcaption><img width="${w}" src="data:image/png;base64,${data}"></figure>`).join('')}
+        </div></body>`);
+      await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete && i.naturalWidth > 0));
+      await page.locator('#pair').screenshot({ path: `${SHOTS}/compare/${name}.png` });
+    }
+  }
   expect(errors).toEqual([]);
 });

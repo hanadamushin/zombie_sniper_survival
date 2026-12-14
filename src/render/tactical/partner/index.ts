@@ -19,6 +19,7 @@ import { WEAPONS } from '../../../data/weapons.ts';
 import { partnerLook, partnerOf } from '../../../sim/colony/partner.ts';
 import { companionGun, companionPoses } from '../../../sim/tactical/companions.ts';
 import { mapOf } from '../../../sim/tactical/area.ts';
+import { daylight } from '../../../core/time.ts';
 import { heightAt, supportAt } from '../../../sim/tactical/collision.ts';
 import { ATLAS, atlasCell, drawFaceAtlas, type Expr } from '../../../partner/face.ts';
 import { moodReact, partnerFace, partnerMood, partnerTalking } from '../../../partner/mood.ts';
@@ -103,6 +104,11 @@ export function createPartnerRenderer(): PartnerRenderer {
   tex.anisotropy = 4;
   tex.repeat.set(1 / ATLAS.cols, 1 / ATLAS.rows);
   mats[1].map = tex;
+  // N3: a little of her own colour stays on her skin in the shade (the sky's blue and the ground's
+  // green would turn it grey); it follows the daylight, so she does not glow at night.
+  mats[1].emissive.setRGB(1, 1, 1);
+  mats[1].emissiveMap = tex;
+  mats[1].color.setScalar(1 - PARTNER.skinFill * 0.5);
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: PARTNER.blobOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
@@ -295,7 +301,7 @@ export function createPartnerRenderer(): PartnerRenderer {
         hp = stage.headPitch ?? 0;
       } else if (!busy && dp < PARTNER.watchDist) {
         hy = Math.max(-1.1, Math.min(1.1, wrap(toPlayer - m.yaw)));
-        hp = Math.max(-0.45, Math.min(0.45, Math.atan2(p[1] + state.player.eye - (y + 1.47), Math.max(0.5, dp))));
+        hp = Math.max(-0.45, Math.min(0.45, Math.atan2(p[1] + state.player.eye - (y + PARTNER.body.headY), Math.max(0.5, dp))));
       } else if (!busy) {
         hy = GLANCES[Math.floor(m.clock / PARTNER.glanceSeconds) % GLANCES.length]! * (act === 'ready' ? 0.6 : 1);
         hp = 0.05 * Math.sin(m.clock * 0.4);
@@ -340,6 +346,7 @@ export function createPartnerRenderer(): PartnerRenderer {
       m.far = far;
       mats[0].visible = !far;
       mats[1].visible = !far;
+      mats[1].emissiveIntensity = PARTNER.skinFill * (PARTNER.skinFillNight + (1 - PARTNER.skinFillNight) * daylight(state.time.minute / 60));
       mats[2].visible = far;
       const face = partnerFace(state, lying);
       const cell = atlasCell(face);
@@ -349,9 +356,9 @@ export function createPartnerRenderer(): PartnerRenderer {
       blob.visible = true;
       blob.position.set(x, y + 0.03, z);
       blob.rotation.set(0, m.yaw, 0);
-      if (lying) blob.scale.set(0.42, 1, 0.95);
-      else if (act === 'rest' || act === 'eat' || act === 'kneel') blob.scale.set(0.4, 1, 0.5);
-      else blob.scale.set(0.34, 1, 0.34);
+      if (lying) blob.scale.set(0.44, 1, 1.0);
+      else if (act === 'rest' || act === 'eat' || act === 'kneel') blob.scale.set(0.42, 1, 0.54);
+      else blob.scale.set(0.37, 1, 0.37);
 
       const mood = partnerMood(state);
       info = {

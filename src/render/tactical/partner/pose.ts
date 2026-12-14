@@ -1,4 +1,4 @@
-// N2: how the partner holds herself, frame by frame: standing (breathing, glancing about, the hair
+// N2 (N3: the same gestures on the taller body): how the partner holds herself, frame by frame: standing (breathing, glancing about, the hair
 // and scarf swinging), walking and running, her work, sitting to eat, lying asleep, hurt; calling the
 // player over before she has a name; turning to wave when the player comes up; talking with her
 // hands; out with the player, her weapon held the right way round (front is -z, as everyone's).
@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { JobId } from '../../../core/types.ts';
 import { PARTNER } from '../../../data/partner.ts';
-import type { BoneName, PartnerRig, V3 } from './model.ts';
+import { HEAD_UP, UP, type BoneName, type PartnerRig, type V3 } from './model.ts';
 
 export type Act =
   | 'stand' | 'walk' | 'run' | 'work' | 'eat' | 'rest' | 'sleep' | 'call'
@@ -58,6 +58,10 @@ const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 const qi = new THREE.Quaternion();
 const v = (p: V3, out: THREE.Vector3): THREE.Vector3 => out.set(p[0], p[1], p[2]);
+/** A point by her chest or shoulders (N2's heights, lifted to this body's: model.ts UP). */
+const C = (x: number, y: number, z: number): V3 => [x, y + UP, z];
+/** A point by her head. */
+const Hd = (x: number, y: number, z: number): V3 => [x, y + HEAD_UP, z];
 
 /** Everything back to rest. */
 function rest(rig: PartnerRig): void {
@@ -156,8 +160,8 @@ function holdWeapon(rig: PartnerRig, p: PoseIn, raised: boolean): void {
   b.aim.rotation.x = pitch + p.kick * 0.14 - (p.reload ? 0.35 : 0);
   if (p.held === 'rifle') {
     // Butt at the right shoulder, right hand on the grip, left under the fore-end; bladed stance.
-    reach(rig, 'R', [0.085, 1.175, -0.215], [1, -1, 0.5]);
-    reach(rig, 'L', p.reload ? [0.05, 1.13, -0.27] : [0.068, 1.2, -0.47], [-0.6, -1, 0]);
+    reach(rig, 'R', C(0.085, 1.175, -0.215), [1, -1, 0.5]);
+    reach(rig, 'L', p.reload ? C(0.05, 1.13, -0.27) : C(0.068, 1.2, -0.47), [-0.6, -1, 0]);
     if (raised) {
       addRot(rig, 'spine', 0, 0.14);
       addRot(rig, 'head', pitch * 0.85, -0.14, -0.14);
@@ -165,12 +169,12 @@ function holdWeapon(rig: PartnerRig, p: PoseIn, raised: boolean): void {
     }
     b.gun.scale.set(1, 1, p.gunLength / 1.05);
   } else if (p.held === 'pistol') {
-    reach(rig, 'R', [0.03, 1.2, -0.43], [1, -1, 0.2]);
-    reach(rig, 'L', [-0.0, 1.19, -0.41], [-1, -1, 0.2]);
+    reach(rig, 'R', C(0.03, 1.2, -0.43), [1, -1, 0.2]);
+    reach(rig, 'L', C(-0.0, 1.19, -0.41), [-1, -1, 0.2]);
     if (raised) addRot(rig, 'head', pitch * 0.85);
   } else if (p.held === 'bow') {
-    reach(rig, 'L', raised ? [-0.07, 1.25, -0.6] : [-0.12, 1.02, -0.36], [-1, -0.3, 0.2]);
-    reach(rig, 'R', raised ? [0.03, 1.32, -0.11] : [0.16, 0.92, -0.08], [1, -0.2, 0.6]);
+    reach(rig, 'L', raised ? C(-0.07, 1.25, -0.6) : C(-0.12, 1.02, -0.36), [-1, -0.3, 0.2]);
+    reach(rig, 'R', raised ? C(0.03, 1.32, -0.11) : C(0.16, 0.92, -0.08), [1, -0.2, 0.6]);
     if (raised) addRot(rig, 'head', pitch * 0.85, 0.12);
   } else if (p.held === 'club') {
     b.aim.rotation.x = 0;
@@ -260,7 +264,7 @@ export function posePartner(rig: PartnerRig, p: PoseIn): void {
       // On her back, turned a little to one side, knees up, a hand on her stomach.
       const root = b.root;
       root.rotation.set(Math.PI / 2, 0, 0.18);
-      root.position.set(0, 0.11, -0.78);
+      root.position.set(0, 0.135, -0.83);
       rot(rig, 'head', -0.08, 0.45, 0);
       rot(rig, 'neck', 0, 0, 0);
       rot(rig, 'legUL', 0.35, 0, -0.06);
@@ -268,7 +272,7 @@ export function posePartner(rig: PartnerRig, p: PoseIn): void {
       rot(rig, 'legUR', 0.1, 0, 0.05);
       rot(rig, 'legLR', -0.2);
       // Her left hand on her stomach (the elbow out to the side), the right arm along her side.
-      reach(rig, 'L', [0.01, 1.0, -0.14], [-1, -0.2, 0.3]);
+      reach(rig, 'L', C(0.01, 0.995, -0.15), [-1, -0.2, 0.3]);
       rot(rig, 'armUR', 0.05, 0, 0.16);
       rot(rig, 'armLR', 0.25);
       // Breathing, slower.
@@ -276,30 +280,31 @@ export function posePartner(rig: PartnerRig, p: PoseIn): void {
       break;
     }
     case 'rest': {
-      // Sitting on the ground, arms round her knees.
-      b.root.position.y = -0.68;
-      rot(rig, 'legUL', 1.95, 0, -0.08);
-      rot(rig, 'legUR', 1.95, 0, 0.08);
-      rot(rig, 'legLL', -2.3);
-      rot(rig, 'legLR', -2.3);
-      rot(rig, 'footL', 0.35);
-      rot(rig, 'footR', 0.35);
-      addRot(rig, 'spine', -0.25);
-      reach(rig, 'L', [-0.06, 1.02, -0.36], [-1, -0.3, 0]);
-      reach(rig, 'R', [0.06, 1.02, -0.36], [1, -0.3, 0]);
-      addRot(rig, 'head', -0.12);
+      // Sitting on the ground, knees drawn up, her arms round them.
+      b.root.position.y = -0.725;
+      rot(rig, 'legUL', 2.3, 0, -0.07);
+      rot(rig, 'legUR', 2.3, 0, 0.07);
+      rot(rig, 'legLL', -1.72);
+      rot(rig, 'legLR', -1.72);
+      rot(rig, 'footL', -0.5);
+      rot(rig, 'footR', -0.5);
+      addRot(rig, 'spine', -0.3);
+      addRot(rig, 'chest', -0.12);
+      reach(rig, 'L', C(-0.045, 1.0, -0.44), [-1, -0.4, 0]);
+      reach(rig, 'R', C(0.045, 0.985, -0.44), [1, -0.4, 0]);
+      addRot(rig, 'head', 0.22);
       break;
     }
     case 'eat': {
       // Seated, a bite now and then.
-      b.root.position.y = -0.28;
+      b.root.position.y = -0.345;
       rot(rig, 'legUL', 1.45, 0, -0.06);
       rot(rig, 'legUR', 1.45, 0, 0.06);
       rot(rig, 'legLL', -1.45);
       rot(rig, 'legLR', -1.45);
       const bite = Math.max(0, Math.sin(t * 1.8 + p.seed));
-      reach(rig, 'R', [0.05, 1.12 + 0.24 * bite, -0.2 + 0.06 * bite], [1, -1, 0.3]);
-      reach(rig, 'L', [-0.06, 1.02, -0.26], [-1, -1, 0]);
+      reach(rig, 'R', C(0.05, 1.12 + 0.25 * bite, -0.2 + 0.05 * bite), [1, -1, 0.3]);
+      reach(rig, 'L', C(-0.06, 1.02, -0.26), [-1, -1, 0]);
       break;
     }
     case 'call': {
@@ -310,10 +315,10 @@ export function posePartner(rig: PartnerRig, p: PoseIn): void {
       const hand = Math.sin(t * Math.PI * 2 * 2.2);
       b.root.position.y += 0.025 * wave * Math.max(0, Math.sin(t * Math.PI * 2 * 1.1));
       addRot(rig, 'spine', 0, 0, 0.06 * wave);
-      reach(rig, 'R', [0.26 + 0.09 * hand, 1.74, -0.1], [1, -0.4, 0.3], wave);
-      reach(rig, 'L', [-0.2, 1.62, -0.12], [-1, -0.6, 0.3], wave * 0.6);
-      reach(rig, 'R', [0.07, 1.42, -0.15], [1, -1, 0], shout);
-      reach(rig, 'L', [-0.07, 1.42, -0.15], [-1, -1, 0], shout);
+      reach(rig, 'R', C(0.26 + 0.09 * hand, 1.74, -0.1), [1, -0.4, 0.3], wave);
+      reach(rig, 'L', C(-0.2, 1.62, -0.12), [-1, -0.6, 0.3], wave * 0.6);
+      reach(rig, 'R', Hd(0.07, 1.415, -0.155), [1, -1, 0], shout);
+      reach(rig, 'L', Hd(-0.07, 1.415, -0.155), [-1, -1, 0], shout);
       addRot(rig, 'spine', -0.08 * shout);
       addRot(rig, 'head', 0.12 * shout + 0.08 * wave);
       break;
@@ -330,21 +335,21 @@ export function posePartner(rig: PartnerRig, p: PoseIn): void {
       break;
     case 'kneel':
       // Down on one knee (collecting ears): the left foot forward, the right knee on the ground.
-      b.root.position.y = -0.34;
-      rot(rig, 'legUL', 1.35);
-      rot(rig, 'legLL', -1.45);
+      b.root.position.y = -0.4;
+      rot(rig, 'legUL', 1.6);
+      rot(rig, 'legLL', -1.6);
       rot(rig, 'legUR', -0.05);
       rot(rig, 'legLR', -1.5);
       rot(rig, 'footR', 0.7);
       addRot(rig, 'spine', -0.35);
-      reach(rig, 'R', [0.12, 0.86, -0.4], [1, -0.5, 0]);
+      reach(rig, 'R', C(0.12, 0.84, -0.4), [1, -0.5, 0]);
       holdWeapon(rig, { ...p, held: p.held === 'rifle' ? null : p.held }, false);
       addRot(rig, 'head', -0.35);
       break;
     case 'search':
       addRot(rig, 'spine', -0.38);
-      reach(rig, 'R', [0.12, 0.98 + 0.04 * Math.sin(t * 3), -0.36], [1, -0.6, 0]);
-      reach(rig, 'L', [-0.1, 0.98 + 0.04 * Math.sin(t * 3 + 2), -0.34], [-1, -0.6, 0]);
+      reach(rig, 'R', C(0.12, 0.96 + 0.04 * Math.sin(t * 3), -0.36), [1, -0.6, 0]);
+      reach(rig, 'L', C(-0.1, 0.96 + 0.04 * Math.sin(t * 3 + 2), -0.34), [-1, -0.6, 0]);
       addRot(rig, 'head', -0.3);
       break;
     case 'work':
@@ -363,25 +368,28 @@ export function posePartner(rig: PartnerRig, p: PoseIn): void {
   if (p.injured && p.act !== 'sleep' && p.act !== 'rest') {
     addRot(rig, 'spine', -0.16);
     addRot(rig, 'head', -0.12);
-    if (free) reach(rig, 'L', [0.07, 1.03, -0.125], [-1, -1, 0.2], 0.9);
+    if (free) reach(rig, 'L', C(0.07, 1.03, -0.14), [-1, -1, 0.2], 0.9);
   }
   // Talking: a hand that goes with the words, a nod.
   if (p.talk > 0 && free && !p.injured) {
     const g = Math.sin(t * 2.3);
-    reach(rig, 'L', [-0.12 + 0.02 * g, 1.07 + 0.035 * Math.sin(t * 3.1), -0.24], [-1, -1, 0.3], p.talk);
+    reach(rig, 'L', C(-0.12 + 0.02 * g, 1.07 + 0.035 * Math.sin(t * 3.1), -0.25), [-1, -1, 0.3], p.talk);
     addRot(rig, 'head', 0.05 * Math.sin(t * 4.2) * p.talk, 0, 0.05 * g * p.talk);
   }
   // The greeting: she raises her right hand and waves it to and fro.
   if (p.greet >= 0) {
     const e = envelope(p.greet, PARTNER.greetSeconds, 0.35, 0.45);
     const hand = Math.sin(p.greet * Math.PI * 2 * PARTNER.waveHz);
-    reach(rig, 'R', [0.27 + 0.075 * hand, 1.6, -0.08], [1, -0.6, 0.4], e);
+    reach(rig, 'R', C(0.27 + 0.075 * hand, 1.6, -0.08), [1, -0.6, 0.4], e);
     addRot(rig, 'spine', 0, 0, -0.05 * e);
     addRot(rig, 'head', 0.05 * e, 0, -0.1 * e);
   }
   // Hair and scarf follow the body (the spring in index.ts).
   rot(rig, 'hair', p.hairX, 0, p.hairZ);
   rot(rig, 'hair2', p.hairX * 0.8, 0, p.hairZ * 0.8);
+  // The locks in front of her ears swing a little, a moment out of step with each other.
+  rot(rig, 'sideL', p.hairX * 0.45 + 0.02 * Math.sin(t * 1.7), 0, p.hairZ * 0.5);
+  rot(rig, 'sideR', p.hairX * 0.45 + 0.02 * Math.sin(t * 1.7 + 1.9), 0, p.hairZ * 0.5);
   rot(rig, 'scarf', p.scarfX, 0, p.scarfZ);
   rot(rig, 'scarf2', p.scarfX * 0.7, 0, p.scarfZ * 0.6);
   rot(rig, 'scarfB', -p.scarfX * 0.6, 0, p.scarfZ * 0.7);

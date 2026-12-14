@@ -1,9 +1,11 @@
-// N2: how the protagonist's partner looks (docs/02_systems_spec.md §4.9). Her own body (a skinned
+// N2 / N3: how the protagonist's partner looks (docs/02_systems_spec.md §4.9). Her own body (a skinned
 // mesh, render/tactical/partner/), her face (drawn on a canvas, src/partner/face.ts) and the small
 // face icons on the screens are all made from these numbers: no image or model files.
 //
 // One skeleton and one way of drawing the face; three looks (hair style, hair colour, the one accent
 // colour of her scarf). Her clothes get a little tidier with the eras (patched coat -> clean coat).
+// N3 remade the shapes (a sculpted head, hair in locks, a taller body with skinned joints) and the
+// way the face is drawn; the looks, the eras and the gestures are N2's.
 
 /** The hair styles (same head, different silhouette). */
 export type HairStyle = 'pony' | 'bob' | 'braid';
@@ -44,7 +46,7 @@ export interface PartnerEraDef {
 export const PARTNER = {
   /** The three looks to choose from (the first is every old save's). */
   looks: [
-    { hair: 'pony', hairColour: 0x2c1d16, hairShine: 0x55392a, accent: 0xc2372c, accentDark: 0x8c231c, eyes: '#5a3622' },
+    { hair: 'pony', hairColour: 0x33221a, hairShine: 0x6e4a36, accent: 0xc2372c, accentDark: 0x8c231c, eyes: '#5a3622' },
     { hair: 'bob', hairColour: 0x7a4628, hairShine: 0xa26a42, accent: 0xd9a12a, accentDark: 0xa0731a, eyes: '#6b4426' },
     { hair: 'braid', hairColour: 0x3b3230, hairShine: 0x63554e, accent: 0x2a8f89, accentDark: 0x1b625e, eyes: '#3e3a44' },
   ] as readonly PartnerLookDef[],
@@ -54,12 +56,38 @@ export const PARTNER = {
     { coat: 0x566648, coatDark: 0x3a4630, patches: 0, patch: [], trousers: 0x30354a, mud: 0, boots: 0x5e3d26, bag: 0x6e4a30, bagDark: 0x4d3220, belt: true, armband: false },
     { coat: 0x4c6450, coatDark: 0x334636, patches: 0, patch: [], trousers: 0x2c3248, mud: 0, boots: 0x5a3a24, bag: 0x6e4a30, bagDark: 0x4d3220, belt: true, armband: true },
   ] as readonly PartnerEraDef[],
-  skin: 0xf2cfb0,
-  skinShade: 0xe2b694,
+  skin: 0xf6d5ba,
+  skinShade: 0xe0b596,
   /** The jumper under the open coat, and the strap of the bag. */
   inner: 0xd8ccb2,
   strap: 0x4a3a28,
   hairTie: 0x2a2622,
+  belt: 0x3a2a1c,
+  sole: 0x2a2018,
+
+  /**
+   * N3: her build (m; feet at 0). She stands about 1.67 m with her hair (the common figure of the
+   * other survivors is 1.72 m): the heights of the hip and shoulder joints, of the middle of her
+   * head, and of the coat's hem; `tag` is where her name tag floats when she is out with the player.
+   */
+  body: { hipY: 0.865, shoulderY: 1.318, headY: 1.536, hemY: 0.7, tag: 1.69 },
+  /**
+   * N3: her head (m): half-width, half-height, half-depth in front and behind; how the jaw narrows
+   * (`jaw` x depth-below-the-middle ^ `jawPow`) and how square the lower half is (`lower`: 2 = a ball).
+   * The 3D head (render/tactical/partner/model.ts) and the drawn portrait (src/partner/face.ts) are
+   * both made from these, so they are the same face.
+   */
+  head: { rx: 0.092, ry: 0.121, rzFront: 0.1, rzBack: 0.11, jaw: 0.46, jawPow: 2.0, lower: 2.25 },
+  /**
+   * N3: the fringe, lock by lock: [where it leaves the crown, where its tip is (degrees round the
+   * head from her front, + towards her left), how far down the tip is (degrees from the crown; the
+   * brows are at 80, the eyes at 93), half its width (m)]. `parted`: the ponytail and the braid (a
+   * parting a little to her right); `bob`: heavier, straighter.
+   */
+  fringe: {
+    parted: [[-64, -61, 97, 0.018], [-47, -48, 85, 0.02], [-31, -35, 77, 0.021], [-15, -21, 73, 0.021], [-5, 3, 75, 0.019], [9, 16, 72, 0.021], [25, 30, 76, 0.021], [41, 44, 85, 0.02], [58, 57, 98, 0.018]],
+    bob: [[-66, -63, 99, 0.02], [-50, -51, 88, 0.021], [-35, -38, 79, 0.021], [-20, -24, 76, 0.021], [-7, -8, 77, 0.02], [7, 8, 77, 0.02], [20, 23, 76, 0.021], [35, 37, 80, 0.021], [50, 50, 89, 0.021], [66, 62, 100, 0.02]],
+  } as { readonly parted: readonly (readonly [number, number, number, number])[]; readonly bob: readonly (readonly [number, number, number, number])[] },
   gun: 0x2a2a26,
   stock: 0x6e4a2c,
   bow: 0x6b4a2a,
@@ -69,7 +97,13 @@ export const PARTNER = {
   farDist: 40,
   /** Budget of her body near (both checked by tests): draw calls (body, face, shadow) and triangles. */
   nearCalls: 3,
-  nearTris: 6000,
+  nearTris: 8000,
+  /**
+   * N3: how much of the skin's own colour her head keeps whatever the light (the material's emissive,
+   * by day), and the share of that left at night.
+   */
+  skinFill: 0.2,
+  skinFillNight: 0.3,
 
   // --- the gestures (render/tactical/partner/pose.ts) ---
   /** She notices the player coming within `greetNear` m (after being further than `greetFar`): turns and waves. */

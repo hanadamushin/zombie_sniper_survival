@@ -1,4 +1,6 @@
-# 相棒の見た目（N2）のスクリーンショット
+# 相棒の見た目（N2 の仕組み、N3 で作り直した形と顔）のスクリーンショット
+
+N3 で体の形と顔の描き方を作り直した（仕組み・3 つの見た目・表情・仕草・時代の服は N2 のまま）。**N2 との見比べは下の「N2 との比較」**。
 
 すべてゲームの中で撮ったもの（外部の画像・モデルは使っていない。形はコードで作ったジオメトリ、顔は実行時に Canvas で描いたテクスチャ）。撮り直しは
 
@@ -6,7 +8,27 @@
 PARTNER_DOCS=1 npx playwright test e2e/partner_look.spec.ts --trace off
 ```
 
-（指定なしで流すと `test-results/partner/` に出る）。開発環境には GPU がなく、Chromium のソフトウェア描画で撮っている。
+（指定なしで流すと `test-results/partner/` に出る。`PARTNER_DOCS=1` のときは `compare/` の比較画像も作り直す。左半分の N2 の絵は N2 の最後のコミット a64db9f の `docs/partner/` から `git show` で取り出す）。開発環境には GPU がなく、Chromium のソフトウェア描画で撮っている。
+
+## N2 との比較（左が N2、右が N3。同じ角度・同じ距離）
+
+全身は距離 3.4m・画角 38°、顔は距離 1.6m・画角 11° の正面、並びは 10m・画角 70°。カメラの高さと向きも同じ。顔の寄りだけは、背が伸びたぶん狙う高さを 1.47m → 1.53m（どちらも頭のまん中）に上げている。
+
+| | 正面 | 横 | 後ろ |
+|---|---|---|---|
+| 0 ポニーテール | [compare/look0-front.png](compare/look0-front.png) | [compare/look0-side.png](compare/look0-side.png) | [compare/look0-back.png](compare/look0-back.png) |
+| 1 ボブ | [compare/look1-front.png](compare/look1-front.png) | [compare/look1-side.png](compare/look1-side.png) | [compare/look1-back.png](compare/look1-back.png) |
+| 2 三つ編み | [compare/look2-front.png](compare/look2-front.png) | [compare/look2-side.png](compare/look2-side.png) | [compare/look2-back.png](compare/look2-back.png) |
+
+- 顔の寄り: [ふつう](compare/face-normal.png)・[笑顔](compare/face-smile.png)・[心配](compare/face-worry.png)・[驚き](compare/face-surprise.png)
+- ほかの生存者と並んで 10m: [compare/lineup-10m.png](compare/lineup-10m.png)、2m: [compare/lineup-2m.png](compare/lineup-2m.png)
+
+何を変えたか（詳しくは `docs/PROGRESS.md` の N3）:
+
+- **顔**: 卵形の球に点の鼻と線の目 → 頬・あごの線・鼻すじ・眼窩を形で作り、目は大きく（虹彩・瞳・ハイライト 2 つ・上まつげ）、眉と口は表情ごとにはっきり
+- **髪**: 帽子のような一枚の面 → 頭の丸みに沿う面の上に、前髪の毛束・耳の前の毛束・後ろの毛束を別々に重ねた。ポニーテールは高い位置で結び、正面からも見える
+- **体つき**: 頭頂まで 約 1.59m・約 6 頭身 → 約 1.66m・約 7 頭身（ほかの生存者は 1.72m）。肩幅・腰・脚をふつうの太さに。ひじ・ひざは折れ目のない曲がり方
+- 服（モッズコート・マフラー・鞄・ブーツ）と差し色は同じ
 
 ## 3 つの見た目（全身、生存期の服）
 
