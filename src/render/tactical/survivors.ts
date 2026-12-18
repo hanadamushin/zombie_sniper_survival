@@ -12,7 +12,8 @@ import { RENDER } from '../../data/render.ts';
 import { mapOf } from '../../sim/tactical/area.ts';
 import { cellOffset, neighbourMap } from './neighbours.ts';
 import { standHeight } from '../../sim/build/defense.ts';
-import { heightAt, supportAt } from '../../sim/tactical/collision.ts';
+import { hideoutFeet } from '../../sim/colony/encounters.ts';
+import { feetAt, heightAt } from '../../sim/tactical/collision.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
 import { outpostAt } from '../../sim/world/garrison.ts';
 import { COLONY } from '../../data/colony.ts';
@@ -220,7 +221,7 @@ export function createSurvivorRenderer(): SubRenderer {
           if (s.location.kind !== 'home' || s.status === 'dead' || nb >= R.max) continue;
           // Guards who have reached their tower stand on its deck (06).
           // 07d: indoors they stand on the building's floor.
-          const y = s.task?.target != null && s.task.kind === 'work' ? standHeight(state, homeMap, s.pos[0], s.pos[1]) : supportAt(homeMap, s.pos[0], s.pos[1], heightAt(homeMap, s.pos[0], s.pos[1]) + 0.6);
+          const y = s.task?.target != null && s.task.kind === 'work' ? standHeight(state, homeMap, s.pos[0], s.pos[1]) : feetAt(homeMap, s.pos[0], s.pos[1]);
           drawSurvivor(s, y, frame.realDt);
           if (!s.partner) blob(s.pos[0], y, s.pos[1], s.task?.kind === 'sleep' || s.task?.kind === 'rest');
         }
@@ -252,7 +253,8 @@ export function createSurvivorRenderer(): SubRenderer {
           const want = kind === 'walk' ? Math.atan2(-dx, -dz) : spot.yaw;
           const diff = Math.atan2(Math.sin(want - look.yaw), Math.cos(want - look.yaw));
           look.yaw += diff * Math.min(1, frame.realDt * 10);
-          const y = heightAt(map, look.x, look.z) + spot.lift;
+          // P2: on the floor of a building they stand in; the watchtower's deck is `lift` over the ground.
+          const y = spot.lift > 0 ? heightAt(map, look.x, look.z) + spot.lift : feetAt(map, look.x, look.z);
           if (s.partner) {
             putPartnerSpot({ x: look.x, y, z: look.z, yaw: look.yaw, walk: look.walk, kind, job: spot.job });
             continue;
@@ -263,7 +265,7 @@ export function createSurvivorRenderer(): SubRenderer {
       }
       for (const h of t.hideouts ?? []) {
         if (h.met || nb >= R.max) continue;
-        const y = h.y ?? heightAt(map, h.pos[0], h.pos[1]);
+        const y = hideoutFeet(t, map, h);
         const p = state.player.pos;
         figure(h.pos[0], y, h.pos[1], Math.atan2(-(p[0] - h.pos[0]), -(p[2] - h.pos[1])), 'wave', 'hidden', Math.abs(h.spot) * 7 + 1, 0, clock);
         blob(h.pos[0], y, h.pos[1], false);

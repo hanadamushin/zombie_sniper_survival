@@ -20,6 +20,7 @@ export const EVENT_FEEDBACK: Record<GameEventType, Feedback> = {
   shotFired: { sound: '武器ごとの発砲音（W1: ボルト銃は抑制音＋ボルト操作＋空薬莢、弓は弦、消音カービンは小さな咳、散弾銃は轟音とポンプ、対物は重い轟音）', notice: '銃口の煙・画面の小さな揺れ・弾の薄い軌跡' },
   bulletHit: { sound: '着弾音（距離 ÷ 343 m/s 遅れ、土・木・石・肉で別）', notice: '土煙・破片・血煙（04）' },
   zombieKilled: { sound: 'ヘッドショットの手応え音（プレイヤーの頭部撃破のみ）', notice: '照準の下に「ヘッドショット 312m」。頭部撃破で 0.04〜0.08 秒のヒットストップ。1 体ごとのトーストはなし' },
+  treeFelled: { sound: '木が倒れる音（幹の裂ける音と地面に落ちる低い音）', notice: 'トースト「木材 +5」・木が切り株になる' },
   earsCollected: { sound: '袋に入れる音', notice: '耳の数字の横に「+2」（続けて拾うとまとめて表示）' },
   playerHurt: { sound: '鈍い打撃音', notice: '画面の縁が赤くなる（毎フレーム）。体力 35% 未満で脈打つ暗い縁' },
   playerDied: { sound: '低い下降音', notice: '暗転と「力尽きた…」' },

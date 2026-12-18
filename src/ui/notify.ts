@@ -170,6 +170,10 @@ export function createNotifier(events: EventBus, getState: () => GameState | nul
           if (text !== key) push('warn', t('note.rejected', { why: text }));
         }
         break;
+      // P2: a tree of the base came down: what it gave.
+      case 'treeFelled':
+        push('info', e.kept < e.wood ? t('note.treeFelledFull', { n: e.kept, lost: e.wood - e.kept }) : t('note.treeFelled', { n: e.wood }));
+        break;
       // N1: woken in the night by an attack: loud, as the raid itself.
       case 'sleepEnded':
         if (e.reason !== 'morning') push(e.reason === 'moved' ? 'info' : 'danger', t(`sleep.woken.${e.reason}` as TextKey));

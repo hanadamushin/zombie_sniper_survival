@@ -14,7 +14,7 @@ import { seedRng, type RngState } from './rng.ts';
  * core/save.ts `validate` rejects a save whose shape cannot be played. From here on: raise this and
  * add a migration whenever a field is added that old saves do not have.
  */
-export const STATE_VERSION = 15;
+export const STATE_VERSION = 16;
 
 export type CellId = number; // gy * gridW + gx
 export type EntityId = number; // allocated from state.nextId (see allocId)
@@ -225,6 +225,11 @@ export interface WorldState {
     intel: number[]; // 0 unknown / 1 rough / 2 detailed
   };
   homeCell: CellId | null;
+  /**
+   * P2 (save version 16): radius of the base's levelled clearing (m) when it is not TACTICAL.homeFlatRadius —
+   * a base founded before P2 keeps its 120 m, so that its map (and what stands on it) stays as it was.
+   */
+  homeFlat?: number;
   outposts: Outpost[];
   /** 07c: rounds already taken from the ammunition caches of a cell (cell id -> per cache index). Sparse; absent = untouched. */
   cacheTaken?: Record<string, number[]>;
@@ -760,6 +765,9 @@ export interface BuildState {
   pendingEars: number;
   /** What the last attack did (shown when the player comes back). */
   lastRaid: RaidReport | null;
+  // --- added by P2 (save version 16; optional) ---
+  /** Trees of the home area that have been felled (indexes into TacticalMap.trees; the map is regenerated from its seed). */
+  felled?: number[];
 }
 /** An attack on the home base (06). While the player is there the raiders are real zombies; otherwise it is resolved in numbers. */
 export interface RaidState {
@@ -808,6 +816,11 @@ export interface Structure {
   ruinUntil?: number;
   /** Fractional wear that has not yet been reported as damage (keeps events rare). */
   wear?: number;
+  // --- added by P2 ---
+  /** The ground under it was levelled to this height (m) when it was placed (sim/build/ground.ts); absent: it stands on the ground as it is. */
+  pad?: number;
+  /** Construction output the levelling adds to the structure's own. */
+  padWork?: number;
 }
 
 export interface ResearchState {

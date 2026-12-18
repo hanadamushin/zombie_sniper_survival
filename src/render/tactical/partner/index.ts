@@ -20,7 +20,7 @@ import { partnerLook, partnerOf } from '../../../sim/colony/partner.ts';
 import { companionGun, companionPoses } from '../../../sim/tactical/companions.ts';
 import { mapOf } from '../../../sim/tactical/area.ts';
 import { daylight } from '../../../core/time.ts';
-import { heightAt, supportAt } from '../../../sim/tactical/collision.ts';
+import { feetAt } from '../../../sim/tactical/collision.ts';
 import { ATLAS, atlasCell, drawFaceAtlas, type Expr } from '../../../partner/face.ts';
 import { moodReact, partnerFace, partnerMood, partnerTalking } from '../../../partner/mood.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../../index.ts';
@@ -222,7 +222,7 @@ export function createPartnerRenderer(): PartnerRenderer {
       let fromSpot = false;
       if (stage?.pos) {
         [x, z] = stage.pos;
-        y = supportAt(map, x, z, heightAt(map, x, z) + 0.6);
+        y = feetAt(map, x, z);
         base = stage.yaw ?? 0;
       } else if (s.location.kind === 'party' && s.party && s.party.cell === t.cell && !state.world.travel) {
         const pose = companionPoses(state).find((p) => p.id === s.id);

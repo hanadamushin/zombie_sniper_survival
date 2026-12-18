@@ -84,7 +84,8 @@ test('research: from the palisade to earthworks to steel walls, an exclusive bra
 
   // T1: 111 nodes; the whole tree at 1280 px, and one category at a time with the filter.
   await expect(page.locator('.tech-node')).toHaveCount(111);
-  // A taller window so the whole tree (about 1,150 x 570 px) fits under the hint in one picture.
+  // A taller window so the whole height of the tree (about 570 px) fits under the hint in one picture
+  // (P2: the detail pane takes the right 320 px, so the tree scrolls sideways for its last columns).
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.locator('.tech-scroll').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/research-tree-1280.png' });
@@ -263,7 +264,8 @@ test('victory: with every condition met the capitol is the declaration; the endi
   await expect(ending).toBeVisible();
   await expect(ending).toHaveAttribute('data-tech', 'C9');
   await expect(page.getByTestId('ending-text')).toContainText('連邦');
-  await expect(page.getByTestId('end-stats')).toContainText('生存者 60 人');
+  // (P2: was '生存者 60 人' — since B1 the founding asks for conquered prefectures, not for 60 people, and the debug helper no longer adds them.)
+  await expect(page.getByTestId('end-stats')).toContainText('生存者');
   await page.screenshot({ path: 'test-results/victory-ending.png' });
 
   await page.getByTestId('ending-continue').click();
@@ -321,5 +323,125 @@ test('P1: S5a and S5b are both researched, without the branch dialog', async ({ 
   await expect(page.getByTestId('tech-S6b')).toHaveAttribute('data-status', 'available');
   expect(await page.evaluate(() => window.__game!.state!.research.locked)).toEqual([]);
   await page.screenshot({ path: 'test-results/p1-research-s5.png' });
+  expect(errors).toEqual([]);
+});
+
+// P2: on a PC screen the detail of a technology and its button are a pane on the right of the tree,
+// in view whichever node is picked and wherever the tree is scrolled; below 900 px it stays under the tree.
+test('P2: the detail pane and its button stay on screen at 1280x720, 1366x768 and 1920x1080', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = trackErrors(page);
+  await startNewGame(page);
+  await page.evaluate(() => {
+    const g = window.__game!;
+    g.state!.world.cells.Z[g.state!.world.homeCell!] = 0;
+    g.dispatch({ type: 'setMode', mode: 'command' });
+    g.dispatch({ type: 'setSpeed', speed: 0 });
+  });
+  await page.getByTestId('tab-research').click();
+  const side = page.getByTestId('tech-side');
+  const detail = page.getByTestId('tech-detail');
+  /** The element is wholly inside the window (and so not scrolled away or cut off). */
+  const inView = async (testid: string, w: number, h: number): Promise<{ x: number; y: number; width: number; height: number }> => {
+    const box = await page.getByTestId(testid).boundingBox();
+    expect(box, testid).not.toBeNull();
+    expect(box!.width, testid).toBeGreaterThan(20);
+    expect(box!.height, testid).toBeGreaterThan(10);
+    expect(box!.x, testid).toBeGreaterThanOrEqual(0);
+    expect(box!.y, testid).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, testid).toBeLessThanOrEqual(w);
+    expect(box!.y + box!.height, testid).toBeLessThanOrEqual(h);
+    return box!;
+  };
+
+  // Nothing picked, nothing under way: the pane is there with the guidance. Then the research under way.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByTestId('tech-pick')).toBeVisible();
+  await inView('tech-side', 1280, 720);
+  await page.evaluate(() => {
+    const g = window.__game!;
+    g.dispatch({ type: 'startResearch', id: 'W1' });
+    g.sim.applyCommands(g.state!);
+  });
+  await expect(detail).toHaveAttribute('data-id', 'W1');
+  await expect(detail).toHaveAttribute('data-auto', '1');
+
+  // Everything researched but the last node of the last row, so the far corner has a start button.
+  await page.evaluate(() => {
+    const g = window.__game!;
+    g.debug.grantTech('all');
+    g.state!.research.done = g.state!.research.done.filter((id) => id !== 'C9');
+  });
+  await expect(page.getByTestId('tech-C9')).toHaveAttribute('data-status', 'available');
+
+  for (const [w, h] of [[1280, 720], [1366, 768], [1920, 1080]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    // top left, top right, bottom left, bottom right (the last one can be started)
+    for (const id of ['F1', 'F9', 'C1', 'C9']) {
+      await page.getByTestId(`tech-${id}`).click();
+      await expect(detail).toHaveAttribute('data-id', id);
+      await expect(detail).not.toHaveAttribute('data-auto', '1');
+      const pane = await inView('tech-side', w, h);
+      await inView('tech-detail', w, h);
+      // the pane is a column on the right of the tree, never under or over it
+      const tree = await page.getByTestId('tech-scroll').boundingBox();
+      expect(tree!.x + tree!.width).toBeLessThanOrEqual(pane.x + 0.5);
+      expect(pane.x + pane.width).toBeGreaterThan(w - 40);
+      expect(pane.width).toBeGreaterThanOrEqual(300);
+      expect(pane.width).toBeLessThanOrEqual(400);
+      // the picked node is not hidden behind the pane
+      const node = await page.getByTestId(`tech-${id}`).boundingBox();
+      expect(node!.x + node!.width).toBeLessThanOrEqual(pane.x + 0.5);
+    }
+    await expect(page.getByTestId('tech-start')).toBeVisible();
+    const button = await inView('tech-start', w, h);
+    const pane = (await side.boundingBox())!;
+    expect(button.x).toBeGreaterThanOrEqual(pane.x);
+    expect(button.y + button.height).toBeLessThanOrEqual(pane.y + pane.height + 0.5);
+    await page.screenshot({ path: `tmp/p2/research-${w}x${h}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
+  }
+
+  // A short window: the text of the pane scrolls inside the pane, the button stays at its foot.
+  await page.setViewportSize({ width: 1280, height: 330 });
+  await page.getByTestId('tech-C9').click();
+  const short = await page.evaluate(() => {
+    const body = document.querySelector('.tech-detail-body')!;
+    return { scroll: body.scrollHeight, client: body.clientHeight, overflow: getComputedStyle(body).overflowY };
+  });
+  expect(short.overflow).toBe('auto');
+  expect(short.scroll).toBeGreaterThan(short.client);
+  await inView('tech-side', 1280, 330);
+  await inView('tech-start', 1280, 330);
+  await page.screenshot({ path: 'tmp/p2/research-1280x330.png' });
+
+  // The branch question is asked in the same pane, with its buttons in view.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => {
+    const g = window.__game!;
+    g.state!.research.done = g.state!.research.done.filter((id) => id !== 'W5a' && id !== 'W5b');
+  });
+  await page.getByTestId('tech-W5a').click();
+  await page.getByTestId('tech-start').click();
+  await expect(page.getByTestId('branch-dialog')).toBeVisible();
+  await inView('branch-dialog', 1280, 720);
+  await inView('branch-confirm', 1280, 720);
+  await inView('branch-cancel', 1280, 720);
+  await page.screenshot({ path: 'tmp/p2/research-branch-1280x720.png' });
+  await page.getByTestId('branch-cancel').click();
+
+  // Narrow: one column, the detail under the tree, nothing wider than the window.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.getByTestId('tech-C9').click();
+  await expect(detail).toHaveAttribute('data-id', 'C9');
+  const narrowTree = (await page.getByTestId('tech-scroll').boundingBox())!;
+  await page.getByTestId('tech-start').scrollIntoViewIfNeeded();
+  const narrowPane = (await side.boundingBox())!;
+  expect(narrowPane.x).toBeGreaterThanOrEqual(0);
+  expect(narrowPane.x + narrowPane.width).toBeLessThanOrEqual(360);
+  expect(Math.abs(narrowPane.x - narrowTree.x)).toBeLessThan(4); // same column as the tree, not beside it
+  await inView('tech-start', 360, 640);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: 'tmp/p2/research-360x640.png' });
   expect(errors).toEqual([]);
 });

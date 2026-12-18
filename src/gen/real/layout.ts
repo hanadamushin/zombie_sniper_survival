@@ -27,7 +27,7 @@ import { buildingDef } from '../buildings/catalog/index.ts';
 import { blueprintOf, envelopeOf, generateBlueprint, toWorld, type Rot } from '../buildings/index.ts';
 import {
   addEnterable, addRoad, DOOR_RING, addTower, forTiles, hAt, heightRange, homeDist, inHomeZone, N, occupy, rectFree, rngOf, SIZE,
-  TILE, TILES, tileIndex, type Builder,
+  TILE, TILES, tileIndex, type Builder, homeRadii,
 } from '../builder.ts';
 import { farmstead } from '../lands.ts';
 import { noise2, smoothstep } from '../noise.ts';
@@ -67,17 +67,20 @@ export function compressHeight(e: number, mul = 1): number {
 }
 
 /** Lattice of game heights (sea: the sea bed) from the area's real elevations. */
-function latticeHeights(real: RealArea, isHome: boolean): Float32Array {
+/** P2: the radius of the base's blended ground in a home cell (kept dry and clear), 0 elsewhere. */
+const homeBlendOf = (p: GenParams): number => (p.isHome ? homeRadii(p).blend : 0);
+
+function latticeHeights(real: RealArea, homeBlend: number): Float32Array {
   const mul = real.heightMul ?? 1;
   const out = new Float32Array(ELEV_N * ELEV_N);
   for (let i = 0; i < out.length; i++) {
     const e = real.elev[i]!;
     out[i] = Number.isFinite(e) ? compressHeight(e, mul) : R.seaBed;
   }
-  if (isHome) {
+  if (homeBlend > 0) {
     // The base needs dry ground: the middle of a home area is never sea.
     for (let j = 0; j < ELEV_N; j++) for (let i = 0; i < ELEV_N; i++) {
-      if (Math.hypot(i * STEP - MID, j * STEP - MID) < T.homeBlendRadius + 20 && !Number.isFinite(real.elev[j * ELEV_N + i]!)) out[j * ELEV_N + i] = compressHeight(1, mul);
+      if (Math.hypot(i * STEP - MID, j * STEP - MID) < homeBlend + 20 && !Number.isFinite(real.elev[j * ELEV_N + i]!)) out[j * ELEV_N + i] = compressHeight(1, mul);
     }
   }
   return out;
@@ -125,7 +128,7 @@ const isWater = (c: number): boolean => c === LU.water || c === LU.sea;
  * `synth` is the 07c world function, used towards neighbours that have no real data.
  */
 export function realTerrain(params: GenParams, real: RealArea, synth: ((x: number, z: number) => number) | null): (x: number, z: number) => number {
-  const L = latticeHeights(real, params.isHome);
+  const L = latticeHeights(real, homeBlendOf(params));
   const world = params.world;
   const ox = world ? world.gx * SIZE : 0;
   const oz = world ? world.gy * SIZE : 0;
@@ -167,14 +170,15 @@ export function realTerrain(params: GenParams, real: RealArea, synth: ((x: numbe
  * Water surface per height vertex (NaN: dry) of a real area before anything is built on it (L10: the
  * ordinary bridges' table, tools/real/bridges.ts, reads it too).
  */
-export function realWaterLevels(real: RealArea, isHome: boolean): Float32Array {
+/** `homeBlend`: the radius of the base's blended ground in a home cell (kept dry), 0 elsewhere. */
+export function realWaterLevels(real: RealArea, homeBlend: number): Float32Array {
   const water = new Float32Array(N * N).fill(NaN);
-  const L = latticeHeights(real, isHome);
+  const L = latticeHeights(real, homeBlend);
   for (let iz = 0; iz < N; iz++) {
     for (let ix = 0; ix < N; ix++) {
       const x = ix * TILE;
       const z = iz * TILE;
-      if (isHome && homeDist(x, z) < T.homeBlendRadius) continue;
+      if (homeBlend > 0 && homeDist(x, z) < homeBlend) continue;
       const sea = shareAt(real, (c) => c === LU.sea, x, z);
       const river = shareAt(real, (c) => c === LU.water, x, z);
       if (sea >= 0.5) water[iz * N + ix] = 0;
@@ -186,7 +190,7 @@ export function realWaterLevels(real: RealArea, isHome: boolean): Float32Array {
 
 /** Water surface per height vertex (NaN: dry), and the ground classes of water / beach tiles. */
 function waterAndGround(b: Builder, real: RealArea, terrain: (x: number, z: number) => number): Float32Array {
-  const water = realWaterLevels(real, b.params.isHome);
+  const water = realWaterLevels(real, homeBlendOf(b.params));
   void terrain;
   for (let ty = 0; ty < TILES; ty++) {
     for (let tx = 0; tx < TILES; tx++) {
@@ -595,7 +599,7 @@ function realTowns(b: Builder, real: RealArea, ctx: TownCtx): void {
         const t = tileIndex(x, z);
         // Not through a facility built at its real place (occupied, but not a road; 07d-3: nor a site, whose ground may be the railway's).
         const taken = ctx.sites[t] === 1 || (b.occupied[t] === 1 && b.ground[t] !== GROUND.road && b.ground[t] !== GROUND.track);
-        const ok = townShare(x, z) >= 0.4 && !isWater(c) && !taken && !(b.params.isHome && homeDist(x, z) < T.homeFlatRadius + 10);
+        const ok = townShare(x, z) >= 0.4 && !isWater(c) && !taken && !(b.params.isHome && homeDist(x, z) < homeRadii(b.params).keep + 10);
         if (ok) {
           run.push([x, z]);
           grade = Math.max(grade, townGrade(real, x, z));
@@ -940,7 +944,7 @@ export function layoutReal(b: Builder, real: RealArea, terrain: (x: number, z: n
     planLandmark(P, m.spot.id, pois[poi]!.x, pois[poi]!.z, m.spot.rot, m.spot.reach ?? 48, poi, { level: m.spot.level, drain: m.spot.drain, cutRoads: m.spot.cutRoads });
   }
   // L9: the bridge landmarks whose line runs through this area: no facility under their deck.
-  const bridges = bridgesIn(real.cell, b.params.isHome);
+  const bridges = bridgesIn(real.cell, homeBlendOf(b.params));
   for (const br of bridges) {
     for (let s = br.from; s <= br.to; s += 6) {
       const p = br.f.at(s);

@@ -285,7 +285,7 @@ describe('B1: conquering a prefecture', () => {
     const json = serialize(f.state);
     const back = deserialize(json);
     expect(back.version).toBe(STATE_VERSION);
-    expect(STATE_VERSION).toBe(15);
+    expect(STATE_VERSION).toBeGreaterThanOrEqual(15); // P2 raised it to 16
     expect(back.tactical?.bosses).toBeUndefined();
     expect(back.bosses).toEqual(f.state.bosses);
     // After a load it is back in its den at full health (and wakes again: the player stands in its territory).

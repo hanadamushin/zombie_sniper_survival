@@ -252,6 +252,8 @@ export interface GenParams {
   mapSeed: number;
   land: Land;
   isHome: boolean;
+  /** P2: radius of the base's levelled clearing (m) when it is not TACTICAL.homeFlatRadius (a base founded before P2: 120). */
+  homeFlat?: number;
   /** Number of searchable buildings wanted (sim/world/derive.ts cellTactical().lootSpots). */
   lootSpots: number;
   /** Test yard (sim/tactical/yard.ts): every open shelf of an enterable building is a search point (no per-building cap, 07d-3). */

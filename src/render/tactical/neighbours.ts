@@ -38,7 +38,7 @@ export function groundPixelsOf(map: TacticalMap): Uint8Array | undefined {
 let worker: Worker | null | undefined;
 const pending = new Map<string, number>();
 let nextId = 1;
-const keyOf = (p: GenParams): string => `${p.mapSeed}:${p.land}:${p.isHome ? 1 : 0}:${p.lootSpots}${p.real ? ':r' : ''}`;
+const keyOf = (p: GenParams): string => `${p.mapSeed}:${p.land}:${p.isHome ? 1 : 0}:${p.lootSpots}${p.real ? ':r' : ''}${p.homeFlat !== undefined ? `:h${p.homeFlat}` : ''}`;
 
 function startWorker(): Worker | null {
   if (worker !== undefined) return worker;

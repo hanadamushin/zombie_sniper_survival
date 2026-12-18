@@ -8,6 +8,7 @@
 //       least 2 of 16 directions
 // Prints a line per cell and the cells that fail; exit code 1 on failures. --suggest: for a cell short
 // of far-seeing vantages, the best free spots for a lookout tower (an override's addPois of POI.tower).
+import { BUILDINGS } from '../../src/data/buildings.ts';
 import { readFileSync } from 'node:fs';
 import type { StaticGrid } from '../../src/core/types.ts';
 import { TACTICAL } from '../../src/data/tactical.ts';
@@ -22,7 +23,7 @@ const DIRS = 16;
 const EYE = TACTICAL.player.eyeHeight.stand;
 
 /** Directions (bit i of 16) in which a target `dist` away (inside the area) is seen from eye height over (x, y, z). */
-function clearMask(map: TacticalMap, x: number, y: number, z: number, dist: number, beyond = 0): number {
+function clearMask(map: TacticalMap, x: number, y: number, z: number, dist: number, beyond = 0, eye: number = EYE): number {
   let m = 0;
   for (let i = 0; i < DIRS; i++) {
     const a = (i / DIRS) * Math.PI * 2;
@@ -30,7 +31,7 @@ function clearMask(map: TacticalMap, x: number, y: number, z: number, dist: numb
     const bz = z + Math.sin(a) * dist;
     if (bx < 8 || bz < 8 || bx > map.size - 8 || bz > map.size - 8) continue;
     if (Math.hypot(bx - 512, bz - 512) < beyond) continue;
-    if (!sightBlocked(map, [x, y + EYE, z], [bx, heightAt(map, bx, bz) + 1, bz])) m |= 1 << i;
+    if (!sightBlocked(map, [x, y + eye, z], [bx, heightAt(map, bx, bz) + 1, bz])) m |= 1 << i;
   }
   return m;
 }
@@ -45,13 +46,18 @@ export function clearDirections(map: TacticalMap, x: number, y: number, z: numbe
   return bits(clearMask(map, x, y, z, dist));
 }
 
-/** Directions with a clear 150 m line from the home clearing (its middle and 8 points 60 m out) to a target outside it. */
+/**
+ * Directions with a clear 150 m line from the home clearing (its middle and 8 points near its edge) to a target outside it.
+ * P2: the clearing is 60 m, not 120 m — on a hill its rim hides the slope below from someone standing on the ground, so
+ * the lines are taken from the deck of the base's lookout tower (the first defence a base builds), as the base fights.
+ */
 export function homeDirections(map: TacticalMap): number {
   let m = 0;
   for (let k = -1; k < 8; k++) {
-    const x = k < 0 ? 512 : 512 + Math.cos((k / 8) * Math.PI * 2) * 60;
-    const z = k < 0 ? 512 : 512 + Math.sin((k / 8) * Math.PI * 2) * 60;
-    m |= clearMask(map, x, heightAt(map, x, z), z, 150, 120);
+    const r = TACTICAL.homeFlatRadius - 6;
+    const x = k < 0 ? 512 : 512 + Math.cos((k / 8) * Math.PI * 2) * r;
+    const z = k < 0 ? 512 : 512 + Math.sin((k / 8) * Math.PI * 2) * r;
+    m |= clearMask(map, x, heightAt(map, x, z), z, 150, 120, BUILDINGS.tower!.height + EYE);
   }
   return bits(m);
 }

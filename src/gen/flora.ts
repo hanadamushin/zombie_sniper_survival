@@ -4,7 +4,7 @@
 import { chance, fork, rand, randRange, seedRng } from '../core/rng.ts';
 import { TACTICAL } from '../data/tactical.ts';
 import { REAL_AREA } from '../data/realmap.ts';
-import { hAt, homeDist, N, rngOf, SIZE, TILE, tileIndex, type Builder } from './builder.ts';
+import { hAt, homeDist, homeRadii, N, rngOf, SIZE, TILE, tileIndex, type Builder } from './builder.ts';
 import { sampleGradient } from './height.ts';
 import { fbm, smoothstep } from './noise.ts';
 import { GROUND } from './types.ts';
@@ -55,7 +55,23 @@ export function scatterFlora(b: Builder): void {
   if (!real) for (let z = 16; z < SIZE; z += 32) for (let x = 16; x < SIZE; x += 32) probe.push(wood(x, z));
   const th = real ? 0.5 : F.wooded > 0 ? quantile(probe, 1 - F.wooded) : Infinity;
   const clearOfVantage = (x: number, z: number): boolean => b.vantages.every((v) => Math.hypot(v.pos[0] - x, v.pos[2] - z) > (v.kind === 'hill' ? T.vantage.hillClear : 13));
-  const homeClear = (x: number, z: number): boolean => !b.params.isHome || homeDist(x, z) > T.homeFlatRadius + 8;
+  const HR = homeRadii(b.params);
+  const homeClear = (x: number, z: number): boolean => !b.params.isHome || homeDist(x, z) > HR.flat + (HR.legacy ? 8 : T.homeGrove.gap);
+  // P2: the base's clearing is ringed by trees whatever the land (felled for wood and for room to build).
+  const grove = b.params.isHome && !HR.legacy;
+  const groveP = (T.homeGrove.treesPerHa / 10000) * 25;
+  // Lanes through the belt are kept clear of trees out to where the old clearing ended (07b: the base keeps a few long lines of sight).
+  const laneRng = rngOf(b, 'grove');
+  const lanes = Array.from({ length: T.homeGrove.lanes }, (_, k) => ((k + rand(laneRng)) / T.homeGrove.lanes) * Math.PI * 2);
+  const inLane = (x: number, z: number): boolean => {
+    const a = Math.atan2(z - SIZE / 2, x - SIZE / 2);
+    return lanes.some((l) => Math.abs(Math.atan2(Math.sin(a - l), Math.cos(a - l))) <= T.homeGrove.laneHalf);
+  };
+  const inGrove = (x: number, z: number): boolean => {
+    const d = homeDist(x, z) - HR.flat - T.homeGrove.gap;
+    return d > 0 && d < T.homeGrove.width;
+  };
+  const treeClear = (x: number, z: number): boolean => homeClear(x, z) && !(grove && homeDist(x, z) <= HR.keep + 8 && inLane(x, z));
   const parks = b.areas.filter((a) => a.kind === 'park');
   const inPark = (x: number, z: number): boolean => parks.some((a) => x > a.x0 + 2 && x < a.x1 - 2 && z > a.z0 + 2 && z < a.z1 - 2);
   const town = land === 'urban' || land === 'suburb';
@@ -80,8 +96,9 @@ export function scatterFlora(b: Builder): void {
       else if (town && g === GROUND.grass) p = F.street * 0.05;
       else p = perCell * (smoothstep(th, th + 0.1, m) + 0.035);
       if (land === 'mountain') p *= 1 - smoothstep(0.5, 0.78, (hAt(b, x, z) - stats.min) / Math.max(1, stats.max - stats.min));
+      if (grove && p < groveP && inGrove(x, z)) p = groveP;
       if (roll >= p) continue;
-      if (!homeClear(x, z) || !clearOfVantage(x, z) || slopeAt(x, z) > 1.1) continue;
+      if (!treeClear(x, z) || !clearOfVantage(x, z) || slopeAt(x, z) > 1.1) continue;
       const conifer = rand(rng) < F.conifer + 0.25 * fbm((x + ox) / 90, (z + oz) / 90, seedK, 2);
       const size = rand(rng);
       const h = conifer ? 9 + size * 9 : 6 + size * 6.5;

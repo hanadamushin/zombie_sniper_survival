@@ -14,7 +14,7 @@ import { drawPortrait, type Expr } from '../../partner/face.ts';
 import { partnerMood, partnerSaid } from '../../partner/mood.ts';
 import { isHome } from '../../sim/colony/survivors.ts';
 import { mapOf } from '../../sim/tactical/area.ts';
-import { heightAt, supportAt } from '../../sim/tactical/collision.ts';
+import { feetAt } from '../../sim/tactical/collision.ts';
 import type { FrameInfo, RenderContext, SubRenderer } from '../index.ts';
 
 /** Where the partner stands in the area being shown, or null (elsewhere, away, dead). */
@@ -26,7 +26,7 @@ export function partnerSpot(state: GameState): [number, number, number] | null {
   if (s.party) return s.party.cell === t.cell ? [s.party.pos[0], s.party.pos[1], s.party.pos[2]] : null;
   if (!isHome(s) || t.cell !== state.world.homeCell) return null;
   const x = s.pos[0], z = s.pos[1];
-  return [x, supportAt(map, x, z, heightAt(map, x, z) + 0.6), z];
+  return [x, feetAt(map, x, z), z];
 }
 
 export function createBubbleRenderer(text: (state: GameState) => string | null): SubRenderer {

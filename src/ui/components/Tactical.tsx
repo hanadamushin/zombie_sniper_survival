@@ -24,7 +24,8 @@ import { playerAtHome } from '../../sim/colony/morale.ts';
 import { hasFlag } from '../../sim/research/modifiers.ts';
 import { areaParams, cachedMap, mapOf } from '../../sim/tactical/area.ts';
 import { windOf } from '../../sim/tactical/ballistics.ts';
-import { corpseInReach } from '../../sim/tactical/combat.ts';
+import { corpseInReach, fellableTree, fellingId } from '../../sim/tactical/combat.ts';
+import { fellSeconds, fellWood } from '../../sim/build/ground.ts';
 import { observe } from '../../sim/tactical/observe.ts';
 import { headingDeg } from '../../sim/tactical/player.ts';
 import { weaponOf, zeroDistance } from '../../sim/tactical/weapon.ts';
@@ -249,6 +250,18 @@ function EarsPrompt() {
   );
 }
 
+/** P2: beside a tree of the base: hold E to fell it (the bar fills over the seconds its size takes). */
+function FellPrompt({ tree, seconds, wood }: { tree: number; seconds: number; wood: number }) {
+  const bar = useRef<HTMLSpanElement>(null);
+  useLive((s) => setStyle(bar.current, 'transform', `scaleX(${(s.player.aim.interactId === fellingId(tree) ? Math.min(1, s.player.aim.interactT / seconds) : 0).toFixed(3)})`));
+  return (
+    <div class="prompt" data-testid="hud-fell" data-tree={tree}>
+      <span>{t('hud.fell', { n: wood })}</span>
+      <span class="bar"><span ref={bar} /></span>
+    </div>
+  );
+}
+
 /** An arrow towards a raid or an approaching horde, around the centre of the view. */
 function RaidArrow({ state }: { state: GameState }) {
   // P1: once only the last few are left, the arrow points at the nearest of them.
@@ -433,6 +446,9 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
   const wind = windOf(state);
   const windSpeed = Math.hypot(wind[0], wind[1]);
   const act = dead || state.sleep ? null : interactionAt(state); // N1: nothing to do while asleep
+  // P2: a tree of the base within reach, when there is nothing else to do with E here.
+  const tree = dead || state.sleep || act || reach ? -1 : fellableTree(state);
+  const treeMap = tree >= 0 ? mapOf(state) : null;
   const someone = dead || act ? null : nearestHideout(state);
   // O1: a clue at a landmark (its text while standing at it, once read) and a hidden stash's supply point.
   const clue = dead ? null : clueInReach(state);
@@ -498,6 +514,7 @@ export function TacticalLayer({ state, grid, actions }: { state: GameState; grid
           tutorial's hint line are one column, so that none of them covers another however long the hint. */}
       <div class="prompt-stack" data-testid="prompt-stack">
         {reach && !dead && <EarsPrompt />}
+        {tree >= 0 && treeMap && <FellPrompt tree={tree} seconds={fellSeconds(treeMap, tree)} wood={fellWood(treeMap, tree)} />}
         {act && !reach && (
           <div class="prompt" data-testid="hud-act" data-kind={act.kind} data-blocked={act.kind === 'bed' ? bedWhy(state) ?? '' : undefined}>
             <span>{act.kind === 'remains' ? t('mp.remains', { name: state.tactical?.remains?.[act.pick ?? -1]?.name ?? '' }) : act.kind === 'weapon' && pick ? (pickSwap

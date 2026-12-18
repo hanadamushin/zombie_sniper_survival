@@ -6,6 +6,8 @@ import type { GameState, ResourceId, Structure } from '../../core/types.ts';
 import { BUILD, BUILDINGS, footprint, type BuildingDef } from '../../data/buildings.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import type { TacticalMap } from '../../gen/index.ts';
+import { homeRadii } from '../../gen/builder.ts';
+import { gradeError, levelSite, syncGround, treesIn } from './ground.ts';
 import { ctxNow, moveStock } from '../colony/stock.ts';
 import { getMod } from '../research/modifiers.ts';
 import { defOf, hqOf, isBuilt, isRuin, isUnlocked, maxHp, overlayOf, refreshCapacity, TILE, TILES } from './structures.ts';
@@ -25,30 +27,15 @@ export function baseCentre(state: GameState): [number, number] {
   return [(hq.tx + w / 2) * TILE, (hq.ty + d / 2) * TILE];
 }
 
-function heightSpan(map: TacticalMap, tx: number, ty: number, w: number, d: number): number {
-  let lo = Infinity, hi = -Infinity;
-  for (let y = ty; y <= ty + d; y++) {
-    for (let x = tx; x <= tx + w; x++) {
-      const h = map.height[y * map.n + x]!;
-      if (h < lo) lo = h;
-      if (h > hi) hi = h;
-    }
-  }
-  return hi - lo;
+/** P2: radius of the base's levelled clearing (m): 60, or the 120 of a base founded before the clearing shrank. */
+export function homeFlatOf(state: GameState): number {
+  return homeRadii({ homeFlat: state.world.homeFlat }).flat;
 }
 
-function treeInside(map: TacticalMap, x0: number, z0: number, x1: number, z1: number): boolean {
-  const hash = map.hash;
-  const clamp = (v: number): number => Math.min(hash.n - 1, Math.max(0, Math.floor(v / hash.cell)));
-  for (let cz = clamp(z0 - 1); cz <= clamp(z1 + 1); cz++) {
-    for (let cx = clamp(x0 - 1); cx <= clamp(x1 + 1); cx++) {
-      for (const ti of hash.trees[cz * hash.n + cx]!) {
-        const x = map.trees.x[ti]!, z = map.trees.z[ti]!;
-        if (x > x0 - 0.8 && x < x1 + 0.8 && z > z0 - 0.8 && z < z1 + 0.8) return true;
-      }
-    }
-  }
-  return false;
+/** Does the footprint lie wholly on the levelled clearing in the middle of the home area? */
+function insideClearing(state: GameState, tx: number, ty: number, w: number, d: number): boolean {
+  const mid = TACTICAL.size / 2;
+  return Math.max(...[[tx, ty], [tx + w, ty], [tx, ty + d], [tx + w, ty + d]].map(([x, y]) => Math.hypot(x! * TILE - mid, y! * TILE - mid))) <= homeFlatOf(state);
 }
 
 /**
@@ -76,12 +63,13 @@ export function placementError(state: GameState, map: TacticalMap | null, defId:
       if (map && !map.walk[t]) return 'blocked';
     }
   }
-  const mid = TACTICAL.size / 2;
-  const insideFlat = Math.max(...[[tx, ty], [tx + w, ty], [tx, ty + d], [tx + w, ty + d]].map(([x, y]) => Math.hypot(x! * TILE - mid, y! * TILE - mid))) <= TACTICAL.homeFlatRadius;
-  if (!insideFlat) {
+  if (!insideClearing(state, tx, ty, w, d)) {
     if (!map) return 'needMap';
-    if (heightSpan(map, tx, ty, w, d) > BUILD.maxSlope) return 'steep';
-    if (treeInside(map, tx * TILE, ty * TILE, (tx + w) * TILE, (ty + d) * TILE)) return 'blocked';
+    // P2: standing trees have to be felled first; uneven ground is levelled, a steep slope is not built on.
+    syncGround(state, map);
+    if (treesIn(map, tx * TILE, ty * TILE, (tx + w) * TILE, (ty + d) * TILE).length > 0) return 'tree';
+    const steep = gradeError(map, def, tx, ty, w, d);
+    if (steep) return steep;
   }
   return null;
 }
@@ -106,8 +94,11 @@ export function placeBlueprint(state: GameState, map: TacticalMap | null, emit: 
   const [w, d] = footprint(def, rot);
   clearRubble(state, tx, ty, w, d);
   const st = makeStructure(state, def, tx, ty, rot, false);
+  // P2: outside the clearing the ground under a building or a field is levelled as it is placed.
+  if (map && !insideClearing(state, tx, ty, w, d)) levelSite(map, st, def);
   state.build.structures.push(st);
   state.build.gridRev++; // (the occupancy changed; costs did not, but one revision counter serves both)
+  if (map) syncGround(state, map);
   emit({ type: 'blueprintPlaced', id: st.id, def: st.def });
   return null;
 }

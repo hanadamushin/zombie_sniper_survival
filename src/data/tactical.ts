@@ -8,8 +8,20 @@ export const TACTICAL = {
   /** Static / dynamic spatial hash cell (m). */
   hashCell: 16,
   /** Home base: radius kept flat and empty, and where the flattening has faded out (m). */
-  homeFlatRadius: 120,
-  homeBlendRadius: 210,
+  /**
+   * P2: 120 / 210 -> 60 / 200 (the playtest: the clearing was far too wide). Trees stand right outside it; felling them
+   * makes room. Buildings, roads and cover of the area still keep `homeLegacy.flat` (120 m) away (gen/builder.ts homeRadii).
+   */
+  homeFlatRadius: 60,
+  homeBlendRadius: 200,
+  /** P2: the clearing of a base founded before that (`WorldState.homeFlat`): its map is generated exactly as it was. */
+  homeLegacy: { flat: 120, blend: 210 },
+  /**
+   * P2: a belt of trees round the clearing whatever the land (wood to fell, room to win): from `gap` m
+   * outside the flat ground, `width` m deep, at least `treesPerHa` where the ground takes trees at all,
+   * except in `lanes` sectors (`laneHalf` radians to either side) that are kept clear of trees out to the old clearing's edge.
+   */
+  homeGrove: { gap: 5, width: 75, treesPerHa: 130, lanes: 3, laneHalf: 0.32 },
   /** Coarse terrain outside the playable square (render only): cell size and number of rings. */
   apronCell: 64,
   apronRings: 13,
@@ -77,6 +89,13 @@ export const TACTICAL = {
     hear: 25,
     /** 07d-2d: a route between two rooms of a building that steps outside (out of one door, in at another) counts this many extra links, so a way inside wins when there is one. */
     outsideCost: 4,
+    /**
+     * P2: where someone who only has a place on the map (a survivor at home, a person in hiding) stands
+     * (sim/tactical/collision.ts feetAt). Indoors the probe starts `floorProbe` above the room's floor,
+     * outdoors `groundProbe` above the ground (m; the step-up is added to both); a point within `roomPad`
+     * of a room (a doorway, a wall between two rooms) counts as in it.
+     */
+    feet: { floorProbe: 0.1, groundProbe: 0.6, roomPad: 0.3 },
   },
   /**
    * 07d samples standing in for some of 03's generated buildings (the rest stay boxes until 07d-3

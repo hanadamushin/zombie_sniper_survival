@@ -9,6 +9,7 @@
 // Cells that are only passed through on the road never get a map.
 
 import type { CellId, GameState, StaticGrid, TacticalState } from '../../core/types.ts';
+import { syncGround } from '../build/ground.ts';
 import { generateTacticalMap, mapSeedFor, type GenParams, type LootSpot, type TacticalMap, type WorldContext } from '../../gen/index.ts';
 import { cellTactical } from '../world/derive.ts';
 import { createSpatialHash, heightAt, type SpatialHash } from './collision.ts';
@@ -69,7 +70,7 @@ const cache = new Map<string, TacticalMap>();
 /** 07c: the 3 × 3 neighbourhood the renderer shows, plus a few just left. */
 const CACHE_SIZE = 14;
 
-const keyOf = (p: GenParams): string => `${p.mapSeed}:${p.land}:${p.isHome ? 1 : 0}:${p.lootSpots}${p.real ? ':r' : ''}`;
+const keyOf = (p: GenParams): string => `${p.mapSeed}:${p.land}:${p.isHome ? 1 : 0}:${p.lootSpots}${p.real ? ':r' : ''}${p.homeFlat !== undefined ? `:h${p.homeFlat}` : ''}`;
 
 function mapFor(params: GenParams): TacticalMap {
   const key = keyOf(params);
@@ -110,6 +111,8 @@ export function areaParams(state: GameState, grid: StaticGrid, cell: CellId, loo
   // 07d-3: the municipality grade, stations and airports of the cell choose the buildings.
   const facts = grid.cells[cell]?.real;
   if (facts) params.facts = facts;
+  // P2: a base founded before the clearing shrank keeps its old one.
+  if (params.isHome && state.world.homeFlat !== undefined) params.homeFlat = state.world.homeFlat;
   return params;
 }
 
@@ -192,6 +195,7 @@ export function ensureArea(state: GameState, grid: StaticGrid | null): TacticalA
     const map = mapFor({ ...params, mapSeed: tactical.mapSeed });
     const taken = new Set(tactical.lootSpots.filter((s) => s.taken).map((s) => s.id));
     tactical.lootSpots = map.lootSpots.map((s) => spotState(s, taken.has(s.id)));
+    syncGround(state, map); // P2: felled trees and levelled sites of the base
     const area: TacticalArea = { map, dynamic: createSpatialHash() };
     areas.set(tactical, area);
     applyKeys(state, map);
@@ -203,6 +207,7 @@ export function ensureArea(state: GameState, grid: StaticGrid | null): TacticalA
   const params = areaParams(state, grid, cell);
   if (!params) return null;
   const map = mapFor(params);
+  syncGround(state, map); // P2
   tactical = {
     cell,
     mapSeed: params.mapSeed,

@@ -51,6 +51,15 @@ test('first steps: the hints lead from walking to the first fence', async ({ pag
   await page.evaluate(() => window.__game!.debug.setInput(null));
 
   // 3. The first shot: the hint names a direction and a distance.
+  // (P2: the clearing is 60 m and ringed by trees, so at the start nobody may be in sight — then the hint says to look
+  // for one from a high place. Someone walks into the clearing: the hint names where.)
+  await page.evaluate(() => {
+    const g = window.__game!;
+    const p = g.state!.player;
+    const d = Math.hypot(p.pos[0] - 512, p.pos[2] - 512) || 1;
+    // On the far side of the middle from the player, inside the clearing.
+    g.debug.placeZombie(512 - ((p.pos[0] - 512) / d) * 45, 512 - ((p.pos[2] - 512) / d) * 45);
+  });
   await expect(hint(page)).toHaveAttribute('data-hint', 'shoot');
   await expect(hint(page)).toContainText(/約 \d+m にゾンビ/);
   await page.screenshot({ path: 'test-results/08-hint-shoot.png' });
@@ -62,9 +71,9 @@ test('first steps: the hints lead from walking to the first fence', async ({ pag
       s.flags.noSway = true;
       p.weapon.mag = Math.max(p.weapon.mag, 3); // R0: a miss into the woods must not leave the rifle empty
       // R0: the start may be a real, wooded area: the target stands in the open middle of the base
-      // (flat and clear for 120 m), 70 m from the player, so trees and hills cannot take the shot.
+      // (flat and clear for 60 m since P2), 50 m from the player, so trees and hills cannot take the shot.
       const mid = 512;
-      const zid = g.debug.placeZombie(mid + 70, mid);
+      const zid = g.debug.placeZombie(mid + 50, mid);
       g.debug.teleport(mid, mid, Math.PI / 2, 0);
       const eye = [p.pos[0], p.pos[1] + p.eye, p.pos[2]] as const;
       let best: { z: NonNullable<typeof s.tactical>["zombies"][number]; d: number } | null = null;

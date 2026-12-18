@@ -8,7 +8,7 @@
 
 import { chance, rand, randInt, randRange, type RngState } from '../core/rng.ts';
 import { TACTICAL } from '../data/tactical.ts';
-import { forTiles, hAt, heightRange, homeDist, inHomeZone, N, occupy, rectFree, resample, rngOf, SIZE, TILE, TILES, tileIndex, type Builder } from './builder.ts';
+import { forTiles, hAt, heightRange, homeDist, homeRadii, inHomeZone, N, occupy, rectFree, resample, rngOf, SIZE, TILE, TILES, tileIndex, type Builder } from './builder.ts';
 import { hash01, smoothstep } from './noise.ts';
 import { editFade } from './world.ts';
 import { GROUND, type BrushKind } from './types.ts';
@@ -50,6 +50,7 @@ function markTiles(b: Builder, samples: readonly [number, number][], half: numbe
 /** Embankment along a polyline: a grassy bank a walker cannot see over, with a path on its crest. */
 export function addDike(b: Builder, pts: [number, number][], height: number): void {
   const R = C.rural;
+  const homeFlat = homeRadii(b.params).keep;
   const samples = resample(pts, 2);
   const reach = R.dikeCrest + R.dikeSlope;
   forNear(samples, reach, (i, d) => {
@@ -57,7 +58,7 @@ export function addDike(b: Builder, pts: [number, number][], height: number): vo
     const x = (i % N) * TILE;
     const z = Math.floor(i / N) * TILE;
     const edge = editFade(x, z);
-    const home = b.params.isHome ? smoothstep(T.homeFlatRadius + 4, T.homeFlatRadius + 40, homeDist(x, z)) : 1;
+    const home = b.params.isHome ? smoothstep(homeFlat + 4, homeFlat + 40, homeDist(x, z)) : 1;
     b.height[i] = b.height[i]! + height * (1 - smoothstep(R.dikeCrest, reach, d)) * edge * home;
   });
   markTiles(b, samples, R.dikeCrest + 2, (i) => {
@@ -68,13 +69,14 @@ export function addDike(b: Builder, pts: [number, number][], height: number): vo
 /** Creek bed cut into the ground: bare gravel, no trees — a sight lane through the forest. */
 export function addCreek(b: Builder, pts: [number, number][]): void {
   const F = C.forest;
+  const homeFlat = homeRadii(b.params).keep;
   const samples = resample(pts, 2);
   const reach = F.creekBed + F.creekBank;
   forNear(samples, reach, (i, d) => {
     const x = (i % N) * TILE;
     const z = Math.floor(i / N) * TILE;
     const edge = editFade(x, z);
-    const home = b.params.isHome ? smoothstep(T.homeFlatRadius + 4, T.homeFlatRadius + 40, homeDist(x, z)) : 1;
+    const home = b.params.isHome ? smoothstep(homeFlat + 4, homeFlat + 40, homeDist(x, z)) : 1;
     b.height[i] = b.height[i]! - F.creekDepth * (1 - smoothstep(F.creekBed, reach, d)) * edge * home;
   });
   markTiles(b, samples, F.creekBed, (i) => {
@@ -202,7 +204,7 @@ function rulesOf(b: Builder): Rules {
       const ti = tileIndex(x, z);
       const g = b.ground[ti]!;
       if (g === GROUND.road || g === GROUND.track || g === GROUND.paved || g === GROUND.rock) return false;
-      if (b.params.isHome && homeDist(x, z) < T.homeFlatRadius + 10 + margin) return false;
+      if (b.params.isHome && homeDist(x, z) < homeRadii(b.params).keep + 10 + margin) return false;
       if (built[ti]) {
         const gap = C.buildingGap + margin;
         for (const s of solids) if (x > s.x0 - gap && x < s.x1 + gap && z > s.z0 - gap && z < s.z1 + gap) return false;

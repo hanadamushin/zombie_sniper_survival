@@ -62,7 +62,7 @@ function levelsOf(cell: number): Float32Array | null {
   if (!l) {
     const a = areaOf(cell);
     if (!a) return null;
-    l = realWaterLevels(a, false);
+    l = realWaterLevels(a, 0);
     levels.set(cell, l);
     if (levels.size > 64) levels.delete(levels.keys().next().value!);
   }
@@ -111,7 +111,7 @@ function collect(cells: number[]): Piece[] {
   for (const cell of cells) {
     const a = readRealArea(cell);
     if (!a) continue;
-    const lv = realWaterLevels(a, false);
+    const lv = realWaterLevels(a, 0);
     const bits = new Uint8Array(Math.ceil((N * N) / 8));
     for (let k = 0; k < N * N; k++) if (Number.isFinite(lv[k]!)) bits[k >> 3]! |= 1 << (k & 7);
     wet.set(cell, bits);

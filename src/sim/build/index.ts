@@ -24,6 +24,7 @@ import { outpostAt, outpostPrefab, prefabRev } from '../world/outposts.ts';
 import { getMod } from '../research/modifiers.ts';
 import { jeepKey, jeepSolids } from '../world/jeep.ts';
 import { defOf, isBuilt, maxHp, syncMap, syncSolids } from './structures.ts';
+import { syncGround } from './ground.ts';
 
 function homeMap(state: GameState) {
   const area = areaOf(state);
@@ -97,6 +98,8 @@ export const buildSystem: System = {
     cancelStructure(state, cmd, ctx) {
       const def = state.build.structures.find((s) => s.id === cmd.id)?.def;
       const reason = cancelStructure(state, ctx.emit, cmd.id);
+      const area = homeMap(state);
+      if (area) syncGround(state, area.map); // P2: its levelled ground goes back
       if (reason) ctx.emit({ type: 'commandRejected', command: cmd.type, reason });
       else if (def) logMp(ctxNow(state, ctx.grid, ctx.emit), 'build', 'log.mpRemoved', { def }); // MP3: who
     },
@@ -107,6 +110,7 @@ export const buildSystem: System = {
   },
   step(state, ctx) {
     const area = homeMap(state);
+    if (area) syncGround(state, area.map); // P2: felled trees and levelled sites, before the boxes that stand on them
     if (area) syncMap(state, area.map, jeepKey(state), (solids) => jeepSolids(state, area.map, solids));
     else syncOutpost(state);
     if (state.build.raid) {

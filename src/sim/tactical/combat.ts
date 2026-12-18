@@ -6,7 +6,9 @@ import type { TacticalMap } from '../../gen/index.ts';
 import { BALANCE } from '../../data/balance.ts';
 import { TACTICAL } from '../../data/tactical.ts';
 import type { SimContext } from '../system.ts';
-import type { TacticalArea } from './area.ts';
+import { areaOf, type TacticalArea } from './area.ts';
+import { canFell, fellSeconds, fellTree, treeInReach } from '../build/ground.ts';
+import { ctxNow, moveStock } from '../colony/stock.ts';
 import { ladderAt, supportAt } from './collision.ts';
 import { hurtPlayer, isDead } from './health.ts';
 import { placePlayer } from './player.ts';
@@ -89,8 +91,11 @@ function updateEars(state: GameState, ctx: SimContext): void {
   const aim = p.aim;
   const corpse = ctx.input.interactHeld ? corpseInReach(state) : null;
   if (!corpse) {
-    aim.interactT = 0;
-    aim.interactId = null;
+    // P2: with no body to hand, holding E beside a tree of the base fells it.
+    if (!ctx.input.interactHeld || !updateFelling(state, ctx)) {
+      aim.interactT = 0;
+      aim.interactId = null;
+    }
     return;
   }
   if (aim.interactId !== corpse.id) {
@@ -106,6 +111,38 @@ function updateEars(state: GameState, ctx: SimContext): void {
   aim.interactT = 0;
   aim.interactId = null;
   ctx.emit({ type: 'earsCollected', amount });
+}
+
+/** `aim.interactId` of a tree being felled (bodies have positive ids). */
+export const fellingId = (tree: number): number => -(tree + 1);
+
+/** The tree of the base the player could fell from where they stand (index), or -1. */
+export function fellableTree(state: GameState): number {
+  const map = areaOf(state)?.map;
+  if (!map || !canFell(state, map)) return -1;
+  const p = state.player;
+  return treeInReach(map, p.pos[0], p.pos[1], p.pos[2]);
+}
+
+/** P2: one step of holding E beside a tree. Returns false when there is nothing to fell. */
+function updateFelling(state: GameState, ctx: SimContext): boolean {
+  const tree = fellableTree(state);
+  const map = areaOf(state)?.map;
+  if (tree < 0 || !map) return false;
+  const aim = state.player.aim;
+  if (aim.interactId !== fellingId(tree)) {
+    aim.interactId = fellingId(tree);
+    aim.interactT = 0;
+  }
+  aim.interactT += ctx.dt;
+  if (aim.interactT < fellSeconds(map, tree)) return true;
+  aim.interactT = 0;
+  aim.interactId = null;
+  const wood = fellTree(state, map, tree);
+  const c = ctxNow(state, ctx.grid, ctx.emit);
+  const kept = moveStock(c, 'wood', wood);
+  ctx.emit({ type: 'treeFelled', tree, pos: [map.trees.x[tree]!, map.trees.y[tree]!, map.trees.z[tree]!], wood, kept });
+  return true;
 }
 
 /** Falls: remember the highest point since leaving the ground, hurt on landing (spec §3.6). */

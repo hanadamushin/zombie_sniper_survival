@@ -19,6 +19,7 @@ import { raycastWorld } from '../sim/tactical/collision.ts';
 import { fallDamage } from '../sim/tactical/combat.ts';
 import { updateLoadout, weaponDef } from '../sim/tactical/loadout.ts';
 import { updatePlayer } from '../sim/tactical/player.ts';
+import { syncGround } from '../sim/build/ground.ts';
 import { setCompanionMirror, type CompanionPose } from '../sim/tactical/companions.ts';
 import { presentIds, setMateMirror, type MateView } from '../sim/tactical/party.ts';
 import { lookScale, updateWeapon } from '../sim/tactical/weapon.ts';
@@ -468,6 +469,8 @@ export class GuestSession {
    */
   frame(m: GameState, realDt: number, input: InputFrame, consumed: () => void): number {
     const map = mapOf(m);
+    // P2: the base's felled trees and levelled sites (the host's `build`) on the local copy of the map.
+    if (map) syncGround(m, map);
     // --- own body: the same walking as the single-player game, on the local copy of the map ---
     this.look.dx += input.lookDX;
     this.look.dy += input.lookDY;

@@ -18,7 +18,7 @@ import { jeepCan, jeepInReach, useJeep } from '../world/jeep.ts';
 import { bedInReach, useBed } from './rest.ts';
 import { partnerInReach } from './partner.ts';
 import { applyKeys, mapOf } from '../tactical/area.ts';
-import { heightAt, isWalkable } from '../tactical/collision.ts';
+import { feetAt, heightAt, isWalkable } from '../tactical/collision.ts';
 import { dropItem, foundWeapon, freshItem, pickupInReach, takePickup, weaponAtSpot } from '../tactical/loadout.ts';
 import { sendToSearch } from '../tactical/companions.ts';
 import { GROUND, type TacticalMap } from '../../gen/index.ts';
@@ -37,6 +37,17 @@ function onGround(map: TacticalMap, s: { id: number; pos: [number, number]; y?: 
   // 09b: the ground storey of its building (on a slope the floor is more than a metre over the low side's ground).
   const bd = map.buildings[map.lootSpots[s.id]?.building ?? -1];
   return s.y - (bd ? bd.base : heightAt(map, s.pos[0], s.pos[1])) < 1;
+}
+
+/**
+ * P2: feet height of a person in hiding: their own height (an elite on an upper floor), the floor at
+ * the search point they hide at (inside a building: its floor, whatever its height above the ground),
+ * otherwise where someone at that place stands. Drawn (render/tactical/survivors.ts) and signalled from there.
+ */
+export function hideoutFeet(t: TacticalState, map: TacticalMap, h: NonNullable<TacticalState['hideouts']>[number]): number {
+  if (h.y !== undefined) return h.y;
+  const spot = h.spot >= 0 ? t.lootSpots.find((s) => s.id === h.spot) : undefined;
+  return spot?.y ?? feetAt(map, h.pos[0], h.pos[1]);
 }
 
 function firstContact(state: GameState): void {

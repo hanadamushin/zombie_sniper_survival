@@ -32,7 +32,7 @@ import { addZombie, clearZombiesNear } from './sim/tactical/zombies.ts';
 import { landmarkYardOf } from './sim/tactical/yard.ts';
 import type { InputFrame, JobId, ResourceId, ZombieKind } from './core/types.ts';
 import { arrivalPos, generateSurvivor } from './sim/colony/survivors.ts';
-import { heightAt, raycastWorld, segmentHitsStatic, sightBlocked, supportAt } from './sim/tactical/collision.ts';
+import { feetAt, heightAt, raycastWorld, segmentHitsStatic, sightBlocked, supportAt } from './sim/tactical/collision.ts';
 import { aimDir } from './sim/tactical/weapon.ts';
 import { pinCellOnMap } from './ui/world/WorldMap.tsx';
 import type { PinKind } from './net/protocol.ts';
@@ -42,7 +42,9 @@ import { addPartner } from './sim/colony/partner.ts';
 import { cluesOf, stashSite, type ClueBoard, type StashSite } from './sim/world/stash.ts';
 import { outpostSite } from './sim/world/outposts.ts';
 import { commandView } from './core/view.ts';
-import { buildNow } from './sim/build/blueprints.ts';
+import { buildNow, placementError } from './sim/build/blueprints.ts';
+import { fellTree, felledOn, gradeError, groundRev, stumpsOn } from './sim/build/ground.ts';
+import { BUILDINGS, footprint } from './data/buildings.ts';
 import { createUi } from './ui/index.tsx';
 import { t, type TextKey } from './ui/i18n/ja.ts';
 import { loadGrid, loadScenario } from './worldData.ts';
@@ -605,8 +607,16 @@ interface DebugApi {
   realInfo(): { cell: number; real: boolean; pois: { kind: number; name: string; x: number; z: number }[]; loadMs: number[] } | null;
   /** Put the player at (x, z) on the ground (or at height y) and look along yaw / pitch (radians). */
   teleport(x: number, z: number, yaw?: number, pitch?: number, y?: number): void;
+  /** P2: the base's ground: felled trees, the stumps that show, and the revision the renderer follows. */
+  ground(): { felled: number[]; stumps: number[]; rev: number };
+  /** P2: why `def` cannot go at a tile (null: it can). `cleared`: as if the trees on it were felled. */
+  siteError(def: string, tx: number, ty: number, cleared?: boolean): string | null;
+  /** P2: fell a tree of the home map at once (no wood). */
+  fell(tree: number): void;
   /** L9: the height someone with feet at feetY stands on at (x, z) in the current map (ground, a bridge's deck, a floor). */
   supportAt(x: number, z: number, feetY: number): number;
+  /** P2: where someone without a height of their own (a survivor at home, a person in hiding) stands at (x, z) in the current map. */
+  feetAt(x: number, z: number): number;
   setClock(hour: number): void;
   /** Last frame's draw calls / triangles, cumulative main-thread ms and frame count, how long the last world build took, and neighbour parts still to build (07c). */
   renderInfo(): { calls: number; triangles: number; cpuMs: number; frames: number; buildMs: number; pending: number; inputMs: number };
@@ -749,9 +759,30 @@ window.__game = {
       state.tactical = null;
       return cell;
     },
+    ground() {
+      const map = state ? mapOf(state) : null;
+      return map ? { felled: [...felledOn(map)], stumps: [...stumpsOn(map)], rev: groundRev(map) } : { felled: [], stumps: [], rev: 0 };
+    },
+    siteError(def, tx, ty, cleared = false) {
+      const map = state ? mapOf(state) : null;
+      if (!state || !map) return 'needMap';
+      const err = placementError(state, map, def, tx, ty, 0);
+      if (err !== 'tree' || !cleared) return err;
+      const d = BUILDINGS[def]!;
+      const [w, h] = footprint(d, 0);
+      return gradeError(map, d, tx, ty, w, h);
+    },
+    fell(tree) {
+      const map = state ? mapOf(state) : null;
+      if (state && map) fellTree(state, map, tree);
+    },
     supportAt(x, z, feetY) {
       const map = state ? mapOf(state) : null;
       return map ? supportAt(map, x, z, feetY) : 0;
+    },
+    feetAt(x, z) {
+      const map = state ? mapOf(state) : null;
+      return map ? feetAt(map, x, z) : 0;
     },
     clearZombies(x, z, radius) {
       const area = state ? areaOf(state) : null;

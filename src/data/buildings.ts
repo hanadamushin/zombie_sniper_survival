@@ -193,8 +193,21 @@ export const BUILD = {
   radius: 120,
   /** Where a new game puts the headquarters and the first field (tile of the min corner; the map centre is tile 128). */
   start: { hq: [126, 123], farm: [134, 126] },
-  /** Largest height difference under a footprint outside the levelled ground (m). */
+  /** Largest height difference under a footprint outside the levelled ground (m). P2: superseded by `grade` (kept for reference by older notes). */
   maxSlope: 1.5,
+  /**
+   * P2: building outside the levelled clearing. The ground under a building or a field is levelled
+   * to the mean of its corners when it is placed (`Structure.pad`) once it differs by more than
+   * `free` m, which adds `work` construction output per metre of difference and tile. Nothing is
+   * built where a tile is steeper than `maxSlope` (rise / run: 25 degrees) or, for what is levelled,
+   * where the footprint spans more than `maxSpan` m.
+   */
+  grade: { free: 0.25, work: 1, maxSlope: 0.466, maxSpan: 4 },
+  /**
+   * P2: felling the trees of the home area (hold E beside the trunk). Seconds and wood by the
+   * tree's height (`size` m: from the smallest to the tallest); the wood goes to the base's stores.
+   */
+  fell: { reach: 2.6, size: [6, 18], seconds: [3, 6], wood: [3, 8], stump: 0.4 },
   /** Cancelling a blueprint returns everything delivered; demolishing returns this share of the materials. */
   demolishRefund: 0.5,
   /** Repairs: work per missing durability point, and the share of the build cost at full loss (spec §6.1). */

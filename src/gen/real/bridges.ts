@@ -22,7 +22,6 @@
 import { ORDINARY_BRIDGES } from '../../data/bridges/ordinary.ts';
 import { LINE_KIND_RAIL, type OrdinaryBridgeRow } from '../../data/bridges/types.ts';
 import { LANDMARKS, LANDMARK_GRID, type LandmarkSpot } from '../../data/landmarks/index.ts';
-import { TACTICAL } from '../../data/tactical.ts';
 import { bridgeDesign, bridgeLayout, bridgeReach, carryOf, pathFrame, withDeck, type BridgeDesign, type BridgeLayout, type PathFrame } from '../buildings/defs/landmark/bridge.ts';
 import { ORDINARY_BRIDGE_RAIL, ORDINARY_BRIDGE_ROAD } from '../buildings/defs/landmark/ordinary_bridge.ts';
 import { blueprintOf, localColliders, makePlacement } from '../buildings/index.ts';
@@ -163,9 +162,10 @@ function ordinaryAt(cell: number, i: number, r: OrdinaryBridgeRow): BridgeAt | n
 
 /**
  * The bridges whose line runs through a cell's area, with their geometry there: the table's bridge
- * landmarks, then (L10) the ordinary bridges — none of those in the home clearing of the home area.
+ * landmarks, then (L10) the ordinary bridges — none of those in the home clearing of the home area
+ * (`homeBlend`: the radius of its blended ground, 0 for any other area).
  */
-export function bridgesIn(cell: number, isHome = false): BridgeAt[] {
+export function bridgesIn(cell: number, homeBlend = 0): BridgeAt[] {
   const out: BridgeAt[] = [];
   for (const spot of LANDMARKS) {
     if (!spot.bridge) continue;
@@ -182,18 +182,18 @@ export function bridgesIn(cell: number, isHome = false): BridgeAt[] {
   for (const i of ordinaryRows(cell)) {
     const b = ordinaryAt(cell, i, ORDINARY_BRIDGES[i]!);
     if (!b) continue;
-    if (isHome && b.path.some((_, k) => k + 1 < b.path.length && nearHome(b.path[k]!, b.path[k + 1]!))) continue;
+    if (homeBlend > 0 && b.path.some((_, k) => k + 1 < b.path.length && nearHome(b.path[k]!, b.path[k + 1]!, homeBlend))) continue;
     out.push(b);
   }
   return out;
 }
 
 /** A segment within the home's blended ground (the base's clearing). */
-function nearHome(a: [number, number], b: [number, number]): boolean {
+function nearHome(a: [number, number], b: [number, number], homeBlend: number): boolean {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   for (let s = 0; s <= len; s += 4) {
     const t = len > 0 ? s / len : 0;
-    if (homeDist(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < TACTICAL.homeBlendRadius + 30) return true;
+    if (homeDist(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < homeBlend + 30) return true;
   }
   return false;
 }

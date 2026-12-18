@@ -14,6 +14,7 @@ import type { GameState } from '../../core/types.ts';
 import { RENDER } from '../../data/render.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { mapOf } from '../../sim/tactical/area.ts';
+import { felledOn, groundRev, stumpsOn, syncGround } from '../../sim/build/ground.ts';
 import type { RenderContext, SubRenderer } from '../index.ts';
 import { buildBrush, type BrushPart } from './brush.ts';
 import { buildBuildings } from './buildings.ts';
@@ -38,6 +39,8 @@ interface Entry {
   brush: BrushPart | null;
   buildings: ReturnType<typeof buildBuildings> | null;
   enterables: EnterablePart | null;
+  /** P2: the ground revision (sim/build/ground.ts) the terrain and the trees were last brought in line with. */
+  ground: number;
   /** Parts still to build, in order. */
   todo: ('terrain' | 'water' | 'buildings' | 'enterables' | 'vegetation' | 'brush')[];
 }
@@ -66,7 +69,7 @@ export function createTacticalRenderer(): SubRenderer {
   const start = (map: TacticalMap): Entry => {
     const group = new THREE.Group();
     ctx.scene.add(group);
-    const entry: Entry = { map, group, parts: [], terrain: null, buildings: null, vegetation: null, brush: null, enterables: null, todo: map.water ? ['terrain', 'water', 'buildings', 'enterables', 'vegetation', 'brush'] : ['terrain', 'buildings', 'enterables', 'vegetation', 'brush'] };
+    const entry: Entry = { map, group, parts: [], ground: 0, terrain: null, buildings: null, vegetation: null, brush: null, enterables: null, todo: map.water ? ['terrain', 'water', 'buildings', 'enterables', 'vegetation', 'brush'] : ['terrain', 'buildings', 'enterables', 'vegetation', 'brush'] };
     entries.set(map, entry);
     return entry;
   };
@@ -156,6 +159,17 @@ export function createTacticalRenderer(): SubRenderer {
           budget--;
         }
         pendingWork += e.todo.length;
+        // P2: the base's felled trees and levelled sites. A neighbour's copy of the home map is brought in line here
+        // (the sim keeps the one the player stands on).
+        if (map.params.isHome) {
+          if (map !== current) syncGround(state, map);
+          const rev = groundRev(map);
+          if (rev !== e.ground && e.terrain && e.vegetation) {
+            e.ground = rev;
+            e.terrain.regrade();
+            e.vegetation.refell(felledOn(map), stumpsOn(map));
+          }
+        }
         e.group.position.set(off[0], 0, off[1]);
         local.set(cam.x - off[0], cam.y, cam.z - off[1]);
         e.terrain?.update(local.x, local.z);

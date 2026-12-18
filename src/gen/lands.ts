@@ -12,7 +12,7 @@ import { newTally, pickType, tallyAdd, type Pick } from './placement.ts';
 import { RANDOM_FACILITIES } from '../data/placement.ts';
 import {
   addBuilding, addEnterable, addLadder, addRoad, addStairs, addTower, forTiles, hAt, heightRange, homeDist, inHomeZone, occupy, rectFree, resample, rngOf,
-  SIZE, STAIR_DEPTH, STAIR_LENGTH, TILE, type Builder, type Side,
+  SIZE, STAIR_DEPTH, STAIR_LENGTH, TILE, type Builder, type Side, centreClear,
 } from './builder.ts';
 import { addCreek, addDike, ruralScenery, terrace } from './cover.ts';
 import { fbm } from './noise.ts';
@@ -481,9 +481,9 @@ function layoutRural(b: Builder): void {
   const R = T.cover.rural;
   // Embankments first: the roads cut through them, the fields stop at them.
   const dikes = randInt(rng, R.dikes[0], R.dikes[1]);
-  for (let i = 0; i < dikes; i++) addDike(b, crossing(rng, T.homeFlatRadius + 70, 50), randRange(rng, R.dikeHeight[0], R.dikeHeight[1]));
+  for (let i = 0; i < dikes; i++) addDike(b, crossing(rng, centreClear(b) + 70, 50), randRange(rng, R.dikeHeight[0], R.dikeHeight[1]));
   // 07c: the road runs between the gates it shares with the neighbouring cells.
-  const { main, spurs } = roadsThroughGates(b, rng, T.homeFlatRadius + 40, 45);
+  const { main, spurs } = roadsThroughGates(b, rng, centreClear(b) + 40, 45);
   addRoad(b, 'street', 6, main, true);
   for (const spur of spurs) addRoad(b, 'street', 5, spur, true);
   // Farm tracks leave the road sideways towards the map edges.
@@ -500,7 +500,7 @@ function layoutRural(b: Builder): void {
       ? [Math.min(SIZE - 40, Math.max(40, from[0] + slide)), far]
       : [far, Math.min(SIZE - 40, Math.max(40, from[1] + slide))];
     // Keep the lane out of the home base: bend around the centre if needed.
-    const lane = windingPath(rng, from, to, 30).filter(([x, z]) => !b.params.isHome || homeDist(x, z) > T.homeFlatRadius + 20);
+    const lane = windingPath(rng, from, to, 30).filter(([x, z]) => !b.params.isHome || homeDist(x, z) > centreClear(b) + 20);
     if (lane.length >= 2) {
       addRoad(b, 'lane', 3.5, lane, true);
       anchors.push(lane[Math.floor(lane.length * 0.6)]!);
@@ -568,8 +568,8 @@ function layoutRural(b: Builder): void {
 function layoutWild(b: Builder, land: 'forest' | 'mountain'): void {
   const rng = rngOf(b, 'wild');
   // A creek bed: with the track, the long sight lanes of the forest.
-  if (land === 'forest') addCreek(b, crossing(rng, T.homeFlatRadius + 60, 70));
-  const { main: track, spurs } = roadsThroughGates(b, rng, T.homeFlatRadius + 50, land === 'forest' ? 90 : 120);
+  if (land === 'forest') addCreek(b, crossing(rng, centreClear(b) + 60, 70));
+  const { main: track, spurs } = roadsThroughGates(b, rng, centreClear(b) + 50, land === 'forest' ? 90 : 120);
   addRoad(b, 'track', 4, track, true);
   for (const spur of spurs) addRoad(b, 'track', 3.5, spur, true);
 

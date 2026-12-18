@@ -287,6 +287,16 @@ export function createAudio(deps: Deps): Audio {
     synth.noise(out, { decay: 0.12, attack: 0.03, gain: 0.35, filter: 'bandpass', freq: 1200, q: 0.7 });
     synth.tone(out, { at: synth.now + 0.05, freq: 1320, decay: 0.12, gain: 0.12 });
   };
+  /** P2: a tree comes down: the trunk cracks, the crown rushes, a thud. */
+  const timber = (): void => {
+    if (!synth) return;
+    const out = synth.out('ui', 0.7);
+    if (!out) return;
+    synth.noise(out, { decay: 0.09, attack: 0.002, gain: 0.5, filter: 'bandpass', freq: 2400, q: 1.2 });
+    synth.noise(out, { at: synth.now + 0.12, decay: 0.7, attack: 0.25, gain: 0.3, filter: 'bandpass', freq: 900, q: 0.5 });
+    synth.tone(out, { at: synth.now + 0.75, freq: 70, to: 45, attack: 0.005, decay: 0.35, gain: 0.6 });
+    synth.noise(out, { at: synth.now + 0.75, decay: 0.25, attack: 0.005, gain: 0.35, filter: 'lowpass', freq: 500, q: 0.7 });
+  };
   const low = (level: number): void => {
     if (!synth) return;
     const out = synth.out('ui', level);
@@ -370,6 +380,7 @@ export function createAudio(deps: Deps): Audio {
         break;
       case 'knifeSwing': knife(e.hit !== null); break;
       case 'earsCollected': pouch(); break;
+      case 'treeFelled': timber(); break;
       case 'playerHurt': if (tactical) hurt(); break;
       case 'playerInfected': low(0.25); break;
       case 'playerDied': low(0.6); break;

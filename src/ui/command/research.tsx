@@ -120,7 +120,7 @@ function unlockList(node: TechDef): string {
     .join('、');
 }
 
-function Detail({ state, node, onStart }: { state: GameState; node: TechDef; onStart(node: TechDef): void }) {
+function Detail({ state, node, auto, onStart }: { state: GameState; node: TechDef; auto: boolean; onStart(node: TechDef): void }) {
   const status = techStatus(state, node.id);
   const rp = techProgress(state, node.id);
   const error = startError(state, node.id);
@@ -128,27 +128,33 @@ function Detail({ state, node, onStart }: { state: GameState; node: TechDef; onS
   const unlocks = unlockList(node);
   const other = node.excludes ? TECHS[node.excludes] : undefined;
   return (
-    <div class="tech-detail" data-testid="tech-detail" data-id={node.id} data-status={status}>
-      <h3>
-        {name(node.id)}
-        <small>{tk(`tech.cat.${node.cat}`)}・{tk(`tech.era.${node.era}`)}・{tk(`tech.status.${status}`)}</small>
-      </h3>
-      <p>{tk(`tech.${node.id}.desc`)}</p>
-      {unlocks && <p class="note">{t('research.unlocks', { list: unlocks })}</p>}
-      <p class="note">
-        {t('research.cost', { rp: num(status === 'done' ? node.cost : rp), cost: node.cost })}
-        {status === 'active' ? `\u3000${Number.isFinite(eta) ? t('research.daysLeft', { d: num(eta) }) : t('research.noEta')}` : ''}
-        {node.req.length > 0 ? `\u3000${t('research.requires', { list: node.req.map(name).join('、') })}` : ''}
-        {node.any ? `\u3000${t('research.requiresAny', { list: node.any.map(name).join('／') })}` : ''}
-      </p>
-      {other && status !== 'done' && status !== 'locked' && <p class="warn">{t('research.branch')}: {t('research.branchWarn', { a: name(node.id), b: name(other.id) })}</p>}
-      {status === 'active' ? (
-        <span class="note">{t('research.inProgress')}</span>
-      ) : error === null ? (
-        <button class="primary" data-testid="tech-start" onClick={() => onStart(node)}>{t(rp > 0 ? 'research.resume' : 'research.start')}</button>
-      ) : (
-        <span class="note" data-testid="tech-why">{tk(`research.why.${error}`)}</span>
-      )}
+    <div class="tech-detail" data-testid="tech-detail" data-id={node.id} data-status={status} data-auto={auto ? '1' : undefined}>
+      <div class="tech-detail-body">
+        {auto && <p class="note">{t('research.current')}</p>}
+        <h3>
+          {name(node.id)}
+          <small>{tk(`tech.cat.${node.cat}`)}・{tk(`tech.era.${node.era}`)}・{tk(`tech.status.${status}`)}</small>
+        </h3>
+        <p>{tk(`tech.${node.id}.desc`)}</p>
+        {unlocks && <p class="note">{t('research.unlocks', { list: unlocks })}</p>}
+        <p class="note">
+          {t('research.cost', { rp: num(status === 'done' ? node.cost : rp), cost: node.cost })}
+          {status === 'active' ? `\u3000${Number.isFinite(eta) ? t('research.daysLeft', { d: num(eta) }) : t('research.noEta')}` : ''}
+        </p>
+        {node.req.length > 0 && <p class="note">{t('research.requires', { list: node.req.map(name).join('、') })}</p>}
+        {node.any && <p class="note">{t('research.requiresAny', { list: node.any.map(name).join('／') })}</p>}
+        {other && status !== 'done' && status !== 'locked' && <p class="warn">{t('research.branch')}: {t('research.branchWarn', { a: name(node.id), b: name(other.id) })}</p>}
+      </div>
+      {/* The button (or why there is none) stays at the foot of the pane, whatever the length above. */}
+      <div class="tech-detail-foot">
+        {status === 'active' ? (
+          <span class="note">{t('research.inProgress')}</span>
+        ) : error === null ? (
+          <button class="primary" data-testid="tech-start" onClick={() => onStart(node)}>{t(rp > 0 ? 'research.resume' : 'research.start')}</button>
+        ) : (
+          <span class="note" data-testid="tech-why">{tk(`research.why.${error}`)}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -159,17 +165,19 @@ function BranchDialog({ node, state, onConfirm, onCancel }: { node: TechDef; sta
   const lost = locksOf(node.id, state.research.done);
   return (
     <div class="branch-dialog" data-testid="branch-dialog" role="dialog">
-      <h3>{t('research.branch')}</h3>
-      <div class="sides">
-        {[node, other].map((side) => (
-          <div key={side.id} class={side === node ? 'side chosen' : 'side lost'}>
-            <b>{name(side.id)}</b>
-            <p>{tk(`tech.${side.id}.desc`)}</p>
-          </div>
-        ))}
+      <div class="branch-body">
+        <h3>{t('research.branch')}</h3>
+        <div class="sides">
+          {[node, other].map((side) => (
+            <div key={side.id} class={side === node ? 'side chosen' : 'side lost'}>
+              <b>{name(side.id)}</b>
+              <p>{tk(`tech.${side.id}.desc`)}</p>
+            </div>
+          ))}
+        </div>
+        <p class="warn">{t('research.branchWarn', { a: name(node.id), b: name(other.id) })}</p>
+        <p class="warn" data-testid="branch-lose">{t('research.branchLose', { list: lost.map(name).join('、') })}</p>
       </div>
-      <p class="warn">{t('research.branchWarn', { a: name(node.id), b: name(other.id) })}</p>
-      <p class="warn" data-testid="branch-lose">{t('research.branchLose', { list: lost.map(name).join('、') })}</p>
       <div class="actions">
         <button class="primary" data-testid="branch-confirm" onClick={onConfirm}>{t('research.branchConfirm', { a: name(node.id) })}</button>
         <button data-testid="branch-cancel" onClick={onCancel}>{t('research.cancel')}</button>
@@ -238,7 +246,9 @@ export function ResearchTab({ state, actions, grid }: { state: GameState; action
   const rows: readonly TechCategory[] = only ? [only] : TECH_CATEGORIES;
   const r = state.research;
   const researchers = state.colony.survivors.filter((s) => s.job === 'research' && isFit(s)).length;
-  const node = selected ? TECHS[selected] : undefined;
+  // Nothing picked: the pane shows what is being researched (the first category that has something).
+  const current = TECH_CATEGORIES.map((cat) => r.active[cat]?.id).find((id) => id !== undefined);
+  const node = selected ? TECHS[selected] : current ? TECHS[current] : undefined;
   const pending = confirm ? TECHS[confirm] : undefined;
   const start = (n: TechDef): void => {
     // An exclusive branch is only started after the player has seen both sides and what is lost.
@@ -247,50 +257,56 @@ export function ResearchTab({ state, actions, grid }: { state: GameState; action
   };
   return (
     <div class="research" data-testid="research-tab" data-era={r.era}>
-      <p class="note">
-        {researchers > 0 ? t('research.rpDay', { n: num(researchPerDay(state)), people: researchers }) : t('research.noResearchers')}
-        {'\u3000'}
-        {r.era < 3
-          ? t('research.era', { era: tk(`tech.era.${r.era}`), n: eraCount(state, r.era), need: nodesForEra(r.era) })
-          : t('research.eraMax', { era: tk(`tech.era.${r.era}`) })}
-      </p>
-      <Allocation state={state} actions={actions} />
-      <div class="tech-filter" role="group" aria-label={t('research.filter')}>
-        <button data-testid="tech-filter-all" aria-pressed={only === null} onClick={() => setOnly(null)}>{t('research.filterAll')}</button>
-        {TECH_CATEGORIES.map((cat) => (
-          <button key={cat} data-testid={`tech-filter-${cat}`} aria-pressed={only === cat} onClick={() => setOnly(only === cat ? null : cat)}>{tk(`tech.cat.${cat}`)}</button>
-        ))}
-      </div>
-      <div class="tech-scroll">
-        <div class="tech-tree" data-rows={rows.length} style={{ width: `${WIDTH}px`, height: `${heightOf(rows)}px` }}>
-          <Lines state={state} rows={rows} />
-          {ERA_COLS.slice(0, 4).map((c, era) => (
-            <span key={era} class="era-head" data-current={era === r.era} data-open={era <= r.era} style={{ left: `${LEFT + c * COL_W}px`, width: `${(ERA_COLS[era + 1]! - c) * COL_W}px` }}>
-              {tk(`tech.era.${era}`)}
-            </span>
+      {/* P2: the tree and what goes with it on the left, the detail pane (fixed width) on the right;
+          under 900 px the pane goes below the tree (styles.css). */}
+      <div class="research-main" data-testid="research-main">
+        <p class="note">
+          {researchers > 0 ? t('research.rpDay', { n: num(researchPerDay(state)), people: researchers }) : t('research.noResearchers')}
+          {'\u3000'}
+          {r.era < 3
+            ? t('research.era', { era: tk(`tech.era.${r.era}`), n: eraCount(state, r.era), need: nodesForEra(r.era) })
+            : t('research.eraMax', { era: tk(`tech.era.${r.era}`) })}
+        </p>
+        <Allocation state={state} actions={actions} />
+        <div class="tech-filter" role="group" aria-label={t('research.filter')}>
+          <button data-testid="tech-filter-all" aria-pressed={only === null} onClick={() => setOnly(null)}>{t('research.filterAll')}</button>
+          {TECH_CATEGORIES.map((cat) => (
+            <button key={cat} data-testid={`tech-filter-${cat}`} aria-pressed={only === cat} onClick={() => setOnly(only === cat ? null : cat)}>{tk(`tech.cat.${cat}`)}</button>
           ))}
-          {rows.map((cat, row) => (
-            <span key={cat} class="cat-head" style={{ top: `${HEAD_H + row * ROW_H}px`, height: `${ROW_H}px` }}>{tk(`tech.cat.${cat}`)}</span>
-          ))}
-          {TECH_LIST.filter((n) => rows.includes(n.cat)).map((n) => <Node key={n.id} state={state} node={n} rows={rows} selected={n.id === selected} onSelect={setSelected} />)}
         </div>
+        <div class="tech-scroll" data-testid="tech-scroll">
+          <div class="tech-tree" data-rows={rows.length} style={{ width: `${WIDTH}px`, height: `${heightOf(rows)}px` }}>
+            <Lines state={state} rows={rows} />
+            {ERA_COLS.slice(0, 4).map((c, era) => (
+              <span key={era} class="era-head" data-current={era === r.era} data-open={era <= r.era} style={{ left: `${LEFT + c * COL_W}px`, width: `${(ERA_COLS[era + 1]! - c) * COL_W}px` }}>
+                {tk(`tech.era.${era}`)}
+              </span>
+            ))}
+            {rows.map((cat, row) => (
+              <span key={cat} class="cat-head" style={{ top: `${HEAD_H + row * ROW_H}px`, height: `${ROW_H}px` }}>{tk(`tech.cat.${cat}`)}</span>
+            ))}
+            {TECH_LIST.filter((n) => rows.includes(n.cat)).map((n) => <Node key={n.id} state={state} node={n} rows={rows} selected={n.id === selected} onSelect={setSelected} />)}
+          </div>
+        </div>
+        <Victory state={state} grid={grid} />
       </div>
-      {pending ? (
-        <BranchDialog
-          node={pending}
-          state={state}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => {
-            actions.dispatch({ type: 'startResearch', id: pending.id });
-            setConfirm(null);
-          }}
-        />
-      ) : node ? (
-        <Detail state={state} node={node} onStart={start} />
-      ) : (
-        <p class="empty">{t('research.pick')}</p>
-      )}
-      <Victory state={state} grid={grid} />
+      <aside class="tech-side" data-testid="tech-side">
+        {pending ? (
+          <BranchDialog
+            node={pending}
+            state={state}
+            onCancel={() => setConfirm(null)}
+            onConfirm={() => {
+              actions.dispatch({ type: 'startResearch', id: pending.id });
+              setConfirm(null);
+            }}
+          />
+        ) : node ? (
+          <Detail state={state} node={node} auto={!selected} onStart={start} />
+        ) : (
+          <p class="empty" data-testid="tech-pick">{t('research.pick')}</p>
+        )}
+      </aside>
     </div>
   );
 }

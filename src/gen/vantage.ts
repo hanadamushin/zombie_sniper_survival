@@ -9,7 +9,7 @@
 // Pure, no sim imports (the sim imports gen).
 
 import { TACTICAL } from '../data/tactical.ts';
-import { addTower, hAt, homeDist, rectFree, rngOf, SIZE, TILE, TILES, type Builder } from './builder.ts';
+import { addTower, hAt, homeDist, homeRadii, rectFree, rngOf, SIZE, TILE, TILES, type Builder } from './builder.ts';
 import { randRange } from '../core/rng.ts';
 import { GROUND, TRUNK_SHARE, trunkRadius } from './types.ts';
 
@@ -216,7 +216,7 @@ export function ensureFarVantages(b: Builder): void {
     for (let x = 60; x <= SIZE - 60; x += 24) {
       const cx = x + randRange(rng, -6, 6);
       const cz = z + randRange(rng, -6, 6);
-      if (b.params.isHome && homeDist(cx, cz) < T.homeFlatRadius + 30) continue;
+      if (b.params.isHome && homeDist(cx, cz) < homeRadii(b.params).keep + 30) continue;
       if (b.vantages.some((v) => Math.hypot(v.pos[0] - cx, v.pos[2] - cz) < T.vantage.separation * 0.6)) continue;
       const t = Math.floor(cz / TILE) * TILES + Math.floor(cx / TILE);
       if (b.ground[t] === GROUND.water || !rectFree(b, cx - 4.5, cz - 4.5, cx + 4.5, cz + 4.5, 12)) continue;

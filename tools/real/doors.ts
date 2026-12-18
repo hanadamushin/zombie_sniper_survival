@@ -2,6 +2,7 @@
 // cells, generated as the game does with seed 12), in parallel worker threads:
 //   node tools/real/doors.ts [--cells id,id] [--workers n] [--list n] [--before] [--bad file]
 //                            [--player [--defs house.,apartment.] [--player-out file.json]]
+// (--home, P2: the areas as generated for a base there: its clearing, the ground blended into it, the belt of trees.)
 // (--before: without the door steps of gen/doorsteps.ts, what the areas were like before 09b.)
 // (--player, P1: also walk every door in with the player's own movement — updatePlayer, forward held —
 //  from the foot, from 2 m out and at 45 degrees, and the walker / runner / brute zombies from 2 m out.
@@ -25,6 +26,9 @@ import { emptyInputFrame, type PlayerState } from '../../src/core/types.ts';
 import { BALANCE } from '../../src/data/balance.ts';
 import { mapFor } from './check.ts';
 import { loadGrid, loadRealIndexes } from './lib/game.ts';
+
+/** P2 (--home): walk the areas as a base's own area. */
+let asHome = false;
 
 export interface DoorCheck {
   enter: number;
@@ -327,7 +331,7 @@ interface CellDoors {
 }
 
 function cellDoors(grid: ReturnType<typeof loadGrid>, cell: number, player = false, defs: readonly string[] = []): CellDoors {
-  const map = mapFor(grid, cell);
+  const map = mapFor(grid, cell, asHome);
   const doors = doorsOf(map, player, defs);
   const hist = new Array<number>(51).fill(0);
   const byDef: Record<string, [number, number]> = {};
@@ -375,6 +379,7 @@ function cellDoors(grid: ReturnType<typeof loadGrid>, cell: number, player = fal
 
 if (!isMainThread && (workerData as { doors?: boolean } | null)?.doors) {
   if (workerData.before) setDoorSteps(false);
+  asHome = workerData.home === true;
   const grid = loadGrid();
   loadRealIndexes(grid);
   const out: CellDoors[] = [];
@@ -394,7 +399,7 @@ if (!isMainThread && (workerData as { doors?: boolean } | null)?.doors) {
   const parts: number[][] = Array.from({ length: workers }, () => []);
   cells.forEach((c, i) => parts[i % workers]!.push(c));
   const rows = (await Promise.all(parts.map((p) => new Promise<CellDoors[]>((resolve, reject) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { doors: true, cells: p, before: process.argv.includes('--before'), player: process.argv.includes('--player'), defs: arg('--defs')?.split(',') ?? [] } });
+    const w = new Worker(new URL(import.meta.url), { workerData: { doors: true, cells: p, before: process.argv.includes('--before'), home: process.argv.includes('--home'), player: process.argv.includes('--player'), defs: arg('--defs')?.split(',') ?? [] } });
     w.once('message', resolve);
     w.once('error', reject);
   })))).flat().sort((a, b) => a.cell - b.cell);

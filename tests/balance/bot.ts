@@ -28,7 +28,10 @@ import { companionGun, companionsOf, usesRounds } from '../../src/sim/tactical/c
 import { toAbsMinutes } from '../../src/core/time.ts';
 import { cacheAmmo } from '../../src/gen/caches.ts';
 import { mapSeedFor } from '../../src/gen/index.ts';
-import { placementError } from '../../src/sim/build/blueprints.ts';
+import { placeBlueprint, placementError } from '../../src/sim/build/blueprints.ts';
+import { fellTree, syncGround, treesIn } from '../../src/sim/build/ground.ts';
+import { areaParams } from '../../src/sim/tactical/area.ts';
+import { generateTacticalMap, type TacticalMap } from '../../src/gen/index.ts';
 import { awayPlayer, hordeThreshold } from '../../src/sim/build/raids.ts';
 import { bedsTotal, isBuilt, isRuin, isUnlocked, plotInfo } from '../../src/sim/build/structures.ts';
 import { foodNeedPerDay, supplyDailyEars, supplyLot, supplyOpen, supplyPrice } from '../../src/sim/colony/economy.ts';
@@ -211,6 +214,9 @@ export interface Milestones {
   bossWins?: number;
   bossFled?: number;
   bossDeaths?: number;
+  /** P2: trees the bot felled to make room for a building, and the wood that went to the stores. */
+  felled: number;
+  felledWood: number;
   conquests?: number[];
 }
 
@@ -261,7 +267,7 @@ export function attach(state: GameState, grid: StaticGrid, policy: Policy): Game
   const sim = createSim({ grid, systems: HEADLESS, warn: () => {} });
   const g: Game = {
     state, sim, grid, policy, rows: [],
-    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0, drives: 0, walks: 0, jeepFuel: 0, rescued: 0, delivered: 0, leftBehind: 0, rescuedLost: 0, bossTrips: 0, bossWins: 0, bossFled: 0, bossDeaths: 0, conquests: [] },
+    m: { firstHire: null, firstLoss: null, firstHqHit: null, era: [0, null, null, null], victory: null, defeat: null, defeatReason: '', dryDays: 0, firstDry: null, playerDeaths: 0, raids: 0, hordes: 0, wallsLost: 0, dead: 0, deserted: 0, outpostsLost: 0, inflow: 0, mateDead: 0, mateKills: 0, sweeps: 0, sweepKills: 0, sweepDead: 0, firstOutpost: null, withdrew: 0, outpostFalls: 0, drives: 0, walks: 0, jeepFuel: 0, rescued: 0, delivered: 0, leftBehind: 0, rescuedLost: 0, bossTrips: 0, bossWins: 0, bossFled: 0, bossDeaths: 0, conquests: [], felled: 0, felledWood: 0 },
     today: { ears: 0, kills: 0, shots: 0, dry: false, mateKills: 0 },
   };
   sim.events.onAny((e: GameEvent) => onEvent(g, e));
@@ -857,11 +863,49 @@ function affordable(state: GameState, defId: string, owe: Partial<Record<Res, nu
   return true;
 }
 
+/**
+ * P2: the base's own area, as the game generates it (without the real-map data, which the headless
+ * runs do not load): outside the small clearing the bot has to see the trees and the slopes.
+ */
+const homeMaps = new Map<string, TacticalMap>();
+function homeMap(g: Game): TacticalMap | null {
+  const cell = g.state.world.homeCell;
+  if (cell === null) return null;
+  const key = `${g.state.seed}:${cell}:${g.state.world.homeFlat ?? ''}`;
+  let map = homeMaps.get(key);
+  if (!map) {
+    const params = areaParams(g.state, g.grid, cell);
+    if (!params) return null;
+    map = generateTacticalMap(params);
+    homeMaps.set(key, map);
+    while (homeMaps.size > 8) homeMaps.delete(homeMaps.keys().next().value!);
+  }
+  syncGround(g.state, map);
+  return map;
+}
+
+/** Why something cannot go there — trees do not count: the bot fells whatever stands in the way (P2). */
+function siteError(g: Game, defId: string, tx: number, ty: number): string | null {
+  const err = placementError(g.state, homeMap(g), defId, tx, ty, 0);
+  return err === 'tree' ? null : err;
+}
+
 function place(g: Game, defId: string, tx: number, ty: number, owe: Partial<Record<Res, number>>): boolean {
   const { state } = g;
-  if (placementError(state, null, defId, tx, ty, 0) !== null) return false;
-  g.sim.dispatch({ type: 'placeBlueprint', def: defId, tx, ty, rot: 0 });
-  g.sim.applyCommands(state);
+  if (siteError(g, defId, tx, ty) !== null) return false;
+  const map = homeMap(g);
+  if (map) {
+    // P2: "if there is no room, fell the trees nearby": those on the footprint come down, their wood goes to the stores.
+    const [w, d] = footprint(BUILDINGS[defId]!, 0);
+    for (const ti of treesIn(map, tx * 4, ty * 4, (tx + w) * 4, (ty + d) * 4)) {
+      const wood = fellTree(state, map, ti);
+      const kept = Math.min(wood, Math.max(0, state.colony.capacity.wood - state.colony.stock.wood));
+      state.colony.stock.wood += kept;
+      g.m.felled++;
+      g.m.felledWood += kept;
+    }
+  }
+  if (placeBlueprint(state, map, () => {}, defId, tx, ty, 0) !== null) return false;
   const cost = BUILDINGS[defId]!.cost;
   for (const res of Object.keys(cost) as Res[]) owe[res] = (owe[res] ?? 0) + (cost[res] ?? 0);
   return true;
@@ -887,7 +931,7 @@ function findSpot(g: Game, defId: string, zone: 'inside' | 'fields'): [number, n
       }
       if (!ok) continue;
       const dist = Math.hypot(tx + w / 2 - CX, ty + d / 2 - CY);
-      if (dist >= bestD || placementError(g.state, null, defId, tx, ty, 0) !== null) continue;
+      if (dist >= bestD || siteError(g, defId, tx, ty) !== null) continue;
       // One tile of room round every building so that people (and the dead) can walk between them.
       let clear = true;
       for (const st of g.state.build.structures) {
@@ -970,7 +1014,7 @@ function build(g: Game): void {
   if (policy.keepDay >= 0 && d >= policy.keepDay) budget = buildRing(g, KEEP_RING, KEEP, owe, budget);
   const corners: [number, number][] = [[CX - 2, CY - 2], [CX + 2, CY - 2], [CX - 2, CY + 2], [CX + 2, CY + 2]];
   for (let i = count(state, 'tower'); i < (techDone(state, 'W4') ? policy.towers : Math.min(1, policy.towers)) && budget > 0 && isUnlocked('tower', state) && affordable(state, 'tower', owe); i++) {
-    const spot = corners.find(([x, y]) => placementError(state, null, 'tower', x, y, 0) === null);
+    const spot = corners.find(([x, y]) => siteError(g, 'tower', x, y) === null);
     if (!spot || !place(g, 'tower', spot[0], spot[1], owe)) break;
     budget--;
   }

@@ -871,7 +871,27 @@ input[type='checkbox'] { accent-color: var(--khaki); }
 .tech-alloc label { display: flex; flex-direction: column; min-width: 0; }
 .tech-alloc input { width: 100%; margin: 0; }
 .tech-alloc small { color: var(--paper-dim); font-size: var(--fs-xs); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.research, .research > * { min-width: 0; }
+.research, .research > *, .research-main > * { min-width: 0; }
+/* P2: under 900 px the two parts are one column (tree, then the detail, then the declaration);
+   from 900 px the detail is a pane of fixed width on the right that never scrolls away. */
+.research-main { display: contents; }
+.tech-victory { order: 2; }
+.tech-side { order: 1; min-width: 0; }
+.tech-detail-foot { margin-top: 6px; }
+@media (min-width: 900px) {
+  .command-panel[data-tab='research'] .tab-body { display: flex; overflow: hidden; padding-right: 0; }
+  .research { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--tech-side-w, 320px); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+  .research-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; padding-right: 2px; }
+  .tech-side { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line-2); background: rgba(0, 0, 0, 0.18); }
+  .tech-side > .empty { margin: 0; padding: 8px 10px; }
+  .tech-side > .tech-detail, .tech-side > .branch-dialog { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .tech-side > .branch-dialog { border-width: 0; padding: 0; }
+  .tech-detail-body, .branch-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 10px; }
+  .tech-detail h3 small { display: block; margin: 2px 0 0; }
+  .tech-detail-foot, .tech-side .branch-dialog .actions { flex: 0 0 auto; margin: 0; padding: 8px 10px; border-top: 1px solid var(--line-2); background: rgba(18, 17, 13, 0.6); }
+  .tech-side .branch-dialog .sides { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 2200px) { .research { --tech-side-w: 400px; } }
 .tech-filter { display: flex; flex-wrap: wrap; gap: 4px; }
 .tech-filter button { padding: 1px 8px; font-size: var(--fs-xs); }
 .tech-filter button[aria-pressed='true'] { border-color: var(--khaki); color: var(--khaki); background: #3a3218; }

@@ -86,8 +86,11 @@ function partyGame(seed = 12, players = 4): Party {
 /** A spot from which the ground 30..45 m to the north (and 3 m either side) can be seen at head height. */
 function openLane(state: GameState): [number, number] {
   const map = areaOf(state)!.map;
-  for (let z = 200; z < map.size - 100; z += 23) {
-    for (let x = 100; x < map.size - 100; x += 29) {
+  // P2: the base's level clearing first (a walker crosses it at its full pace), then anywhere.
+  const spots: [number, number][] = [[map.size / 2 - 20, map.size / 2 + 25]];
+  for (let z = 200; z < map.size - 100; z += 23) for (let x = 100; x < map.size - 100; x += 29) spots.push([x, z]);
+  {
+    for (const [x, z] of spots) {
       if (!isWalkable(map, Math.floor(x / map.tile), Math.floor(z / map.tile))) continue;
       const eye: [number, number, number] = [x, heightAt(map, x, z) + 1.7, z];
       let ok = true;
@@ -183,7 +186,7 @@ describe('multiplayer: the players in the sim', () => {
     const shootAt = (seen: [number, number, number], rewind: number): void => {
       sim.dispatch({ type: 'peerShot', pid: 2, weapon: 'rifle', origin, dirs: [[seen[0] - origin[0], seen[1] - origin[1], seen[2] - origin[2]]], rewind });
     };
-    const n = 18;
+    const n = 24; // (P2: 18 steps were 0.26 m for a slow walker on level ground; the rewind keeps 32)
     const a = walker(-2);
     g.run(DT * n);
     expect(Math.hypot(a.z.pos[0] - a.seen[0], a.z.pos[2] - a.seen[2])).toBeGreaterThan(0.3);

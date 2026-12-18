@@ -7,6 +7,7 @@
 //   segmentHitsStatic(map, a, b)              bullet / hard line-of-sight segment test
 //   sightBlocked(map, a, b)                   can a not see b? (the above, plus hedges, reeds, thickets)
 //   supportAt(map, x, z, feetY, stepUp)       what a walker at (x, z) stands on
+//   feetAt(map, x, z)                         where someone without a height of their own stands (P2)
 //   pushOut(map, pos, radius, feetY, height)  keep a circle out of walls and trunks
 //   createSpatialHash()                       16 m buckets for dynamic objects (zombies, survivors)
 
@@ -359,6 +360,50 @@ export function supportAt(map: TacticalMap, x: number, z: number, feetY: number,
     if (s.y1 > best && s.y1 <= feetY + stepUp) best = s.y1;
   }
   return best;
+}
+
+/**
+ * P2: feet height of someone who only has a place on the map (x, z) and no height of their own — a
+ * survivor at home, a person in hiding, the partner: the floor of the lowest room there inside an
+ * enterable building (whatever the floor's height above the ground: a plinth, a lot on a slope), the
+ * door steps outside it, otherwise the ground or something low on it. Probing from the ground with
+ * supportAt alone misses a floor more than the step-up over the probe (they stood buried in it).
+ */
+export function feetAt(map: TacticalMap, x: number, z: number): number {
+  const F = TACTICAL.interior.feet;
+  const ground = heightAt(map, x, z);
+  const hash = map.hash;
+  const cx = Math.min(hash.n - 1, Math.max(0, Math.floor(x / hash.cell)));
+  const cz = Math.min(hash.n - 1, Math.max(0, Math.floor(z / hash.cell)));
+  let step = Infinity;
+  let floor = Infinity;
+  let base = -Infinity;
+  for (const si of hash.solids[cz * hash.n + cx]!) {
+    const s = map.solids[si]!;
+    if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
+    if (s.enter !== undefined) {
+      // The lowest ground-storey room here; in a doorway or a wall, the lowest one next to it.
+      const det = detailOfSolid(map, s);
+      base = Math.max(base, det.place.base);
+      for (const pad of [0, F.roomPad]) {
+        let low = Infinity;
+        for (const r of det.rooms) {
+          if (r.level === 0 && x >= r.wx0 - pad && x <= r.wx1 + pad && z >= r.wz0 - pad && z <= r.wz1 + pad && r.wy < low) low = r.wy;
+        }
+        if (low < Infinity) {
+          floor = Math.min(floor, low);
+          break;
+        }
+      }
+    } else if (s.kind === 'stair' && s.y1 > ground && s.y1 < step && map.buildings[s.ref]?.enter !== undefined) {
+      // 09b: the steps up to an enterable building's door (the lowest box here).
+      step = s.y1;
+    }
+  }
+  if (floor < Infinity) return supportAt(map, x, z, Math.max(floor, ground) + F.floorProbe);
+  if (step < Infinity) return step;
+  // In no room (a porch, a yard inside the footprint): from the building's ground level. Outside: from the ground.
+  return supportAt(map, x, z, base > ground ? base + F.floorProbe : ground + F.groundProbe);
 }
 
 /**

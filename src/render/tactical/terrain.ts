@@ -26,6 +26,8 @@ interface LodTerrain {
   geometry: THREE.BufferGeometry;
   /** Choose the levels for a camera at (x, z) in the map's own frame. Returns true when the index buffer changed. */
   update(x: number, z: number): boolean;
+  /** P2: the map's heights changed (a levelled building site): read them again. */
+  regrade(): void;
 }
 
 const CHUNK = 64; // samples per chunk side (256 m)
@@ -45,6 +47,7 @@ function lodTerrain(map: TacticalMap): LodTerrain {
   const nor = new Float32Array(total * 3);
   const uv = new Float32Array(total * 2);
   const h = (ix: number, iz: number): number => map.height[Math.min(n - 1, Math.max(0, iz)) * n + Math.min(n - 1, Math.max(0, ix))]!;
+  const fill = (): void => {
   for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
       const i = iz * n + ix;
@@ -66,6 +69,8 @@ function lodTerrain(map: TacticalMap): LodTerrain {
       if (sk >= 0) write(sk, map.height[i]! - SKIRT);
     }
   }
+  };
+  fill();
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
@@ -85,6 +90,11 @@ function lodTerrain(map: TacticalMap): LodTerrain {
   const levels = new Int8Array(chunks * chunks);
   return {
     geometry,
+    regrade() {
+      fill();
+      geometry.getAttribute('position').needsUpdate = true;
+      geometry.getAttribute('normal').needsUpdate = true;
+    },
     update(x, z) {
       // Level per chunk from the distance between the camera and the chunk's square.
       let sig = '';
@@ -221,6 +231,8 @@ function apronGeometry(map: TacticalMap): THREE.BufferGeometry {
 export interface TerrainPart extends Built {
   /** Camera position in this map's own frame: picks the level of detail of each chunk. */
   update(x: number, z: number): void;
+  /** P2: the map's heights changed (sim/build/ground.ts): read them again. */
+  regrade(): void;
 }
 
 /**
@@ -259,6 +271,9 @@ export function buildTerrain(map: TacticalMap, renderer: THREE.WebGLRenderer, op
     object: group,
     update(x, z) {
       lod.update(x, z);
+    },
+    regrade() {
+      lod.regrade();
     },
     dispose() {
       ground.geometry.dispose();

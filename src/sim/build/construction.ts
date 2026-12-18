@@ -57,7 +57,7 @@ export function construct(c: ColonyCtx, points: number): number {
       const missing = (def.cost[res] ?? 0) - (st.delivered[res] ?? 0);
       if (missing > 1e-9) st.delivered[res] = (st.delivered[res] ?? 0) + moveStock(c, res, -missing);
     }
-    const total = workOf(state, def);
+    const total = workOf(state, def) + (st.padWork ?? 0); // P2: levelling the ground first
     const reachable = Math.min(1, deliveredShare(st, def));
     const need = (reachable - st.progress) * total;
     if (need <= 1e-9) {

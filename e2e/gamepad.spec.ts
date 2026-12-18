@@ -137,7 +137,7 @@ function trackErrors(page: Page): string[] {
 
 const ready = (page: Page) => page.waitForFunction(() => window.__game?.map != null, null, { timeout: 90_000 });
 
-/** A zombie 70 m away in the open middle of the base, the player aiming at its head (ui.spec's way). */
+/** A zombie 50 m away in the open middle of the base, the player aiming at its head (ui.spec's way). */
 async function aimAtZombie(page: Page): Promise<void> {
   await page.evaluate(() => {
     const g = window.__game!;
@@ -147,7 +147,7 @@ async function aimAtZombie(page: Page): Promise<void> {
     p.weapon.mag = Math.max(p.weapon.mag, 3);
     const mid = 512;
     g.debug.clearZombies(mid, mid, 200);
-    const zid = g.debug.placeZombie(mid + 70, mid);
+    const zid = g.debug.placeZombie(mid + 50, mid);
     g.debug.teleport(mid, mid, Math.PI / 2, 0);
     const z = s.tactical!.zombies.find((x) => x.id === zid)!;
     z.state = 'wander';

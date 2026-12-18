@@ -26,6 +26,8 @@ export type GameEvent = { pid?: number } & (
   /** `by`: the player, a defender's id, or a structure's id (barbed wire, moat). */
   | { type: 'zombieKilled'; id: EntityId; kind: ZombieKind; by: EntityId | 'player'; headshot: boolean; pos: Vec3; knife?: boolean }
   | { type: 'earsCollected'; amount: number }
+  /** P2: a tree of the home area was felled (index into TacticalMap.trees); `wood` went to the stores (`kept` of it fitted). */
+  | { type: 'treeFelled'; tree: number; pos: Vec3; wood: number; kept: number }
   | { type: 'playerHurt'; amount: number; hp: number; cause?: 'bite' | 'fall' | 'infection' | 'boss' }
   | { type: 'playerDied'; cause?: 'bite' | 'fall' | 'infection' | 'boss' }
   // --- tactical, added by 04 ---

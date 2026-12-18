@@ -98,12 +98,32 @@ const HOME = SIZE / 2;
 export function homeDist(x: number, z: number): number {
   return Math.hypot(x - HOME, z - HOME);
 }
+/**
+ * P2: the base's clearing — the radius kept flat and empty, and where the levelling has faded out.
+ * `legacy`: a base founded before P2 (generated exactly as it was: no belt of trees round it).
+ */
+export function homeRadii(p: { homeFlat?: number }): { flat: number; blend: number; keep: number; legacy: boolean } {
+  const L = T.homeLegacy;
+  if (p.homeFlat === L.flat) return { flat: L.flat, blend: L.blend, keep: L.flat, legacy: true };
+  const flat = p.homeFlat ?? T.homeFlatRadius;
+  // `keep`: buildings, roads, sites and cover stay as far out as they always did — between the
+  // clearing and that line there are only the ground and the trees, which is the room the base grows into.
+  return { flat, blend: flat + T.homeBlendRadius - T.homeFlatRadius, keep: Math.max(flat, L.flat), legacy: false };
+}
+/**
+ * Radius round the middle of the map that the layouts keep their roads, dikes and creeks out of:
+ * the base's surroundings in a home cell (`keep`); elsewhere the value they were always laid out with (so that
+ * P2's smaller clearing changes no other area).
+ */
+export function centreClear(b: Builder): number {
+  return b.params.isHome ? homeRadii(b.params).keep : T.homeLegacy.flat;
+}
 /** True when the rectangle touches the area that must stay empty in a home cell. */
 export function inHomeZone(b: Builder, x0: number, z0: number, x1: number, z1: number, margin = 6): boolean {
   if (!b.params.isHome) return false;
   const cx = Math.min(x1, Math.max(x0, HOME));
   const cz = Math.min(z1, Math.max(z0, HOME));
-  return homeDist(cx, cz) < T.homeFlatRadius + margin;
+  return homeDist(cx, cz) < homeRadii(b.params).keep + margin;
 }
 
 /** Visit the tiles overlapping a rectangle. */

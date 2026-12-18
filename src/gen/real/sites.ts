@@ -17,8 +17,7 @@ import { chance, rand, type RngState } from '../../core/rng.ts';
 import type { CellFacts } from '../../core/types.ts';
 import { AIRPORTS, AIRPORT_TERMINAL, CAMPS, CUTS, FACILITY_CAP, GARRISONS, GARRISON_LARGE, NAVY, SITES, STATION_FRONT, STATIONS } from '../../data/placement.ts';
 import { buildingDef, generateBlueprint, type Rot } from '../buildings/index.ts';
-import { forTiles, hAt, homeDist, SIZE, TILE, TILES, type Builder } from '../builder.ts';
-import { TACTICAL } from '../../data/tactical.ts';
+import { forTiles, hAt, homeDist, homeRadii, SIZE, TILE, TILES, type Builder } from '../builder.ts';
 import { editFade } from '../world.ts';
 import { GROUND, type MapPoi } from '../types.ts';
 import { LINE, LINE_TUNNEL, LU, LU_N, POI, type RealArea } from './format.ts';
@@ -218,7 +217,7 @@ function check(P: Planner, r: Rect, cut: readonly number[], big: boolean, wetOk 
   if (P.b.params.isHome) {
     const cx = Math.min(x1, Math.max(x0, SIZE / 2));
     const cz = Math.min(z1, Math.max(z0, SIZE / 2));
-    if (homeDist(cx, cz) < TACTICAL.homeFlatRadius + 12) return null;
+    if (homeDist(cx, cz) < homeRadii(P.b.params).keep + 12) return null;
   }
   const g = SITES.gap;
   for (const t of P.taken) if (t[0] < x1 + g && t[2] > x0 - g && t[1] < z1 + g && t[3] > z0 - g) return null;

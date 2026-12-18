@@ -11,7 +11,7 @@
 
 import { randInt, randRange } from '../core/rng.ts';
 import { TACTICAL } from '../data/tactical.ts';
-import { addTower, createBuilder, hAt, homeDist, N, rectFree, rngOf, SIZE, TILE, TILES, tileIndex, type Builder } from './builder.ts';
+import { addTower, createBuilder, hAt, homeDist, homeRadii, N, rectFree, rngOf, SIZE, TILE, TILES, tileIndex, type Builder } from './builder.ts';
 import { scatterCover } from './cover.ts';
 import { addDoorSteps } from './doorsteps.ts';
 import { cacheAmmo } from './caches.ts';
@@ -45,11 +45,12 @@ function flattenHome(b: Builder): void {
     }
   }
   const level = sum / count;
+  const R = homeRadii(b.params);
   for (let iz = 0; iz < N; iz++) {
     for (let ix = 0; ix < N; ix++) {
       const d = homeDist(ix * TILE, iz * TILE);
-      if (d >= T.homeBlendRadius) continue;
-      const w = 1 - smoothstep(T.homeFlatRadius + 6, T.homeBlendRadius, d);
+      if (d >= R.blend) continue;
+      const w = 1 - smoothstep(R.flat + 6, R.blend, d);
       const i = iz * N + ix;
       b.height[i] = b.height[i]! * (1 - w) + level * w;
     }
@@ -90,7 +91,7 @@ function fillVantages(b: Builder, median: number): void {
     for (let i = 0; i < 80; i++) {
       const x = randRange(rng, 60, SIZE - 60);
       const z = randRange(rng, 60, SIZE - 60);
-      if (b.params.isHome && homeDist(x, z) < T.homeFlatRadius + 30) continue;
+      if (b.params.isHome && homeDist(x, z) < homeRadii(b.params).keep + 30) continue;
       if (!rectFree(b, x - 4.5, z - 4.5, x + 4.5, z + 4.5, 12)) continue;
       if (b.vantages.some((v) => Math.hypot(v.pos[0] - x, v.pos[2] - z) < V.separation - round * 25)) continue;
       const h = hAt(b, x, z);

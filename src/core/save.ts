@@ -6,6 +6,7 @@ import { BALANCE } from '../data/balance.ts';
 import { locksOf } from '../data/techs.ts';
 import { OUTPOST } from '../data/outposts.ts';
 import { JEEP } from '../data/jeep.ts';
+import { TACTICAL } from '../data/tactical.ts';
 import { createInitialState, defaultAim, defaultLoadout, initialColony, STATE_VERSION, type GameState } from './types.ts';
 
 export const AUTO_SLOT = 'auto';
@@ -294,6 +295,15 @@ MIGRATIONS[11] = (old) => {
     }));
   }
   return { ...old, world };
+};
+
+// 15 -> 16 (P2): the base's clearing shrank from 120 m to 60 m. A base founded before keeps its
+// 120 m (`world.homeFlat`): its area is generated as it was, so nothing built there ends up among
+// trees or on a slope. No tree has been felled and no ground levelled (`build.felled`, `Structure.pad` are optional).
+MIGRATIONS[15] = (old) => {
+  const world = old.world as { homeCell?: number | null; homeFlat?: number } | undefined;
+  if (!world || world.homeFlat !== undefined || world.homeCell === null || world.homeCell === undefined) return { ...old };
+  return { ...old, world: { ...world, homeFlat: TACTICAL.homeLegacy.flat } };
 };
 
 export function migrate(raw: Record<string, unknown>): GameState {

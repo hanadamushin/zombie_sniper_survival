@@ -12,7 +12,7 @@ import { COLONY } from '../../data/colony.ts';
 import type { TacticalMap } from '../../gen/index.ts';
 import { detailOf, type RoomUse } from '../../gen/buildings/index.ts';
 import { areaOf } from '../tactical/area.ts';
-import { heightAt, isWalkable, supportAt } from '../tactical/collision.ts';
+import { feetAt, isWalkable } from '../tactical/collision.ts';
 import { indoorPath, whereIs } from '../tactical/indoor.ts';
 import { activityAt, type Activity } from './jobs.ts';
 import { arrivalPos, isHome } from './survivors.ts';
@@ -219,11 +219,6 @@ export function findPath(map: TacticalMap, ax: number, az: number, bx: number, b
   const path: [number, number][] = [[bx, bz]];
   for (let c = prev[goal]!; c !== -1 && c !== start; c = prev[c]!) path.push([((c % w) + x0 + 0.5) * T, (Math.floor(c / w) + z0 + 0.5) * T]);
   return path.reverse();
-}
-
-/** Feet height of someone standing at (x, z) in the base: the floor of a building, or the ground. */
-function feetAt(map: TacticalMap, x: number, z: number): number {
-  return supportAt(map, x, z, heightAt(map, x, z) + 0.6);
 }
 
 /** Over open ground: a straight line or the 4 m grid path. */

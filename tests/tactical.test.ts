@@ -99,7 +99,7 @@ describe('tactical map generation', () => {
       const R = TACTICAL.homeFlatRadius;
       const level = heightAt(map, MID, MID);
       for (let a = 0; a < 16; a++) {
-        for (const r of [20, 60, 100, R - 4]) {
+        for (const r of [20, R / 2, R - 4]) {
           expect(Math.abs(heightAt(map, MID + Math.cos(a) * r, MID + Math.sin(a) * r) - level)).toBeLessThan(0.05);
         }
       }
