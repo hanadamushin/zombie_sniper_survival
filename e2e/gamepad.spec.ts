@@ -100,6 +100,7 @@ async function cursorTo(page: Page, testId: string): Promise<void> {
       return (m ? [Number(m[1]), Number(m[2])] : [0, 0]) as [number, number];
     });
   let gain = 110; // px per unit of shaped stick, per push
+  const trace: string[] = [];
   for (let i = 0; i < 120; i++) {
     const box = (await target.boundingBox())!;
     const at = await where();
@@ -115,11 +116,12 @@ async function cursorTo(page: Page, testId: string): Promise<void> {
     await axes(page, { 0: 0, 1: 0 });
     await frames(page, 1);
     const after = await where();
+    trace.push(`${at.map(Math.round)}→${after.map(Math.round)} box ${[box.x, box.y, box.width, box.height].map(Math.round)} v ${v.toFixed(2)}`);
     const moved = Math.abs(after[axis] - at[axis]);
     const shaped = Math.max(0, (Math.abs(v) - 0.15) / 0.85) ** 2;
-    if (moved > 0.5 && shaped > 0.001) gain = Math.max(5, Math.min(400, 0.5 * gain + 0.5 * (moved / shaped)));
+    if (moved > 0.5 && shaped > 0.001) gain = Math.max(5, Math.min(20000, 0.5 * gain + 0.5 * (moved / shaped))); // a slow frame (no GPU) can move it far
   }
-  throw new Error(`cursor did not reach ${testId}`);
+  throw new Error(`cursor did not reach ${testId}: ${trace.slice(-8).join(' | ')}`);
 }
 async function click(page: Page, testId: string): Promise<void> {
   await cursorTo(page, testId);
